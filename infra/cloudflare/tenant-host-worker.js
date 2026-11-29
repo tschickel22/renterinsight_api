@@ -44,14 +44,44 @@ function ageOf(response) {
   return (Date.now() - stamp) / 1000
 }
 
+// A snapshot younger than this is left alone. The free KV plan allows 1,000
+// writes a day, and writing on every cache miss (one per page per colo every
+// five minutes) used them all by midday once traffic grew on 2026-11-28. A
+// snapshot is an outage fallback, so half a day old is plenty fresh. Checking
+// its age is a read, and reads are allowed 100 times more.
+const SNAPSHOT_REFRESH_SECONDS = 43200
+
+// Snapshot key: the page, not the query string. A crawler varying the query
+// would otherwise mint a new key, and a write, on every request.
+function snapshotKey(visitorUrl) {
+  return `${visitorUrl.origin}${visitorUrl.pathname}`
+}
+
+// Only pages earn a snapshot. Images, scripts and feeds are not worth spending
+// the write allowance on.
+function snapshotWorthy(response) {
+  return (response.headers.get('content-type') || '').toLowerCase().startsWith('text/html')
+}
+
 function snapshotWrite(env, ctx, key, response, body) {
   if (!env.TENANT_SNAPSHOTS) return
+  if (!snapshotWorthy(response)) return
   const metadata = { stored_at: Date.now() }
   for (const name of SNAPSHOT_HEADERS) {
     const value = response.headers.get(name)
     if (value) metadata[name] = value
   }
-  ctx.waitUntil(env.TENANT_SNAPSHOTS.put(key, body, { metadata }).catch(() => {}))
+  ctx.waitUntil((async () => {
+    try {
+      const existing = await env.TENANT_SNAPSHOTS.getWithMetadata(key, { type: 'stream' })
+      if (existing && existing.value) existing.value.cancel().catch(() => {})
+      const storedAt = existing && existing.metadata && Number(existing.metadata.stored_at)
+      if (storedAt && (Date.now() - storedAt) / 1000 < SNAPSHOT_REFRESH_SECONDS) return
+      await env.TENANT_SNAPSHOTS.put(key, body, { metadata })
+    } catch (err) {
+      // Over the daily limit or KV unavailable. The page was already served.
+    }
+  })())
 }
 
 async function snapshotRead(env, key) {
@@ -111,6 +141,15 @@ export default {
     headers.set('X-Tenant-Proxy-Secret', env.PROXY_SECRET)
     headers.set('X-Forwarded-Proto', 'https')
 
+    // The visitor's state, for landing page analytics. Country arrives as
+    // CF-IPCountry on its own; region exists only on request.cf, so the origin
+    // never sees it unless it is put on the request here. regionCode, not the
+    // display name, so one state never splits into several spellings. City is
+    // deliberately not forwarded: on mobile it is the carrier's hub, not the
+    // visitor, and it is far more identifying.
+    const geo = request.cf || {}
+    if (geo.regionCode) headers.set('X-DT-Region', String(geo.regionCode).slice(0, 8))
+
     let response
     try {
       response = await fetch(new URL(url).toString(), {
@@ -124,14 +163,14 @@ export default {
       })
     } catch (err) {
       if (cached) return served(cached, 'STALE-ORIGIN-UNREACHABLE')
-      const snapshot = cacheable ? await snapshotRead(env, visitorUrl.toString()) : null
+      const snapshot = cacheable ? await snapshotRead(env, snapshotKey(visitorUrl)) : null
       if (snapshot) return served(snapshot, 'SNAPSHOT-ORIGIN-UNREACHABLE')
       throw err
     }
 
     if (response.status >= 500) {
       if (cached) return served(cached, 'STALE-ORIGIN-ERROR')
-      const snapshot = cacheable ? await snapshotRead(env, visitorUrl.toString()) : null
+      const snapshot = cacheable ? await snapshotRead(env, snapshotKey(visitorUrl)) : null
       if (snapshot) return served(snapshot, 'SNAPSHOT-ORIGIN-ERROR')
     }
 
@@ -163,7 +202,7 @@ export default {
         statusText: response.statusText,
         headers: toStore
       })))
-      snapshotWrite(env, ctx, visitorUrl.toString(), response, body)
+      snapshotWrite(env, ctx, snapshotKey(visitorUrl), response, body)
 
       return served(new Response(body, {
         status: response.status,
