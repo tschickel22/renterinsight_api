@@ -19,7 +19,7 @@ module Api
           announcements: list.map do |a|
             a.as_admin_json.merge('stats' => (counts[a.id] || { shown: 0, opened: 0, later: 0, dismissed: 0 }).merge(watched: watched_count(a)))
           end,
-          videos: TrainingVideo.where.not(video_url: [nil, '']).ordered.map { |v| { uid: v.uid, title: v.title, is_published: v.is_published } },
+          videos: TrainingVideo.where.not(video_url: [nil, '']).ordered.map { |v| v.slice(:uid, :title, :is_published, :poster_url, :video_url, :duration_seconds) },
           roles: User.where.not(role: [nil, '']).distinct.order(:role).pluck(:role),
           modules: PlatformModule::MODULES.map { |k, m| { key: k, name: m[:name] } }
         }
