@@ -2401,6 +2401,11 @@ Rails.application.routes.draw do
       # Agreement Merge Fields (definitions)
       get 'agreement_merge_fields', to: 'agreement_merge_fields#index'
 
+      # What's new pop-up after sign-in (E120).
+      get 'announcements/next', to: 'announcements#next'
+      post 'announcements/:id/record', to: 'announcements#record'
+      post 'announcements/:id/progress', to: 'announcements#progress'
+
       # Help center Videos tab (E88).
       get 'training_videos', to: 'training_videos#index'
       post 'training_videos/:id/progress', to: 'training_videos#progress'
@@ -3492,6 +3497,11 @@ Rails.application.routes.draw do
 
     # ==================== ADMIN NAMESPACE (Platform Admin Only) ====================
     namespace :admin do
+      # What's new announcements (E120).
+      resources :announcements, only: %i[index create update destroy] do
+        member { get :stats }
+      end
+
       # Training videos for the help center (E88).
       resources :training_videos, only: %i[index create update destroy] do
         collection { put :settings }

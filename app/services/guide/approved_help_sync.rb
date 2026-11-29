@@ -54,6 +54,8 @@ module Guide
       # Training videos: only when staging sent its list (an older staging, or
       # a failed fetch, sends none and must not hide anything here).
       Guide::TrainingVideoSync.new.apply(payload['videos']) if payload.key?('videos')
+      # Announcements copy after the videos they point at (E120).
+      Guide::AnnouncementSync.new.apply(payload['announcements']) if payload.key?('announcements')
       sync_screenshots(payload)
       published
     end

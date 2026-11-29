@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.0].define(version: 2026_11_27_210000) do
+ActiveRecord::Schema[8.0].define(version: 2026_11_29_180000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
   enable_extension "vector"
@@ -592,6 +592,41 @@ ActiveRecord::Schema[8.0].define(version: 2026_11_27_210000) do
     t.index ["company_id", "feature", "created_at"], name: "index_ai_query_logs_on_company_id_and_feature_and_created_at"
     t.index ["company_id", "module_key"], name: "index_ai_query_logs_on_company_id_and_module_key"
     t.index ["failure_reason"], name: "index_ai_query_logs_on_failure_reason"
+  end
+
+  create_table "announcement_receipts", force: :cascade do |t|
+    t.bigint "announcement_id", null: false
+    t.bigint "user_id", null: false
+    t.bigint "company_id"
+    t.datetime "shown_at"
+    t.integer "times_shown", default: 0, null: false
+    t.datetime "opened_at"
+    t.datetime "later_at"
+    t.datetime "dismissed_at"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["announcement_id"], name: "index_announcement_receipts_on_announcement_id"
+    t.index ["company_id"], name: "index_announcement_receipts_on_company_id"
+    t.index ["user_id", "announcement_id"], name: "index_announcement_receipts_on_user_id_and_announcement_id", unique: true
+  end
+
+  create_table "announcements", force: :cascade do |t|
+    t.uuid "uid", default: -> { "gen_random_uuid()" }, null: false
+    t.string "title", null: false
+    t.text "body"
+    t.uuid "training_video_uid"
+    t.string "link_label"
+    t.string "link_url"
+    t.datetime "starts_at"
+    t.datetime "ends_at"
+    t.jsonb "audience", default: {}, null: false
+    t.boolean "is_published", default: false, null: false
+    t.datetime "published_at"
+    t.jsonb "source", default: {}, null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["is_published", "starts_at"], name: "index_announcements_on_is_published_and_starts_at"
+    t.index ["uid"], name: "index_announcements_on_uid", unique: true
   end
 
   create_table "api_keys", force: :cascade do |t|
@@ -9526,6 +9561,7 @@ ActiveRecord::Schema[8.0].define(version: 2026_11_27_210000) do
   add_foreign_key "agreements", "companies"
   add_foreign_key "agreements", "locations"
   add_foreign_key "ai_insights", "leads"
+  add_foreign_key "announcement_receipts", "announcements"
   add_foreign_key "api_logs", "companies"
   add_foreign_key "approval_actions", "approval_steps"
   add_foreign_key "approval_actions", "users"
