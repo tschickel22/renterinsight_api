@@ -1,6 +1,6 @@
 # Deploy config for the tenant website host-rewriting Worker.
 #
-#   npx wrangler@4.118.0 deploy --config doc/cloudflare/wrangler.toml
+#   npx wrangler@4.118.0 deploy --config infra/cloudflare/wrangler.toml
 #
 # Exists so the Worker stops being a file someone pastes into a dashboard textarea. Pasting
 # means the deployed code and the code in this repo drift silently, with no diff to review
