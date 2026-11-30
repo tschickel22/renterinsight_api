@@ -172,7 +172,7 @@ module Api
         case resource
         when 'modules'         then source.permit(:key, :name, :icon, :route, :description, :position, :is_active)
         when 'features'        then source.permit(:knowledge_module_id, :key, :name, :route, :ui_selector, :permission_key, :position)
-        when 'articles'        then source.permit(:knowledge_module_id, :knowledge_feature_id, :module_key, :feature_key, :slug, :title, :excerpt, :content, :content_html, :article_type, :is_published, :status, :position)
+        when 'articles'        then source.permit(:knowledge_module_id, :knowledge_feature_id, :module_key, :feature_key, :slug, :title, :excerpt, :content, :content_html, :article_type, :is_published, :status, :position, screens: [])
         when 'tours'           then source.permit(:knowledge_module_id, :key, :name, :description, :trigger_type, :trigger_route, :position, :is_active)
         when 'tour_steps'      then source.permit(:tour_id, :route, :selector, :title, :content, :placement, :highlight_type, :click_required, :input_required, :position)
         when 'intent_patterns' then source.permit(:pattern, :intent_type, :entity_key, :priority)
@@ -260,6 +260,9 @@ module Api
               module_key: a.knowledge_module&.key, module_name: a.knowledge_module&.name,
               feature_key: a.knowledge_feature&.key,
               position: safe_read(a, :position),
+              # Its own list, and what it falls back to without one (E120).
+              screens: Array(safe_read(a, :screens)),
+              module_screens: Knowledge::ScreenHelp::MODULE_SCREENS[a.knowledge_module&.key] || [],
               views_count: safe_read(a, :views_count) || 0,
               updated_at: a.updated_at, created_at: a.created_at }
         p.merge!(content: a.content, content_html: safe_read(a, :content_html)) if include_content

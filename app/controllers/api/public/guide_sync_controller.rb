@@ -92,7 +92,7 @@ class Api::Public::GuideSyncController < ApplicationController
   # screenshots edits them). `updated_at` is the cursor production keeps.
   def articles_since(since)
     Knowledge::Article.where('updated_at > ?', since).order(:updated_at).limit(200)
-                      .map { |a| a.slice(:slug, :title, :excerpt, :content, :is_published, :updated_at) }
+                      .map { |a| a.slice(:slug, :title, :excerpt, :content, :is_published, :screens, :updated_at) }
   end
 
   # Tours played and approved on staging, with their steps, so production
