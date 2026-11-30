@@ -108,6 +108,10 @@ RSpec.describe 'First-use offers', type: :request do
     expect(row).to include('screen' => '/deals/12|', 'shown' => 1, 'video' => 1, 'never' => 0)
   end
 
+  it 'offers nothing to a platform admin working in a dealer account, only when viewing as someone' do
+    expect(offer(platform)).to be_nil
+  end
+
   it 'refuses an answer it does not know' do
     answer('maybe')
     expect(response).to have_http_status(:unprocessable_entity)

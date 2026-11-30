@@ -13,6 +13,11 @@ module Api
 
       # GET /api/v1/first_use?path=/deals&tab=&feature=page:/deals
       def show
+        # Usage is not recorded for platform admins working in dealers' accounts,
+        # so every screen would look new to them. They see offers by viewing as
+        # someone, which shows exactly what that person would get.
+        return render(json: { offer: nil }) if staff? && !impersonating?
+
         company = ::Company.find_by(id: current_company_id) || current_user.company
         fu = Guide::FirstUse.new(user: current_user, company: company, path: params[:path], tab: params[:tab],
                                  feature: params[:feature], signed_in_at: impersonating? ? nil : signed_in_at)
@@ -46,6 +51,10 @@ module Api
       end
 
       private
+
+      def staff?
+        current_user.platform_admin? || current_user.try(:super_admin?)
+      end
 
       def require_admin!
         return if current_user&.effective_admin? || current_user&.role == 'manager'
