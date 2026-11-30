@@ -21,8 +21,13 @@ module Api
 
       # GET /api/v1/announcements/next
       def next
-        # A platform admin viewing as someone must not answer for them.
-        return render(json: { announcement: nil }) if impersonating?
+        # A platform admin viewing as someone sees what that person would see
+        # (Tom, 2026-11-29), marked preview: nothing they do is recorded (see
+        # record and progress), so the person's own pop-up still waits for them.
+        if impersonating?
+          a = Announcement.next_for(current_user, nil)
+          return render(json: { announcement: a && a.as_user_json.merge(preview: true) })
+        end
 
         a = Announcement.next_for(current_user, signed_in_at)
         render json: { announcement: a&.as_user_json }

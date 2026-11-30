@@ -89,10 +89,21 @@ RSpec.describe 'Announcements', type: :request do
     expect(next_for(rep)['video']).to be_nil
   end
 
-  it 'never shows or records while a platform admin views as someone' do
-    expect(next_for(rep, impersonated_by: admin.id)).to be_nil
+  it 'shows a platform admin viewing as someone what they would see, and records nothing' do
+    got = next_for(rep, impersonated_by: admin.id)
+    expect(got).to include('id' => ann.id, 'preview' => true)
     post "/api/v1/announcements/#{ann.id}/record", params: { act: 'dismissed' }, headers: h(rep, impersonated_by: admin.id)
+    post "/api/v1/announcements/#{ann.id}/progress", params: { position: 80, seconds: 60 }, headers: h(rep, impersonated_by: admin.id)
     expect(AnnouncementReceipt.count).to eq(0)
+    expect(TrainingVideoView.count).to eq(0)
+    # The person's own pop-up still waits for them.
+    expect(next_for(rep)).to include('id' => ann.id)
+    expect(next_for(rep)).not_to have_key('preview')
+  end
+
+  it 'shows nothing when viewing as someone who dismissed it' do
+    act(rep, 'dismissed')
+    expect(next_for(rep, impersonated_by: admin.id)).to be_nil
   end
 
   it 'counts watching in the pop-up as watching the video, even with the Learning Center switched off' do
