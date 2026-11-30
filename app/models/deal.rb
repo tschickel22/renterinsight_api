@@ -247,6 +247,9 @@ class Deal < ApplicationRecord
   # write-back's scenario price still wins at close) and BEFORE
   # snapshot_landed_cost_on_close + the after_commit GL post, which read off it.
   before_save :mirror_selling_price_from_home_line
+  # A new site address means a new county: a county picked for the old one
+  # (Deal Sheet step 4) is let go so the new ZIP's county shows (E119).
+  before_save :forget_site_county, if: -> { will_save_change_to_delivery_zip? || will_save_change_to_delivery_state? }
   # A deal moved to a won or lost stage any way (Edit Deal, the pipeline board,
   # the API) records when, not only through mark_as_won. Dashboards count won
   # deals by won_at; on production 39 of 141 won deals had none (2026-11-10).
@@ -1180,6 +1183,14 @@ class Deal < ApplicationRecord
   # before_save: mirror selling_price from the home line item (Phase 2B). See the
   # before_save :mirror_selling_price_from_home_line registration above for the full
   # rationale (home-price meaning, freeze-at-close, callback ordering).
+  def forget_site_county
+    was = (sale_details_in_database || {})['county']
+    now = (sale_details || {})['county']
+    return if now.blank? || now != was # none, or picked in this same save
+
+    self.sale_details = sale_details.except('county')
+  end
+
   def mirror_selling_price_from_home_line
     return if closed_before_this_save?   # freeze once closed/posted
     return unless has_home_line_item?    # legacy/API deals: leave selling_price as-is
