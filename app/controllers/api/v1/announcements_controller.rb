@@ -6,6 +6,7 @@ module Api
     # per sign-in; the person's answer (View now, Later, Dismiss) is kept so
     # Later brings it back at the next sign-in and Dismiss ends it.
     class AnnouncementsController < ApplicationController
+      include SignInTime
       before_action :authenticate_user!
       before_action :set_announcement, only: %i[record progress]
 
@@ -63,14 +64,6 @@ module Api
         render json: { error: 'Not found' }, status: :not_found unless @announcement && @announcement.for?(current_user)
       end
 
-      # When this sign-in started: the last sign-in on record, else when the
-      # token was issued.
-      def signed_in_at
-        return current_user.last_sign_in_at if current_user.last_sign_in_at
-
-        iat = JsonWebToken.decode(request.headers['Authorization'].to_s.split(' ').last)&.dig(:iat)
-        iat && Time.zone.at(iat.to_i)
-      end
     end
   end
 end

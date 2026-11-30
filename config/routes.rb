@@ -2401,6 +2401,12 @@ Rails.application.routes.draw do
       # Agreement Merge Fields (definitions)
       get 'agreement_merge_fields', to: 'agreement_merge_fields#index'
 
+      # First time on a screen: offer its tour or video (E120 phase 2).
+      get 'first_use', to: 'first_use#show'
+      post 'first_use/record', to: 'first_use#record'
+      get 'first_use/settings', to: 'first_use#settings'
+      put 'first_use/settings', to: 'first_use#update_settings'
+
       # What's new pop-up after sign-in (E120).
       get 'announcements', to: 'announcements#index'
       get 'announcements/next', to: 'announcements#next'
@@ -3498,6 +3504,10 @@ Rails.application.routes.draw do
 
     # ==================== ADMIN NAMESPACE (Platform Admin Only) ====================
     namespace :admin do
+      # First-use offers across every dealer (E120 phase 2).
+      get 'first_use', to: 'first_use#index'
+      put 'first_use', to: 'first_use#update'
+
       # What's new announcements (E120).
       resources :announcements, only: %i[index create update destroy] do
         member { get :stats }
