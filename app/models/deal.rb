@@ -1183,6 +1183,13 @@ class Deal < ApplicationRecord
   # before_save: mirror selling_price from the home line item (Phase 2B). See the
   # before_save :mirror_selling_price_from_home_line registration above for the full
   # rationale (home-price meaning, freeze-at-close, callback ordering).
+  public
+
+  # The homesite's county the rep picked (Deal Sheet top bar or step 4), else nil (E119).
+  def site_county_picked = sale_details.to_h['county'].presence
+
+  private
+
   def forget_site_county
     was = (sale_details_in_database || {})['county']
     now = (sale_details || {})['county']

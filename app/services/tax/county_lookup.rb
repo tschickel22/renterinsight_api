@@ -13,10 +13,10 @@ module Tax
   class CountyLookup
     SOURCES = %w[buyer_home homesite].freeze
 
-    # subject: a deal or a quote. Nil state or rules: worked out from it.
+    # subject: a deal, a quote or a stand-alone invoice. Nil state or rules: worked out from it.
     def initialize(subject, state: nil, rules: nil)
       @subject = subject
-      @state = state || (subject.is_a?(Quote) ? subject.tax_state : Tax::DealTax.taxing_state(subject))
+      @state = state || (subject.is_a?(Deal) ? Tax::DealTax.taxing_state(subject) : subject.tax_state)
       @rules = rules || (@state && Tax::DealTax.rules_for(subject.company, @state))
     end
 
@@ -70,12 +70,14 @@ module Tax
 
     private
 
+    # A deal, quote or invoice's picked site county, when the home goes to a
+    # site in the taxing state.
     def site_county_picked
       s = @subject
-      return nil unless s.is_a?(Deal) && s.try(:delivery_point) != 'lot'
-      return nil unless s.delivery_state.to_s.upcase == @state
+      return nil if s.try(:delivery_point) == 'lot'
+      return nil unless s.try(:delivery_state).to_s.upcase == @state
 
-      s.sale_details.to_h['county'].presence
+      s.try(:site_county_picked).presence
     end
 
     def zip_for(source)

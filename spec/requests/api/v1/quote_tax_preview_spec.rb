@@ -46,6 +46,6 @@ RSpec.describe 'POST /api/v1/quotes/tax_preview', type: :request do
   it 'says when a quote is not a home sale' do
     post '/api/v1/quotes/tax_preview', headers: headers,
                                        params: { quote: { items: [{ description: 'Skirting', quantity: 1, unitPrice: 900, category: 'service' }] } }.to_json
-    expect(JSON.parse(response.body)).to eq('home_sale' => false)
+    expect(JSON.parse(response.body)).to include('home_sale' => false)
   end
 end

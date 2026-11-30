@@ -129,7 +129,9 @@ module Api
           'delivery_street', 'delivery_city', 'delivery_state', 'delivery_zip', 'delivery_country',
           # The buyer's county, for county tax on a home sale (E119), and the
           # buyer's state for a quote with no deal (not stored)
-          'tax_county', 'buyer_state'
+          'tax_county', 'buyer_state',
+          # Where the buyer takes the home and the site's county (the Deliver to block, E119)
+          'delivery_point', 'site_county'
         )
         
         @quote = @company.quotes.new(safe_params)
@@ -210,7 +212,9 @@ module Api
           'delivery_street', 'delivery_city', 'delivery_state', 'delivery_zip', 'delivery_country',
           # The buyer's county, for county tax on a home sale (E119), and the
           # buyer's state for a quote with no deal (not stored)
-          'tax_county', 'buyer_state'
+          'tax_county', 'buyer_state',
+          # Where the buyer takes the home and the site's county (the Deliver to block, E119)
+          'delivery_point', 'site_county'
         )
         
         if @quote.update(safe_params)
@@ -233,23 +237,27 @@ module Api
 
         raw = params.fetch(:quote, {}).to_unsafe_h
         items = Array(raw['items']).map { |i| i.is_a?(Hash) ? i.to_h.transform_keys { |k| k.to_s.underscore } : i }
-        quote = @company.quotes.new(items: items, tax_county: raw['tax_county'] || raw['taxCounty'],
-                                    delivery_state: raw['delivery_state'] || raw['deliveryState'],
-                                    billing_state: raw['billing_state'] || raw['billingState'],
-                                    buyer_state: raw['buyer_state'] || raw['buyerState'])
+        pick = ->(key) { raw[key] || raw[key.camelize(:lower)] }
+        quote = @company.quotes.new(items: items, tax_county: pick.('tax_county'),
+                                    delivery_point: pick.('delivery_point'), delivery_street: pick.('delivery_street'),
+                                    delivery_city: pick.('delivery_city'), delivery_state: pick.('delivery_state'),
+                                    delivery_zip: pick.('delivery_zip'), site_county: pick.('site_county'),
+                                    billing_state: pick.('billing_state'), buyer_state: pick.('buyer_state'))
         quote.location_id = Current.location_id if Current.location_id.present?
         deal_id = raw['deal_id'] || raw['dealId']
         quote.deal = @company.deals.find_by(id: deal_id) if deal_id.present?
         vehicle_id = raw['vehicle_id'] || raw['vehicleId']
         quote.vehicle = @company.vehicles.find_by(id: vehicle_id) if vehicle_id.present?
 
+        deliver_to = Tax::DeliverTo.for(quote)
         result = quote.home_sale_tax
-        return render json: { home_sale: false } unless result
+        return render json: { home_sale: false, deliver_to: deliver_to } unless result
 
         lookup = Tax::CountyLookup.new(quote)
         render json: { home_sale: true, state: result[:state], county_choices: result.dig(:county, :choices) || [],
                        # Where the county came from when the rep did not pick it (E119).
-                       county_source: quote.tax_county.present? ? 'rep' : quote.deal&.tax_county.present? ? 'deal' : 'lookup',
+                       county_source: quote.tax_county.present? ? 'rep' : (quote.deal&.tax_county.present? && quote.deals_address?) ? 'deal' : 'lookup',
+                       deliver_to: deliver_to,
                        county_lookup: lookup.needed? ? quote.county_lookup : nil, county_from: lookup.preferred,
                        tax: result.slice(*Quote::TAX_DETAIL_KEYS) }
       end
