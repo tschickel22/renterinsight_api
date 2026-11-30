@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.0].define(version: 2026_11_30_233000) do
+ActiveRecord::Schema[8.0].define(version: 2026_12_01_003000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
   enable_extension "vector"
@@ -4208,6 +4208,10 @@ ActiveRecord::Schema[8.0].define(version: 2026_11_30_233000) do
     t.string "delivery_state"
     t.string "delivery_zip"
     t.string "delivery_country"
+    t.string "delivery_point"
+    t.string "tax_county"
+    t.string "site_county"
+    t.jsonb "tax_detail"
     t.jsonb "custom_field_values", default: {}, null: false
     t.decimal "amount_credited", precision: 10, scale: 2, default: "0.0"
     t.text "gl_post_error"
@@ -6995,6 +6999,8 @@ ActiveRecord::Schema[8.0].define(version: 2026_11_30_233000) do
     t.datetime "terms_agreed_at"
     t.text "agreed_terms"
     t.string "tax_county"
+    t.string "delivery_point"
+    t.string "site_county"
     t.jsonb "tax_detail"
     t.index ["account_id"], name: "index_quotes_on_account_id"
     t.index ["company_id", "location_id"], name: "index_quotes_on_company_id_and_location_id"

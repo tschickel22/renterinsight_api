@@ -7,6 +7,7 @@ class Quote < ApplicationRecord
   include Communicable
   include LocationAware
   include WebhookNotifiable
+  include DeliverToFields
   # Quote Statuses
   STATUSES = %w[draft sent viewed accepted rejected expired].freeze
   
@@ -210,6 +211,8 @@ class Quote < ApplicationRecord
       'tax' => tax,
       'taxRate' => tax_rate,
       'taxCounty' => tax_county,
+      # Where the buyer takes the home and the site's county (E119).
+      'deliverTo' => Tax::DeliverTo.for(self),
       # A home sale's tax by the state's rules (state and county lines), nil otherwise.
       'taxDetail' => tax_detail,
       'total' => total,
@@ -383,6 +386,7 @@ class Quote < ApplicationRecord
     json = as_json
     # The rep's prompts (choose a county) are not the buyer's to read.
     json['taxDetail'] = json['taxDetail'].except('note') if json['taxDetail'].is_a?(Hash)
+    json.delete('deliverTo') # the dealer's working copy, not the buyer's
     # The home, when the rep chose to show it (QuoteHomeShowcase): photos and facts, no prices.
     json['home'] = QuoteHomeShowcase.for(self) if show_home
     %w[items lineItems].each do |k|
@@ -417,7 +421,8 @@ class Quote < ApplicationRecord
   # The state that taxes it: where the home goes, the deal's taxing state,
   # the buyer's state, then the billing address and the location.
   def tax_state
-    [delivery_state, deal && Tax::DealTax.taxing_state(deal), buyer_state, billing_state, location&.state]
+    lot = delivery_point == 'lot' ? (location&.state.presence || company&.state) : nil
+    [lot, delivery_state, deal && Tax::DealTax.taxing_state(deal), buyer_state, billing_state, location&.state]
       .map { |v| v.presence && Tax::DealTax.state_code(v) }.find(&:present?)
   end
 
@@ -433,9 +438,19 @@ class Quote < ApplicationRecord
   end
 
   # The county this quote is taxed in: the one the rep picked, else its
-  # deal's, else found from the address the state's rule names (E119).
+  # deal's (while the quote goes to the deal's address), else found from the
+  # address the state's rule names (E119).
   def effective_tax_county
-    tax_county.presence || deal&.tax_county.presence || county_lookup&.dig(:county)
+    tax_county.presence || (deal&.tax_county.presence if deals_address?) || county_lookup&.dig(:county)
+  end
+
+  # No homesite of its own, or the same one as its deal.
+  def deals_address?
+    return false unless deal
+    return true if delivery_zip.blank? && delivery_state.blank?
+
+    deal.delivery_zip.to_s[/\d{5}/] == delivery_zip.to_s[/\d{5}/] && deal.delivery_state.to_s.casecmp?(delivery_state.to_s) &&
+      (delivery_point.presence || 'deliver') == (deal.try(:delivery_point).presence || 'deliver')
   end
 
   def county_lookup
@@ -547,8 +562,10 @@ class Quote < ApplicationRecord
   def apply_home_sale_tax
     return if persisted? && %w[accepted rejected expired].include?(status_was)
     return unless new_record? || buyer_state.present? || will_save_change_to_items? || will_save_change_to_tax_county? || will_save_change_to_deal_id? ||
-                  will_save_change_to_delivery_state? || will_save_change_to_billing_state? || will_save_change_to_vehicle_id?
+                  will_save_change_to_delivery_state? || will_save_change_to_billing_state? || will_save_change_to_vehicle_id? ||
+                  will_save_change_to_delivery_zip? || will_save_change_to_delivery_point? || will_save_change_to_site_county?
 
+    @county_lookup = nil # the address or county may just have changed
     result = home_sale_tax
     # No home line, no state, or no rate set anywhere: the rate the rep typed stands.
     if result.nil? || result[:state].nil? || (result[:payer] == 'dealer_collects' && result[:rates].values.all?(&:zero?))

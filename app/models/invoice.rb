@@ -4,6 +4,7 @@ class Invoice < ApplicationRecord
   include Addressable
   include Buyable
   include WebhookNotifiable
+  include DeliverToFields
   include Reportable
 
   def self.reportable_config
@@ -464,6 +465,11 @@ class Invoice < ApplicationRecord
   # TaxCodes; otherwise leave calculate_totals' legacy tax_rate output alone
   # so existing invoices keep balancing.
   def finalize_line_taxes_if_needed
+    # A home sale taxed by the state's rules keeps no per-line tax codes (E119).
+    if tax_detail.present?
+      InvoiceItemTax.where(invoice_item_id: invoice_items.ids).delete_all unless posted_to_ledger?
+      return
+    end
     return unless company&.tax_codes&.active&.exists?
     # Once posted, the snapshots are the record of what was charged. Rebuilding
     # them on every later save (a payment flips the status and re-saves) at
@@ -476,6 +482,63 @@ class Invoice < ApplicationRecord
     persisted? && company.journal_entries.where(source_entity_type: 'Invoice', source_entity_id: id, is_void: false).exists?
   end
 
+  public
+
+  # A stand-alone invoice (no deal) for a manufactured home is taxed by the
+  # taxing state's home sale rules (backlog E119), the county surtax and rate
+  # by home type included. A deal's invoice bills the tax the deal posted.
+  def home_sale?
+    deal_id.nil? && company&.industry.to_s == 'manufactured_housing' &&
+      live_items.any? { |i| i.category.to_s == 'home' }
+  end
+
+  # Where the buyer takes the home: the lot's state on a pickup, else the
+  # homesite, the billing address, the contact's addresses, the location.
+  def tax_state
+    lot = delivery_point == 'lot' ? (location&.state.presence || company&.state) : nil
+    [lot, delivery_state, billing_state, contact&.try(:delivery_state), contact&.try(:state), location&.state]
+      .map { |v| v.presence && Tax::DealTax.state_code(v) }.find(&:present?)
+  end
+
+  # The county it is taxed in: the one the rep picked, else found from the
+  # address the state's rule names.
+  def effective_tax_county
+    tax_county.presence || county_lookup&.dig(:county)
+  end
+
+  def county_lookup
+    @county_lookup ||= tax_state && Tax::CountyLookup.new(self).call
+  end
+
+  def home_sale_tax
+    return nil unless home_sale?
+
+    home = live_items.find { |i| i.category.to_s == 'home' && i.itemable_type == 'Vehicle' }&.itemable
+    Tax::DealTax.new(deal: self, selling_price: [home_sale_taxed_base, 0].max, home_sale: true, state: tax_state,
+                     county: effective_tax_county.to_s, home_type: Tax::DealTax.home_type_of(home).to_s).call
+  end
+
+  private
+
+  def live_items = invoice_items.reject(&:marked_for_destruction?)
+
+  # The home line always, and the lines marked taxable.
+  def home_sale_taxed_base
+    live_items.select { |i| i.category.to_s == 'home' || (i.taxable? && !i.skip_tax?) }.sum { |i| (i.amount || 0).to_d }
+  end
+
+  # Worked out while the invoice is a draft and not in the books; after that
+  # the tax it went out with stands. nil: not a home sale by the rules.
+  def home_sale_tax_detail
+    if deal_id.nil? && (new_record? || status.to_s == 'draft') && !posted_to_ledger?
+      @county_lookup = nil # the address or county may just have changed
+      result = contact&.try(:tax_exempt?) ? nil : home_sale_tax
+      usable = result && result[:state] && !(result[:payer] == 'dealer_collects' && result[:rates].values.all?(&:zero?))
+      self.tax_detail = usable ? result.slice(*Quote::TAX_DETAIL_KEYS).deep_stringify_keys : nil
+    end
+    tax_detail.presence
+  end
+
   def calculate_totals
     # Soft-deleted invoices shouldn't drift their totals if items change
     # underneath them (e.g., a cascading destroy fires and re-saves).
@@ -486,8 +549,14 @@ class Invoice < ApplicationRecord
     # Per-item tax: if any items have taxable flag set, use per-item calculation
     # Otherwise fall back to invoice-level tax_rate on full subtotal (legacy behavior)
     has_per_item_tax = invoice_items.any? { |item| item.taxable? }
-    
-    if has_per_item_tax
+
+    if (detail = home_sale_tax_detail)
+      # A stand-alone home sale: the state's home sale rules (E119), state and
+      # county lines included, the same tax a deal or quote would have.
+      self.tax_amount = detail['collected'].to_d.round(2)
+      taxed = home_sale_taxed_base
+      self.tax_rate = taxed.positive? ? (tax_amount / taxed * 100).round(5) : 0
+    elsif has_per_item_tax
       # Sum tax only on taxable items, each using its own tax_rate (or invoice default)
       self.tax_amount = invoice_items.sum { |item| item.tax_amount }.round(2)
     else

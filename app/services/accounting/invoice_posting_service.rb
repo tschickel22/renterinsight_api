@@ -158,6 +158,25 @@ module Accounting
     # decides the bucket; otherwise everything falls into a single bucket
     # against the company's default sales-tax-payable account.
     def tax_credit_buckets(default_account:)
+      # A home sale taxed by the state's rules (E119): the state, county and
+      # city amounts go to their own tax accounts, as a deal's would.
+      slots = @invoice.try(:tax_detail).is_a?(Hash) ? @invoice.tax_detail['slots'] : nil
+      if slots.is_a?(Hash)
+        accounts = AccountingSettings.for_company(@invoice.company).tax_accounts
+        buckets = {}
+        %w[state county city].each do |slot|
+          amount = BigDecimal(slots[slot].to_s.presence || '0')
+          account = accounts[slot.to_sym] || default_account
+          next unless amount.positive? && account
+
+          b = buckets[account] ||= { amount: BigDecimal('0'), memo_parts: [] }
+          b[:amount] += amount
+          b[:memo_parts] << "#{slot} tax"
+        end
+        buckets.each_value { |b| b[:memo] = "Sales tax (#{b.delete(:memo_parts).join(', ')}): Invoice #{@invoice.invoice_number}" }
+        return reconcile_to_invoice_tax(buckets) if buckets.any?
+      end
+
       snapshots = InvoiceItemTax.includes(:tax_code)
                                 .joins(:invoice_item)
                                 .where(invoice_items: { invoice_id: @invoice.id })

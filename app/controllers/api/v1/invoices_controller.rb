@@ -120,6 +120,49 @@ class Api::V1::InvoicesController < ApplicationController
   
   # What can change on a deal's invoice awaiting approval: the words to the
   # customer. Everything it bills comes from the deal.
+  # POST /api/v1/invoices/tax_preview
+  # A stand-alone home sale's tax by the state's rules (E119) for the invoice
+  # form before it is saved: the state and county lines, its Deliver to, and
+  # the counties to choose from. { home_sale: false } for anything else.
+  def tax_preview
+    return unless authorize_action!('invoices', 'read')
+
+    raw = params.fetch(:invoice, {}).to_unsafe_h
+    pick = ->(key) { raw[key] || raw[key.camelize(:lower)] }
+    invoice = @company.invoices.new(
+      deal_id: pick.('deal_id').presence, tax_county: pick.('tax_county'), site_county: pick.('site_county'),
+      delivery_point: pick.('delivery_point'), delivery_street: pick.('delivery_street'), delivery_city: pick.('delivery_city'),
+      delivery_state: pick.('delivery_state'), delivery_zip: pick.('delivery_zip'), billing_state: pick.('billing_state')
+    )
+    invoice.deal_id = nil if invoice.deal_id && !@company.deals.exists?(id: invoice.deal_id)
+    invoice.contact = @company.contacts.find_by(id: pick.('contact_id')) if pick.('contact_id').present?
+    loc = pick.('location_id').presence || Current.location_id
+    invoice.location = @company.locations.find_by(id: loc) if loc.present?
+    Array(raw['items'] || raw['invoice_items_attributes']).each do |i|
+      next unless i.is_a?(Hash)
+
+      i = i.with_indifferent_access
+      next if ActiveModel::Type::Boolean.new.cast(i[:_destroy])
+
+      qty = (i[:quantity].presence || 1).to_d
+      amount = i[:amount].presence&.to_d || (qty * i[:rate].to_d)
+      vehicle = i[:itemable_type] == 'Vehicle' && i[:itemable_id].present? ? @company.vehicles.find_by(id: i[:itemable_id]) : nil
+      invoice.invoice_items.build(description: i[:description].presence || 'Line', quantity: qty, rate: i[:rate].to_d, amount: amount,
+                                  category: i[:category].presence, taxable: ActiveModel::Type::Boolean.new.cast(i[:taxable]) || false,
+                                  itemable: vehicle)
+    end
+
+    deliver_to = Tax::DeliverTo.for(invoice)
+    result = invoice.home_sale_tax
+    return render json: { home_sale: false, deliver_to: deliver_to } unless result
+
+    lookup = Tax::CountyLookup.new(invoice)
+    render json: { home_sale: true, state: result[:state], county_choices: result.dig(:county, :choices) || [],
+                   county_source: invoice.tax_county.present? ? 'rep' : 'lookup',
+                   county_lookup: lookup.needed? ? invoice.county_lookup : nil, county_from: lookup.preferred,
+                   deliver_to: deliver_to, tax: result.slice(*Quote::TAX_DETAIL_KEYS) }
+  end
+
   AWAITING_APPROVAL_EDITABLE = %w[notes terms footer_text].freeze
 
   def update
@@ -419,7 +462,11 @@ class Api::V1::InvoicesController < ApplicationController
       deal_id: quote.deal_id,
       tax_rate: quote.tax_rate || quote_settings['defaultTaxRate'] || 0,
       notes: quote.notes,
-      terms: params[:terms] || quote.terms.presence || quote_settings['defaultTermsConditions']
+      terms: params[:terms] || quote.terms.presence || quote_settings['defaultTermsConditions'],
+      # Where the buyer takes the home, so a home sale is taxed as the quote was (E119).
+      delivery_point: quote.delivery_point, delivery_street: quote.delivery_street, delivery_city: quote.delivery_city,
+      delivery_state: quote.delivery_state, delivery_zip: quote.delivery_zip, site_county: quote.site_county,
+      tax_county: quote.tax_county, billing_state: quote.billing_state
     )
     
     # Copy line items from quote
@@ -432,6 +479,8 @@ class Api::V1::InvoicesController < ApplicationController
         item_type: quote_item[:itemType] || 'custom',
         itemable_type: quote_item[:itemable_type],
         itemable_id: quote_item[:itemable_id],
+        category: quote_item[:category].presence,
+        taxable: ActiveModel::Type::Boolean.new.cast(quote_item[:taxable]) || false,
         commission_type: 'full_commission' # Default
       )
     end
@@ -478,6 +527,8 @@ class Api::V1::InvoicesController < ApplicationController
       # Addresses (billing + delivery)
       :billing_street, :billing_city, :billing_state, :billing_zip, :billing_country,
       :delivery_street, :delivery_city, :delivery_state, :delivery_zip, :delivery_country,
+      # A stand-alone home sale's Deliver to: pickup or homesite, the site's county, the county for tax (E119)
+      :delivery_point, :site_county, :tax_county,
       # Custom fields
       custom_field_values: {},
       draw_schedule: {},
@@ -578,6 +629,10 @@ class Api::V1::InvoicesController < ApplicationController
       subtotal: invoice.subtotal,
       tax_rate: invoice.tax_rate,
       tax_amount: invoice.tax_amount,
+      # A stand-alone home sale's tax by the state's rules (state and county lines), and its Deliver to (E119).
+      tax_detail: invoice.tax_detail,
+      tax_county: invoice.tax_county,
+      deliver_to: invoice.deal_id.nil? ? Tax::DeliverTo.for(invoice) : nil,
       total: invoice.total,
       amount_due: invoice.amount_due,
       amount_paid: invoice.amount_paid,
@@ -1010,7 +1065,19 @@ class Api::V1::InvoicesController < ApplicationController
         totals = []
         totals << ['Subtotal', h.number_to_currency(invoice.subtotal)]
         
-        if has_per_item_tax
+        detail = invoice.tax_detail.is_a?(Hash) ? invoice.tax_detail : nil
+        if detail && detail['slots'].is_a?(Hash)
+          # A home sale by the state's rules (E119): the state and county lines.
+          slots = detail['slots']
+          rates = detail['rates'].is_a?(Hash) ? detail['rates'] : {}
+          state_pct = rates['state'].to_f + rates['city'].to_f
+          totals << ["#{detail['state']} sales tax (#{state_pct.round(3)}%)", h.number_to_currency(slots['state'].to_f + slots['city'].to_f)]
+          county = detail['county'].is_a?(Hash) ? detail['county'] : nil
+          if county && county['name'].present? && slots['county'].to_f.positive?
+            cap = county['cap'] ? " of the first #{h.number_to_currency(county['cap'])}" : ''
+            totals << ["#{county['name']} county tax (#{county['rate']}%#{cap})", h.number_to_currency(slots['county'])]
+          end
+        elsif has_per_item_tax
           taxable_sub = invoice.invoice_items.select(&:taxable?).sum(&:amount)
           totals << ["Sales Tax (#{invoice.tax_rate}%)", h.number_to_currency(invoice.tax_amount)]
           totals << ['#Sales Tax', h.number_to_currency(taxable_sub)] if taxable_sub != invoice.subtotal

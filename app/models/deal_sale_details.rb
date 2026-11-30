@@ -96,32 +96,19 @@ class DealSaleDetails
   end
 
   # The site's county for the picker at the top of the sheet and in step 4:
-  # chosen from the state's list, never typed. source: 'picked', 'zip'
-  # (from the site ZIP), 'home' (the home's county on record) or nil.
+  # chosen from the state's list, never typed (SiteCounty).
   def site_county
-    found = zip_counties
-    source = if picked_county then 'picked'
-             elsif found.any? then 'zip'
-             elsif county then 'home'
-             end
-    { county: county, source: source, zip_county: found.first, also: found.drop(1),
-      zip: @deal.delivery_zip.to_s[/\d{5}/], state: site_state, choices: site_state ? UsCounties.for(site_state) : [] }
+    SiteCounty.info(state: @deal.delivery_state, zip: @deal.delivery_zip, picked: picked_county,
+                    fallback: @deal.vehicle&.try(:county_name))
   end
 
   private
 
   # Picked, else the county the site address's ZIP lies in (the largest share,
   # E119), else the home's county when it has one on record.
-  def county = picked_county || zip_counties.first || @deal.vehicle&.try(:county_name).presence
+  def county = site_county[:county]
 
   def picked_county = @deal.sale_details.to_h['county'].presence
-
-  def site_state = @deal.delivery_state.to_s.upcase.presence
-
-  # Every county the site ZIP reaches in the site's state, largest share first.
-  def zip_counties
-    ZipCounties.for(@deal.delivery_zip).select { |c| site_state.nil? || c[:state] == site_state }.map { |c| c[:county] }
-  end
 
   def lenders = @deal.company.respond_to?(:lenders) ? @deal.company.lenders.order(:name).map { |l| { id: l.id, name: l.name } } : []
 
@@ -134,11 +121,10 @@ class DealSaleDetails
       raise Invalid, "#{value} is not one of the #{key.humanize.downcase} choices" unless CHOICES[key].include?(value)
     when :county
       # Chosen from the site state's counties, saved as the list spells it.
-      list = site_state ? UsCounties.for(site_state) : []
-      if list.any?
-        key_name = Tax::DealTax.normalize_county(value)
-        value = list.find { |c| Tax::DealTax.normalize_county(c) == key_name } or
-          raise Invalid, "#{value} is not a county in #{site_state}"
+      begin
+        value = SiteCounty.canonical(@deal.delivery_state, value)
+      rescue ArgumentError => e
+        raise Invalid, e.message
       end
     when :date
       begin

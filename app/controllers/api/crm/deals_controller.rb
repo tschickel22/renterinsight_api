@@ -319,7 +319,9 @@ module Api
         render json: { home_sale: home_sale, rules_apply: home_sale && (@deal.home_build.present? || lines.applies?),
                        tax_county: @deal.reload.tax_county, tax_county_source: @deal.tax_county_source,
                        county_lookup: lookup.needed? ? lookup.call : nil, county_from: lookup.preferred,
-                       county_choices: tax&.dig(:county, :choices) || [], tax: tax }
+                       county_choices: tax&.dig(:county, :choices) || [], tax: tax,
+                       # The Deliver to block: where the buyer takes the home and the site's county.
+                       deliver_to: Tax::DeliverTo.for(@deal) }
       end
 
       # GET /api/crm/deals/:id/max_advance
@@ -416,7 +418,16 @@ module Api
         return unless authorize_action!('deals', 'create')
         
         # STRICT TENANT ISOLATION: Create deal within current company
-        deal = @company.deals.new(deal_params)
+        create_attrs = deal_params
+        site_county = create_attrs.delete(:site_county)
+        deal = @company.deals.new(create_attrs)
+        if site_county.present?
+          begin
+            deal.sale_details = deal.sale_details.to_h.merge('county' => SiteCounty.canonical(deal.delivery_state, site_county))
+          rescue ArgumentError => e
+            return render json: { error: e.message }, status: :unprocessable_entity
+          end
+        end
         
         # Auto-assign owner to current user if not specified
         deal.owner_id ||= current_user&.id
@@ -494,12 +505,25 @@ module Api
           return render json: { error: problem }, status: :conflict
         end
 
-        attrs = deal_params
+        attrs = deal_params.to_h.with_indifferent_access
         # A county the rep picks is theirs; cleared, it goes back to the address lookup (E119).
         attrs = attrs.merge(tax_county_source: attrs[:tax_county].present? ? 'rep' : nil) if attrs.key?(:tax_county)
+        if attrs.key?(:delivery_point) && !%w[deliver lot].include?(attrs[:delivery_point])
+          return render json: { error: 'delivery_point must be deliver or lot' }, status: :unprocessable_entity
+        end
+        # The homesite's county lives with the agreement's site details ('' goes back to the site ZIP's).
+        if attrs.key?(:site_county)
+          site_county = attrs.delete(:site_county)
+          begin
+            site_county = SiteCounty.canonical(attrs[:delivery_state] || @deal.delivery_state, site_county)
+          rescue ArgumentError => e
+            return render json: { error: e.message }, status: :unprocessable_entity
+          end
+          attrs = attrs.merge(sale_details: @deal.sale_details.to_h.merge('county' => site_county).compact)
+        end
         if @deal.update(attrs)
           # Where the home goes and the buyer's county decide the tax (E119).
-          if (@deal.saved_changes.keys & %w[tax_county tax_county_source delivery_state delivery_zip billing_state billing_zip delivery_point contact_id]).any? ||
+          if (@deal.saved_changes.keys & %w[tax_county tax_county_source delivery_state delivery_zip billing_state billing_zip delivery_point contact_id sale_details]).any? ||
              attrs.key?(:tax_county)
             Tax::DealLines.refresh!(@deal)
             @deal.reload
@@ -886,8 +910,9 @@ module Api
           # Addresses (billing + delivery)
           :billing_street, :billing_city, :billing_state, :billing_zip, :billing_country,
           :delivery_street, :delivery_city, :delivery_state, :delivery_zip, :delivery_country,
-          # The buyer's county, for county tax (E119)
-          :tax_county,
+          # The buyer's county, for county tax (E119); where the buyer takes the
+          # home and the homesite's county (the Deliver to block)
+          :tax_county, :delivery_point, :site_county,
           # Custom fields (JSONB column - merged in update action, never replaced)
           custom_field_values: {}
           # NOTE: company_id is intentionally excluded - it should never change after creation
@@ -1069,6 +1094,8 @@ module Api
           deliveryState: deal.delivery_state,
           deliveryZip: deal.delivery_zip,
           deliveryCountry: deal.delivery_country,
+          deliveryPoint: deal.try(:delivery_point),
+          siteCounty: deal.site_county_picked,
           taxCounty: deal.tax_county,
           
           # Commission plan info

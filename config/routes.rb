@@ -1359,6 +1359,7 @@ Rails.application.routes.draw do
         collection do
           get :stats
           post :convert_from_quote, path: 'convert-from-quote'  # Quote → Invoice conversion
+          post :tax_preview  # A stand-alone home sale's tax by the state's rules (E119)
         end
       end
 
