@@ -97,8 +97,14 @@ class DealSaleDetails
 
   private
 
-  # Typed, or the home's county when it has one on record.
-  def county = @deal.sale_details.to_h['county'].presence || @deal.vehicle&.try(:county_name).presence
+  # Typed, else the county the site address's ZIP lies in (the largest share,
+  # E119), else the home's county when it has one on record.
+  def county = @deal.sale_details.to_h['county'].presence || site_zip_county || @deal.vehicle&.try(:county_name).presence
+
+  def site_zip_county
+    state = @deal.delivery_state.to_s.upcase
+    ZipCounties.for(@deal.delivery_zip).find { |c| state.blank? || c[:state] == state }&.dig(:county)
+  end
 
   def lenders = @deal.company.respond_to?(:lenders) ? @deal.company.lenders.order(:name).map { |l| { id: l.id, name: l.name } } : []
 
