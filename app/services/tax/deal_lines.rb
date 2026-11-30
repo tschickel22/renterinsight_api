@@ -39,6 +39,8 @@ module Tax
 
     # The tax result for the deal's lines as they stand (Tax::DealTax#call).
     def result
+      # The county from the address the state's rule names, unless the rep picked one.
+      Tax::CountyLookup.sync!(@deal) if applies?
       lines = @deal.deal_products.reload.to_a
       home = @deal.home_line_item
       taxed = lines.reject { |dp| untaxed?(dp) }.sum { |dp| net(dp) }

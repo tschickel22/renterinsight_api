@@ -428,8 +428,18 @@ class Quote < ApplicationRecord
                         .sum { |i| item_net(i) }
     home = vehicle || (deal && Tax::DealTax.home_of(deal))
     Tax::DealTax.new(deal: self, selling_price: [taxed, 0].max, trade: deal&.trade_allowance.to_d, home_sale: true,
-                     state: tax_state, county: tax_county.presence || deal&.tax_county.to_s,
+                     state: tax_state, county: effective_tax_county.to_s,
                      home_type: Tax::DealTax.home_type_of(home).to_s).call
+  end
+
+  # The county this quote is taxed in: the one the rep picked, else its
+  # deal's, else found from the address the state's rule names (E119).
+  def effective_tax_county
+    tax_county.presence || deal&.tax_county.presence || county_lookup&.dig(:county)
+  end
+
+  def county_lookup
+    @county_lookup ||= tax_state && Tax::CountyLookup.new(self).call
   end
 
   TAX_DETAIL_KEYS = %i[state payer rate rates base collected slots county home_type home_type_rate at_titling disclosure note].freeze

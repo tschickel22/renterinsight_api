@@ -854,6 +854,8 @@ module Truebuild
     # of the taxed amount.
     def tax_for(counted, selling, others)
       deal = @build.deal
+      # The county from the address the state's rule names, unless the rep picked one.
+      Tax::CountyLookup.sync!(deal) unless deal.cost_snapshotted?
       return Tax::DealTax.new(deal: deal, selling_price: 0, home_sale: true).call.merge(note: nil) unless selling
 
       extras = counted.reject { |l| HOME_KINDS.include?(l.kind) }

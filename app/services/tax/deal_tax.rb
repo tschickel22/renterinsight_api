@@ -27,7 +27,10 @@ module Tax
     DEFAULT_RULES = {
       'taxable_pct' => 100, 'payer' => 'dealer_collects', 'trade_reduces' => false, 'used_exempt' => false,
       'use_tax_rate' => nil, 'use_tax_includes_freight' => true, 'disclosure' => nil,
-      'county_rates' => [], 'county_cap' => nil, 'home_type_rates' => {}, 'no_tax_items' => []
+      'county_rates' => [], 'county_cap' => nil, 'home_type_rates' => {}, 'no_tax_items' => [],
+      # Which address's ZIP finds the county (Tax::CountyLookup): where the
+      # home goes, or the buyer's home address.
+      'county_from' => 'homesite'
     }.freeze
 
     # The kinds of home a state can rate apart: HUD code, modular, park model.
@@ -45,7 +48,7 @@ module Tax
       # the first 5,000 of the price, and a modular home sold without
       # installation or a park model is taxed at 6%. The county table is the
       # dealer's, from Form DR-15DSS each January.
-      'FL' => { 'county_cap' => 5000, 'home_type_rates' => { 'modular' => 6.0, 'park_model' => 6.0 } }
+      'FL' => { 'county_cap' => 5000, 'home_type_rates' => { 'modular' => 6.0, 'park_model' => 6.0 }, 'county_from' => 'buyer_home' }
     }.freeze
 
     def self.state_code(value)
@@ -160,6 +163,11 @@ module Tax
       settings = AccountingSettings.for_company(@deal.company)
       rates = settings.combined_tax_rate(state)
       notes = []
+      # A state the dealer never set up taxes at the company's default rates,
+      # which is likely wrong for a home delivered over a state line: say so.
+      if @home_sale && !(settings.tax_rates_by_state || {}).key?(state) && !rules['state_rate']
+        notes << "#{state} isn't set up in Accounting settings, Sales tax: check its tax before sending the contract."
+      end
       # No rate set up for this state yet: its standard state rate, said so.
       if rates[:combined].to_d.zero? && rules['state_rate']
         r = rules['state_rate'].to_d

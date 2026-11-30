@@ -179,6 +179,8 @@ class Api::V1::DealHomeBuildsController < ApplicationController
         end
 
         moved = attrs.key?('delivery_point') && attrs['delivery_point'] != @deal.try(:delivery_point)
+        # A county picked here is the rep's; cleared, it goes back to the address lookup (E119).
+        attrs['tax_county_source'] = attrs['tax_county'].present? ? 'rep' : nil if attrs.key?('tax_county')
         @deal.update!(attrs.slice(*@deal.attribute_names))
         service.follow_delivery_point(attrs['delivery_point']) if moved
       end
@@ -935,7 +937,8 @@ class Api::V1::DealHomeBuildsController < ApplicationController
       design_id: build.truebuild_design_id,
       deal_terms: { delivery_point: @deal.try(:delivery_point), delivery_street: @deal.delivery_street,
                     delivery_city: @deal.delivery_city, delivery_state: @deal.delivery_state,
-                    delivery_zip: @deal.delivery_zip, location_state: @deal.location&.state, tax_county: @deal.tax_county },
+                    delivery_zip: @deal.delivery_zip, location_state: @deal.location&.state, tax_county: @deal.reload.tax_county,
+                    tax_county_source: @deal.tax_county_source, county_lookup: county_lookup_json(@deal) },
       books: { base: build.price_book&.name, cost: build.cost_book&.name, options: build.options_book&.name, cost_id: build.cost_book_id },
       totals: build.totals,
       discounts: build.discounts,
@@ -961,6 +964,13 @@ class Api::V1::DealHomeBuildsController < ApplicationController
   # What the deal's commission plan pays percentages on, so the margin panel
   # can say which figure commission comes from (a plan paid on the home only
   # leaves freight and add-ons out). Names and kinds only, never amounts.
+  # Which county the address gives, and from which address (E119); nil
+  # when the taxing state keeps no county rates.
+  def county_lookup_json(deal)
+    lookup = Tax::CountyLookup.new(deal)
+    lookup.needed? ? (lookup.call || {}).merge(county_from: lookup.preferred) : nil
+  end
+
   def commission_basis(deal)
     plan = deal.commission_plan
     return nil unless plan

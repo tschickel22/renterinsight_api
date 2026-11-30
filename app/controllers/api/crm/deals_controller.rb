@@ -315,8 +315,11 @@ module Api
         tax = if @deal.home_build then @deal.home_build.totals.to_h['tax']&.deep_symbolize_keys
               elsif home_sale then lines.result.except(:rules)
               end
+        lookup = Tax::CountyLookup.new(@deal)
         render json: { home_sale: home_sale, rules_apply: home_sale && (@deal.home_build.present? || lines.applies?),
-                       tax_county: @deal.tax_county, county_choices: tax&.dig(:county, :choices) || [], tax: tax }
+                       tax_county: @deal.reload.tax_county, tax_county_source: @deal.tax_county_source,
+                       county_lookup: lookup.needed? ? lookup.call : nil, county_from: lookup.preferred,
+                       county_choices: tax&.dig(:county, :choices) || [], tax: tax }
       end
 
       # GET /api/crm/deals/:id/max_advance
@@ -491,9 +494,13 @@ module Api
           return render json: { error: problem }, status: :conflict
         end
 
-        if @deal.update(deal_params)
+        attrs = deal_params
+        # A county the rep picks is theirs; cleared, it goes back to the address lookup (E119).
+        attrs = attrs.merge(tax_county_source: attrs[:tax_county].present? ? 'rep' : nil) if attrs.key?(:tax_county)
+        if @deal.update(attrs)
           # Where the home goes and the buyer's county decide the tax (E119).
-          if (@deal.saved_changes.keys & %w[tax_county delivery_state billing_state delivery_point]).any?
+          if (@deal.saved_changes.keys & %w[tax_county tax_county_source delivery_state delivery_zip billing_state billing_zip delivery_point contact_id]).any? ||
+             attrs.key?(:tax_county)
             Tax::DealLines.refresh!(@deal)
             @deal.reload
           end
