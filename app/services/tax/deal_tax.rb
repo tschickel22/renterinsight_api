@@ -172,13 +172,16 @@ module Tax
       # The county table, when the dealer keeps one, replaces the flat County %.
       rows = @home_sale ? self.class.county_rows(rules) : []
       county = nil
+      # The state's County % (the rates table): every county's rate unless
+      # the dealer gave that county a row of its own.
+      @state_county_rate = rates[:county].to_d
       if rows.any?
         county = rows.find { |row| self.class.normalize_county(row[:county]) == self.class.normalize_county(@county) } if @county.present?
-        rates = rates.merge(county: county ? county[:rate] : 0.to_d)
+        rates = rates.merge(county: county[:rate]) if county
         if @county.blank?
           notes << "Choose the buyer's county for #{state} county tax."
         elsif county.nil?
-          notes << "#{@county} is not in your #{state} county rates: no county tax charged."
+          notes << "#{@county} has no rate of its own: #{state}'s county rate of #{number(@state_county_rate)}% applies."
         end
       end
       rates = rates.merge(combined: rates[:state].to_d + rates[:county].to_d + rates[:city].to_d)
@@ -221,7 +224,8 @@ module Tax
     def county_sentence(rows, row, rate, cap, exempt, collects)
       return nil if exempt || !collects || (rows.empty? && (cap.nil? || rate.zero?))
 
-      who = row ? "#{row[:county].sub(/\s+county\z/i, '')} County" : 'County'
+      name = row ? row[:county] : @county.presence
+      who = name ? "#{name.sub(/\s+county\z/i, '')} County" : 'County'
       return "#{who} tax: none." if rate.zero? && row
       return nil if rate.zero?
 
@@ -232,16 +236,18 @@ module Tax
     # keeps no county table (a flat County % then shows in the rates).
     # choices: every county in the state (UsCounties) plus any the dealer's
     # table names that the list spells differently, A to Z; choice_rates: the
-    # dealer's rate for each county that has one.
+    # rate each county gets: its own row's, else the state's County % when
+    # that is more than 0.
     def county_detail(state, rows, row, cap, county_base, amount)
       return nil if rows.empty?
 
       rates = rows.to_h { |r| [r[:county], r[:rate].to_f] }
+      fallback = @state_county_rate.to_d.positive? ? @state_county_rate.to_f : nil
       known = UsCounties.for(state)
       extra = rows.map { |r| r[:county] }.reject { |c| UsCounties.include?(state, c) }
       { name: row&.dig(:county) || @county.presence, rate: row ? row[:rate].to_f : 0.0, cap: cap&.to_f,
         base: county_base.to_f, amount: amount.to_f, choices: (known + extra).uniq.sort_by(&:downcase),
-        choice_rates: known.to_h { |c| [c, rates.find { |k, _| self.class.normalize_county(k) == self.class.normalize_county(c) }&.last] }
+        choice_rates: known.to_h { |c| [c, rates.find { |k, _| self.class.normalize_county(k) == self.class.normalize_county(c) }&.last || fallback] }
                            .merge(extra.to_h { |c| [c, rates[c]] }).compact }
     end
 
