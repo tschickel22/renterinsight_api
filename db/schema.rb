@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.0].define(version: 2026_11_30_213000) do
+ActiveRecord::Schema[8.0].define(version: 2026_11_30_233000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
   enable_extension "vector"
@@ -3545,6 +3545,7 @@ ActiveRecord::Schema[8.0].define(version: 2026_11_30_213000) do
     t.bigint "co_applicant_contact_id"
     t.string "delivery_point", default: "deliver", null: false
     t.string "tax_county"
+    t.string "tax_county_source"
     t.jsonb "sale_details", default: {}, null: false
     t.decimal "contract_down_payment", precision: 15, scale: 2
     t.decimal "commission_split_primary_pct", precision: 5, scale: 2

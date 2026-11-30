@@ -246,7 +246,11 @@ module Api
         result = quote.home_sale_tax
         return render json: { home_sale: false } unless result
 
+        lookup = Tax::CountyLookup.new(quote)
         render json: { home_sale: true, state: result[:state], county_choices: result.dig(:county, :choices) || [],
+                       # Where the county came from when the rep did not pick it (E119).
+                       county_source: quote.tax_county.present? ? 'rep' : quote.deal&.tax_county.present? ? 'deal' : 'lookup',
+                       county_lookup: lookup.needed? ? quote.county_lookup : nil, county_from: lookup.preferred,
                        tax: result.slice(*Quote::TAX_DETAIL_KEYS) }
       end
 
