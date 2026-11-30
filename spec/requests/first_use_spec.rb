@@ -42,6 +42,16 @@ RSpec.describe 'First-use offers', type: :request do
     expect(offer).to be_nil
   end
 
+  it 'offers the video made for the screen over one that only also shows it' do
+    TrainingVideo.create!(title: 'Quick Log settings', slug: "ql-#{SecureRandom.hex(3)}", share_token: SecureRandom.hex(8),
+                          video_url: 'https://example.com/q.mp4', is_published: true, module_key: 'company_settings', position: 0,
+                          covers: { 'routes' => ['/settings', '/deals/:id'] })
+    TrainingVideo.create!(title: 'Followers and owners', slug: "fo-#{SecureRandom.hex(3)}", share_token: SecureRandom.hex(8),
+                          video_url: 'https://example.com/f.mp4', is_published: true, module_key: 'crm_sales', position: 0,
+                          covers: { 'routes' => ['/crm', '/accounts', '/contacts', '/deals/:id'] })
+    expect(offer['video']['title']).to eq('Inside a deal')
+  end
+
   it 'still counts as new when the tracker recorded this very visit a moment ago' do
     GuideFeatureUsage.create!(user_id: rep.id, company_id: company.id, feature_key: 'page:/deals/:id',
                               first_used_at: 10.seconds.ago, last_used_at: 10.seconds.ago, use_count: 1)
