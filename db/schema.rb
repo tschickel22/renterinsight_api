@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.0].define(version: 2026_11_30_170000) do
+ActiveRecord::Schema[8.0].define(version: 2026_11_30_190000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
   enable_extension "vector"
@@ -4303,6 +4303,7 @@ ActiveRecord::Schema[8.0].define(version: 2026_11_30_170000) do
     t.vector "embedding", limit: 1536
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
+    t.jsonb "screens", default: [], null: false
     t.index ["article_type"], name: "index_knowledge_articles_on_article_type"
     t.index ["embedding"], name: "idx_knowledge_articles_on_embedding", opclass: :vector_cosine_ops, using: :hnsw
     t.index ["is_published", "position"], name: "index_knowledge_articles_on_is_published_and_position"

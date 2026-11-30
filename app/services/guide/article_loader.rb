@@ -40,7 +40,8 @@ module Guide
         Knowledge::Article.create!(
           knowledge_module: mod, slug: a['slug'], title: a['title'], excerpt: a['excerpt'],
           content: a['content'], article_type: a['article_type'] || 'how_to',
-          position: a['position'].to_i, is_published: a['published'] != false
+          position: a['position'].to_i, is_published: a['published'] != false,
+          screens: Array(a['screens'])
         )
         result.created << a['slug']
       end

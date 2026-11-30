@@ -110,6 +110,26 @@ RSpec.describe 'Knowledge help for a screen', type: :request do
     expect(help_for(dealer, '/inventory')['articles']).to eq([])
   end
 
+  it 'places an article by its own Screens it explains list, which beats its module (E120)' do
+    mod = Knowledge::Module.create!(key: 'leads', name: 'Leads', route: '/api/crm/leads')
+    Knowledge::Article.create!(title: 'Floor plan homes', slug: 'floor-plan-homes', content: 'x', is_published: true,
+                               knowledge_module: mod, screens: ['/accounting/floor-plan', ' ', 'not-a-route'])
+    # A section with no entry in the module list still reaches its screen.
+    new_mod = Knowledge::Module.create!(key: 'brand_new_product', name: 'New product', route: '/api/new')
+    Knowledge::Article.create!(title: 'New product basics', slug: 'new-product', content: 'x', is_published: true,
+                               knowledge_module: new_mod, screens: ['/new-product'])
+
+    expect(titles(help_for(dealer, '/accounting/floor-plan')['articles'])).to eq(['Floor plan homes'])
+    expect(titles(help_for(dealer, '/crm')['articles'])).not_to include('Floor plan homes')
+    expect(titles(help_for(dealer, '/new-product/5')['articles'])).to eq(['New product basics'])
+    expect(Knowledge::Article.find_by(slug: 'floor-plan-homes').screens).to eq(['/accounting/floor-plan'])
+  end
+
+  it 'loads screens from a YAML help file' do
+    Guide::ArticleLoader.new('articles' => [{ 'slug' => 'y-art', 'title' => 'Y', 'content' => 'x', 'screens' => ['/inbox'] }]).load!
+    expect(titles(help_for(dealer, '/inbox')['articles'])).to eq(['Y'])
+  end
+
   it 'is empty for a screen nothing covers, and needs a sign-in' do
     expect(help_for(dealer, '/nothing-here')).to eq('videos' => [], 'tours' => [], 'articles' => [])
     get '/api/v1/knowledge/for_screen', params: { path: '/crm' }

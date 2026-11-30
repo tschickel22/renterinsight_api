@@ -32,4 +32,20 @@ class Knowledge::Article < ApplicationRecord
   scope :of_type,     ->(type) { where(article_type: type) }
   # Articles that stand on their own: everything but release notes and section bookends.
   scope :standalone,  -> { where.not(article_type: ['release_note', *BOOKEND_TYPES]) }
+
+  # Screens are app routes, like a video's ("/deals", "/deals/:id"). Kept tidy
+  # so a typo in Knowledge admin can't match everything or nothing.
+  before_validation do
+    self.screens = Array(screens).map { |s| s.to_s.strip }.select { |s| s.start_with?('/') && s.length <= 200 }.uniq
+  end
+
+  # The screens this article explains (E120): its own list when it has one,
+  # otherwise its help module's screens. The Learn icon, the Learning Center
+  # map and the first-visit offer all read this.
+  def screen_routes
+    own = Array(screens)
+    return own if own.any?
+
+    Knowledge::ScreenHelp::MODULE_SCREENS[knowledge_module&.key] || []
+  end
 end

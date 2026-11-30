@@ -34,7 +34,8 @@ module Guide
         article = Knowledge::Article.find_by(slug: r['slug'])
         next false unless article
 
-        attrs = r.slice('title', 'excerpt', 'content', 'is_published')
+        # screens (E120): only when staging sent them, so an older staging can't clear them.
+        attrs = r.slice('title', 'excerpt', 'content', 'is_published', 'screens')
         next false if attrs.all? { |k, v| article.send(k) == v }
 
         article.update!(attrs)

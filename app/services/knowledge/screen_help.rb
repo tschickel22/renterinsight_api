@@ -5,8 +5,9 @@
 # so /deals/projects shows Projects help and not everything about Deals.
 #
 # Videos are tied to screens by their "Screens it shows" list, and tours by the pages
-# their steps visit. Articles only belong to a module, and a module's stored route is
-# an API path, so MODULE_SCREENS says which screens each module's articles explain.
+# their steps visit. Articles by their "Screens it explains" list; an article without
+# one falls back to its module, whose stored route is an API path, so MODULE_SCREENS
+# says which screens each module's articles explain (Knowledge::Article#screen_routes).
 class Knowledge::ScreenHelp
   SETTINGS_PATH = '/settings'
   DEFAULT_SETTINGS_TAB = 'general'
@@ -65,7 +66,7 @@ class Knowledge::ScreenHelp
   def articles
     records = Knowledge::Article.published.standalone
                                 .includes(:knowledge_module).ordered.to_a
-    best(records) { |article| MODULE_SCREENS[article.knowledge_module&.key] }
+    best(records, &:screen_routes)
   end
 
   private

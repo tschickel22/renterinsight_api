@@ -54,7 +54,7 @@ class Knowledge::LearnMap
         out[key][:videos] << v
       end
       tours.each { |t| out[stage_for(t.menu_paths)][:tours] << t }
-      articles.each { |a| out[stage_for(Knowledge::ScreenHelp::MODULE_SCREENS[a.knowledge_module&.key])][:articles] << a }
+      articles.each { |a| out[stage_for(a.screen_routes)][:articles] << a }
       out.values.reject { |s| (s[:videos] + s[:tours] + s[:articles]).empty? && %w[start truebuild more].include?(s[:key]) }
     end
   end
