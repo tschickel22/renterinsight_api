@@ -37,12 +37,26 @@ module Truebuild
     # The lines written to the deal as lines of their own (the rest roll into the home line).
     EXTRA_KINDS = %w[addon template custom].freeze
     # Bumped when totals gain or change a figure: an older sheet reprices when opened.
-    TOTALS_VERSION = 9
+    TOTALS_VERSION = 10
     DOC_FEE_LABEL = 'Doc fee'
     DOC_FEE_LOCKED = 'This document fee comes from Settings, TrueBuild pricing, and cannot be changed on a Deal Sheet.'
     DOC_FEE_MISSING = 'No document fee is set. Enter it under Settings, TrueBuild pricing (0 if you do not charge one).'
 
     def self.doc_fee_name?(name) = Deal.doc_fee_name?(name)
+
+    # The deal's sheet lines marked not taxable in Products ('taxable:no'), by line tag.
+    def self.untaxed_tags_for(deal)
+      deal.deal_products.select { |dp| dp.notes.to_s.include?('taxable:no') }.filter_map { |dp| dp.notes.to_s[TAG, 1] }
+    end
+
+    # A line left out of the taxed price (backlog E119): marked No tax on the
+    # sheet, or, before the sheet kept the mark, not taxable in Products.
+    def self.no_tax_line?(line, untaxed_tags)
+      return false if line.kind == 'base'
+
+      meta = line.metadata.to_h
+      meta.key?('no_tax') ? meta['no_tax'] == true : untaxed_tags.include?(line.id.to_s)
+    end
 
 
     # Priced before the deal's lines last changed (a Products save), or by an
@@ -399,6 +413,12 @@ module Truebuild
       end
       meta = line.metadata.to_h
       meta['notes'] = attrs[:notes] if attrs.key?(:notes)
+      # No tax: left out of the taxed price (the home itself is always taxed here).
+      if attrs.key?(:no_tax)
+        raise ArgumentError, 'The home is taxed by the state rules; mark the home not taxable in Products' if line.kind == 'base'
+
+        meta['no_tax'] = ActiveModel::Type::Boolean.new.cast(attrs[:no_tax]) == true
+      end
       if line.required_fee? && attrs.key?(:unit_retail)
         meta['fee_override'] = { 'by' => user.full_name, 'by_id' => user.id, 'at' => Time.current.iso8601, 'was' => line.unit_retail.to_f }
       end
@@ -837,9 +857,13 @@ module Truebuild
       return Tax::DealTax.new(deal: deal, selling_price: 0, home_sale: true).call.merge(note: nil) unless selling
 
       extras = counted.reject { |l| HOME_KINDS.include?(l.kind) }
-      untaxed = extras.select { |l| untaxed_tags.include?(l.id.to_s) }.sum { |l| l.retail.to_d }
+      # Lines marked No tax, an option or upgrade inside the home's price included.
+      untaxed = counted.select { |l| self.class.no_tax_line?(l, untaxed_tags) }.sum { |l| l.retail.to_d }
       # The home line: the selling price less the extras and the other lines.
-      untaxed += selling - others.sum { |dp| net(dp) } - extras.sum { |l| l.retail.to_d } if untaxed_tags.include?('home')
+      if untaxed_tags.include?('home')
+        untaxed += selling - others.sum { |dp| net(dp) } - extras.sum { |l| l.retail.to_d } -
+                   counted.select { |l| l.kind == 'option' && self.class.no_tax_line?(l, untaxed_tags) }.sum { |l| l.retail.to_d }
+      end
       untaxed += others.reject { |dp| dp.tax.to_d.positive? }.sum { |dp| net(dp) }
       core = counted.select { |l| %w[base option].include?(l.kind) }
       freight = counted.select { |l| l.kind == 'freight' }
@@ -885,7 +909,7 @@ module Truebuild
 
     # Sheet lines the rep marked not taxable in Products ('taxable:no').
     def untaxed_tags
-      @untaxed_tags ||= @build.deal.deal_products.select { |dp| dp.notes.to_s.include?('taxable:no') }.filter_map { |dp| tag_of(dp) }
+      @untaxed_tags ||= self.class.untaxed_tags_for(@build.deal)
     end
 
     # The buyer discounts in dollars, from the build's percents.
@@ -1021,6 +1045,12 @@ module Truebuild
         changes[:unit_cost] = new_qty.positive? ? (cost / new_qty).round(2) : cost
         meta['set_cost'] = true unless %w[custom template].include?(line.kind)
       end
+      # Not taxable in Products is No tax on the sheet, and back.
+      untaxed = dp.notes.to_s.include?('taxable:no')
+      if self.class.no_tax_line?(line, []) != untaxed || !meta.key?('no_tax')
+        meta['no_tax'] = untaxed
+        changes[:metadata] = meta
+      end
       line.update!(changes.merge(metadata: meta)) if changes.any?
     end
 
@@ -1031,7 +1061,8 @@ module Truebuild
       category = dp.notes.to_s[/category:\s*(\w+)/i, 1].to_s.downcase
       line = add_line(kind: 'custom', label: dp.product_name.presence || 'Item', quantity: qty, unit: 'each',
                       unit_retail: (net(dp) / qty).round(2), unit_cost: dp.cost.to_d,
-                      tax_category: category == 'fee' ? 'fee' : 'other', metadata: { 'from_products' => true })
+                      tax_category: category == 'fee' ? 'fee' : 'other',
+                      metadata: { 'from_products' => true, 'no_tax' => dp.notes.to_s.include?('taxable:no') })
       dp.update!(notes: tagged_notes(dp.notes, category.presence || 'other', line.id))
     end
 
@@ -1070,13 +1101,18 @@ module Truebuild
       # Freight's cost rides on the home line (write_home_line); this line is what the buyer pays for it.
       attrs = { product_name: name, unit_price: line.retail.to_d, cost: line.kind == 'freight' ? 0 : line.cost.to_d, quantity: 1, discount: 0,
                 discount_type: 'fixed', source_type: line.kind == 'template' ? 'template' : 'home_build',
-                notes: tagged_notes(dp&.notes, category, line.id) }
+                notes: taxed_notes(tagged_notes(dp&.notes, category, line.id), self.class.no_tax_line?(line, untaxed_tags)) }
       if dp
         dp.update!(attrs)
         dp
       else
         deal.deal_products.create!(attrs.merge(product_sku: "HOMEBUILD-LINE-#{line.id}", tax: 0))
       end
+    end
+
+    def taxed_notes(notes, no_tax)
+      kept = notes.to_s.gsub(/,?\s*taxable:no/, '').sub(/\A,\s*/, '')
+      no_tax ? [kept.presence, 'taxable:no'].compact.join(', ') : kept
     end
 
     # Keeps the rep's own words; replaces our tags.
@@ -1123,6 +1159,12 @@ module Truebuild
       # No book prices freight on a home typed by hand, so the line starts at 0 to the buyer
       # instead of no price, which left the contract total Incomplete. The rep types the charge.
       attrs = { unit_retail: 0, unit_cost: 0 }.merge(attrs) if attrs[:kind] == 'freight' && manual_home?
+      # A line the state's list names (a porch, a septic system) starts No tax.
+      meta = attrs[:metadata].to_h.stringify_keys
+      if attrs[:kind] != 'base' && !meta.key?('no_tax') &&
+         Tax::DealTax.no_tax_item?(@build.company, Tax::DealTax.taxing_state(@build.deal), attrs[:label])
+        attrs = attrs.merge(metadata: meta.merge('no_tax' => true))
+      end
       @build.lines.create!(position: next_position, **attrs)
     end
 

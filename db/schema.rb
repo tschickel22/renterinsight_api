@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.0].define(version: 2026_11_30_190000) do
+ActiveRecord::Schema[8.0].define(version: 2026_11_30_213000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
   enable_extension "vector"
@@ -3544,6 +3544,7 @@ ActiveRecord::Schema[8.0].define(version: 2026_11_30_190000) do
     t.jsonb "deal_desk_baseline"
     t.bigint "co_applicant_contact_id"
     t.string "delivery_point", default: "deliver", null: false
+    t.string "tax_county"
     t.jsonb "sale_details", default: {}, null: false
     t.decimal "contract_down_payment", precision: 15, scale: 2
     t.decimal "commission_split_primary_pct", precision: 5, scale: 2
@@ -6992,6 +6993,8 @@ ActiveRecord::Schema[8.0].define(version: 2026_11_30_190000) do
     t.string "accepted_by_name"
     t.datetime "terms_agreed_at"
     t.text "agreed_terms"
+    t.string "tax_county"
+    t.jsonb "tax_detail"
     t.index ["account_id"], name: "index_quotes_on_account_id"
     t.index ["company_id", "location_id"], name: "index_quotes_on_company_id_and_location_id"
     t.index ["company_id"], name: "index_quotes_on_company_id"

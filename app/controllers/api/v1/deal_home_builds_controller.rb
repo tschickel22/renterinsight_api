@@ -168,7 +168,7 @@ class Api::V1::DealHomeBuildsController < ApplicationController
       if params[:deal].present?
         attrs = params.require(:deal).permit(:trade_allowance, :trade_payoff, :contract_down_payment, :additional_payment,
                                              :delivery_point, :delivery_street, :delivery_city, :delivery_state,
-                                             :delivery_zip).to_h
+                                             :delivery_zip, :tax_county).to_h
         if attrs.key?('delivery_point') && !%w[deliver lot].include?(attrs['delivery_point'])
           return render json: { error: 'delivery_point must be deliver or lot' }, status: :unprocessable_entity
         end
@@ -324,7 +324,8 @@ class Api::V1::DealHomeBuildsController < ApplicationController
       return render json: build_json(@build.reload, service.warnings)
     end
 
-    attrs = params.permit(:quantity, :unit, :tbd, :no_charge, :tax_category, :notes, :unit_retail, :label, :group_name, :unit_cost, :surcharge).to_h
+    attrs = params.permit(:quantity, :unit, :tbd, :no_charge, :tax_category, :notes, :unit_retail, :label, :group_name, :unit_cost, :surcharge,
+                          :no_tax).to_h
     attrs['unit_retail'] = nil if params.key?(:unit_retail) && params[:unit_retail].blank?
     attrs['surcharge'] = nil if params.key?(:surcharge) && params[:surcharge].blank?
     service.update_line(line, attrs, user: current_user)
@@ -934,7 +935,7 @@ class Api::V1::DealHomeBuildsController < ApplicationController
       design_id: build.truebuild_design_id,
       deal_terms: { delivery_point: @deal.try(:delivery_point), delivery_street: @deal.delivery_street,
                     delivery_city: @deal.delivery_city, delivery_state: @deal.delivery_state,
-                    delivery_zip: @deal.delivery_zip, location_state: @deal.location&.state },
+                    delivery_zip: @deal.delivery_zip, location_state: @deal.location&.state, tax_county: @deal.tax_county },
       books: { base: build.price_book&.name, cost: build.cost_book&.name, options: build.options_book&.name, cost_id: build.cost_book_id },
       totals: build.totals,
       discounts: build.discounts,
@@ -952,7 +953,8 @@ class Api::V1::DealHomeBuildsController < ApplicationController
       closed: build.live? && build.deal.cost_snapshotted? && !build.locked?,
       purchase_orders: build.deal.purchase_orders.where(kind: 'factory_home', is_deleted: [false, nil]).order(:created_at)
                             .map { |po| purchase_order_json(po) },
-      lines: build.lines.includes(:option).map { |l| line_json(l) }
+      lines: (untaxed = Truebuild::DealBuild.untaxed_tags_for(build.deal)
+              build.lines.includes(:option).map { |l| line_json(l).merge(no_tax: Truebuild::DealBuild.no_tax_line?(l, untaxed)) })
     } }
   end
 

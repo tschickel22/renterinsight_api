@@ -62,6 +62,7 @@ class Quote < ApplicationRecord
   before_validation :generate_quote_number, on: :create
   before_validation :generate_public_token, on: :create
   before_validation :calculate_totals
+  before_validation :apply_home_sale_tax
   before_validation :check_expiration
   after_commit :fire_lifecycle_webhooks, if: :saved_change_to_status?
   # Projects sharing this quote's details with installers get a fresh sheet
@@ -208,6 +209,9 @@ class Quote < ApplicationRecord
       'subtotal' => subtotal,
       'tax' => tax,
       'taxRate' => tax_rate,
+      'taxCounty' => tax_county,
+      # A home sale's tax by the state's rules (state and county lines), nil otherwise.
+      'taxDetail' => tax_detail,
       'total' => total,
       'notes' => notes,
       'terms' => terms,
@@ -377,6 +381,8 @@ class Quote < ApplicationRecord
 
   def public_as_json
     json = as_json
+    # The rep's prompts (choose a county) are not the buyer's to read.
+    json['taxDetail'] = json['taxDetail'].except('note') if json['taxDetail'].is_a?(Hash)
     # The home, when the rep chose to show it (QuoteHomeShowcase): photos and facts, no prices.
     json['home'] = QuoteHomeShowcase.for(self) if show_home
     %w[items lineItems].each do |k|
@@ -394,6 +400,39 @@ class Quote < ApplicationRecord
     end
     json
   end
+
+  # A manufactured home sale (a quote with a home line at a manufactured
+  # housing dealer) is taxed the way its deal is: by the taxing state's rules
+  # (Tax::DealTax, backlog E119), the county surtax and rate by home type
+  # included. The tax and its lines are worked out here, not trusted from the
+  # page, so the quote, the deal and the books agree.
+  def home_sale?
+    company&.industry.to_s == 'manufactured_housing' && Array(items).any? { |i| i.is_a?(Hash) && item_value(i, 'category').to_s == 'home' }
+  end
+
+  # The buyer's state as the quote form resolved it (contact, then account),
+  # for a quote with no deal and no delivery address. Not stored.
+  attr_accessor :buyer_state
+
+  # The state that taxes it: where the home goes, the deal's taxing state,
+  # the buyer's state, then the billing address and the location.
+  def tax_state
+    [delivery_state, deal && Tax::DealTax.taxing_state(deal), buyer_state, billing_state, location&.state]
+      .map { |v| v.presence && Tax::DealTax.state_code(v) }.find(&:present?)
+  end
+
+  def home_sale_tax
+    return nil unless home_sale?
+
+    taxed = Array(items).select { |i| i.is_a?(Hash) && ActiveModel::Type::Boolean.new.cast(item_value(i, 'taxable')) }
+                        .sum { |i| item_net(i) }
+    home = vehicle || (deal && Tax::DealTax.home_of(deal))
+    Tax::DealTax.new(deal: self, selling_price: [taxed, 0].max, trade: deal&.trade_allowance.to_d, home_sale: true,
+                     state: tax_state, county: tax_county.presence || deal&.tax_county.to_s,
+                     home_type: Tax::DealTax.home_type_of(home).to_s).call
+  end
+
+  TAX_DETAIL_KEYS = %i[state payer rate rates base collected slots county home_type home_type_rate at_titling disclosure note].freeze
 
   private
 
@@ -481,6 +520,41 @@ class Quote < ApplicationRecord
     end
   end
   
+  def item_value(item, key)
+    item[key] || item[key.to_sym] || item[key.camelize(:lower)] || item[key.camelize(:lower).to_sym]
+  end
+
+  def item_net(item)
+    quantity = item_value(item, 'quantity').to_d
+    subtotal = quantity * item_value(item, 'unit_price').to_d
+    discount = item_value(item, 'discount').to_d
+    off = item_value(item, 'discount_type').to_s == 'percentage' ? subtotal * discount / 100 : discount
+    subtotal - off
+  end
+
+  # Only while the quote can still change, and only when something the tax
+  # depends on changed, so an accepted quote keeps the tax the buyer saw.
+  def apply_home_sale_tax
+    return if persisted? && %w[accepted rejected expired].include?(status_was)
+    return unless new_record? || buyer_state.present? || will_save_change_to_items? || will_save_change_to_tax_county? || will_save_change_to_deal_id? ||
+                  will_save_change_to_delivery_state? || will_save_change_to_billing_state? || will_save_change_to_vehicle_id?
+
+    result = home_sale_tax
+    # No home line, no state, or no rate set anywhere: the rate the rep typed stands.
+    if result.nil? || result[:state].nil? || (result[:payer] == 'dealer_collects' && result[:rates].values.all?(&:zero?))
+      self.tax_detail = nil
+      return
+    end
+
+    collected = result[:collected].to_d
+    taxed = Array(items).select { |i| i.is_a?(Hash) && ActiveModel::Type::Boolean.new.cast(item_value(i, 'taxable')) }.sum { |i| item_net(i) }
+    self.tax = collected
+    # The rate that gives this tax on the taxable lines, for screens that multiply.
+    self.tax_rate = taxed.positive? ? (collected / taxed * 100).round(5) : 0
+    self.tax_detail = result.slice(*TAX_DETAIL_KEYS).deep_stringify_keys
+    self.total = subtotal.to_d + collected
+  end
+
   def items_must_be_array
     return if items.nil?
     errors.add(:items, 'must be an array') unless items.is_a?(Array)

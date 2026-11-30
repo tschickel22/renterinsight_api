@@ -16,10 +16,22 @@ module Tax
 
     # Any state not listed: today's behavior, the whole price at the combined
     # rate, collected by the dealer, trade not deducted.
+    #
+    # County tax (backlog E119): county_rates is the dealer's table for the
+    # state ([{ 'county', 'rate', 'ends_on' }]); when it has rows, the deal's
+    # county picks the county rate in place of the flat County % above.
+    # county_cap taxes only the first that many dollars at the county rate
+    # (Florida's surtax: the first 5,000). home_type_rates sets the state rate
+    # by the kind of home ({ 'modular' => 6 }), and no_tax_items names the
+    # add-ons a new line starts untaxed for (matched inside the line's name).
     DEFAULT_RULES = {
       'taxable_pct' => 100, 'payer' => 'dealer_collects', 'trade_reduces' => false, 'used_exempt' => false,
-      'use_tax_rate' => nil, 'use_tax_includes_freight' => true, 'disclosure' => nil
+      'use_tax_rate' => nil, 'use_tax_includes_freight' => true, 'disclosure' => nil,
+      'county_rates' => [], 'county_cap' => nil, 'home_type_rates' => {}, 'no_tax_items' => []
     }.freeze
+
+    # The kinds of home a state can rate apart: HUD code, modular, park model.
+    HOME_TYPES = %w[hud modular park_model].freeze
 
     # From Factory Direct's own quote desk (2026). Not tax advice: a dealer
     # confirms these with their accountant, and can change any of them.
@@ -28,7 +40,12 @@ module Tax
                 'disclosure' => 'Per IC 6-2.5-5-29 and DOR Bulletin #65. The selling price includes delivery, set-up and ' \
                                 'utility connections sold by the dealer.' },
       'OH' => { 'payer' => 'dealer_use_tax', 'use_tax_rate' => 7.25, 'disclosure' => nil },
-      'MI' => { 'payer' => 'buyer_at_titling', 'state_rate' => 6.0, 'disclosure' => nil }
+      'MI' => { 'payer' => 'buyer_at_titling', 'state_rate' => 6.0, 'disclosure' => nil },
+      # From Easy Homesource's accountant (2026-11-24): the county surtax is on
+      # the first 5,000 of the price, and a modular home sold without
+      # installation or a park model is taxed at 6%. The county table is the
+      # dealer's, from Form DR-15DSS each January.
+      'FL' => { 'county_cap' => 5000, 'home_type_rates' => { 'modular' => 6.0, 'park_model' => 6.0 } }
     }.freeze
 
     def self.state_code(value)
@@ -59,15 +76,73 @@ module Tax
 
       settings = AccountingSettings.for_company(company)
       custom = (settings.tax_rates_by_state || {}).dig(state.to_s, 'rules') || {}
-      DEFAULT_RULES.merge(STATE_RULES.fetch(state.to_s, {})).merge(custom.stringify_keys.compact)
+      DEFAULT_RULES.merge(STATE_RULES.fetch(state.to_s, {})).merge(custom.to_h.deep_stringify_keys.compact)
+    end
+
+    # HUD, modular or park model, from the building code (ANSI A119.5 is a
+    # park model), else from the words the dealer typed. nil when unknown.
+    def self.home_type_of(home)
+      return nil unless home
+
+      code = home.try(:building_code).to_s.upcase
+      return 'hud' if code == 'HUD'
+      return 'modular' if code == 'MOD'
+      return 'park_model' if code == 'ANSI'
+
+      text = [home.try(:home_type), home.try(:dwelling_type)].join(' ').downcase
+      return 'park_model' if text.match?(/park/)
+      return 'hud' if text.match?(/hud|manufactured|mobile|single|double|triple/)
+      return 'modular' if text.match?(/modular|\bmod\b/)
+
+      nil
+    end
+
+    # The home a deal sells: the LIVE sheet's (its lot home, else the model's
+    # building code), else the deal's home.
+    def self.home_of(deal)
+      build = deal.try(:home_build)
+      build&.vehicle || build&.variant || deal.try(:vehicle)
+    end
+
+    def self.normalize_county(name)
+      name.to_s.downcase.sub(/\s+county\z/, '').squish
+    end
+
+    # The state's county table, today's rows only (a surtax that ended drops off).
+    def self.county_rows(rules, on: Date.current)
+      Array(rules['county_rates']).filter_map do |row|
+        row = row.to_h.stringify_keys
+        next if row['county'].blank?
+
+        ends = (Date.parse(row['ends_on'].to_s) rescue nil) if row['ends_on'].present?
+        next if ends && ends < on
+
+        { county: row['county'].to_s.squish, rate: row['rate'].to_d }
+      end
+    end
+
+    # Whether a new line by this name starts untaxed in this state.
+    def self.no_tax_item?(company, state, name)
+      return false if state.blank? || name.blank?
+
+      words = Array(rules_for(company, state)['no_tax_items']).map { |w| w.to_s.downcase.squish }.reject(&:empty?)
+      label = name.to_s.downcase
+      words.any? { |w| label.include?(w) }
     end
 
     # selling_price: after discounts. trade: the trade-in allowance.
     # cost_basis / freight_cost: the dealer's cost, for use-tax states.
     # home_sale: nil works it out from the deal (self.home_sale?).
-    def initialize(deal:, selling_price:, trade: 0, cost_basis: 0, freight_cost: 0, used: false, home_sale: nil)
+    # deal is a deal, or a quote (state:, county: and home_type: then say
+    # what the quote says). county: the buyer's county; home_type: see
+    # HOME_TYPES. Each defaults to the deal's.
+    def initialize(deal:, selling_price:, trade: 0, cost_basis: 0, freight_cost: 0, used: false, home_sale: nil,
+                   state: nil, county: nil, home_type: nil)
       @deal = deal
       @home_sale = home_sale.nil? ? self.class.home_sale?(deal) : home_sale
+      @state = state
+      @county = county.nil? ? deal.try(:tax_county) : county
+      @home_type = home_type.nil? ? self.class.home_type_of(self.class.home_of(deal)) : home_type.presence
       @price = selling_price.to_d
       @trade = trade.to_d
       @cost_basis = cost_basis.to_d
@@ -76,40 +151,85 @@ module Tax
     end
 
     def call
-      state = self.class.taxing_state(@deal)
+      state = @state.presence || self.class.taxing_state(@deal)
       return blank(state, 'No delivery state yet: choose where the home goes to work out tax.') unless state
 
       rules = self.class.rules_for(@deal.company, state, home_sale: @home_sale)
       settings = AccountingSettings.for_company(@deal.company)
       rates = settings.combined_tax_rate(state)
-      note = nil
+      notes = []
       # No rate set up for this state yet: its standard state rate, said so.
       if rates[:combined].to_d.zero? && rules['state_rate']
         r = rules['state_rate'].to_d
         rates = { state: r, county: 0.to_d, city: 0.to_d, combined: r }
-        note = "Using #{state}'s #{r.to_s('F').sub(/\.0\z/, '')}% state rate. Set your rates in Accounting settings, Sales tax."
+        notes << "Using #{state}'s #{number(r)}% state rate. Set your rates in Accounting settings, Sales tax."
       end
+      # The kind of home sets the state rate where the state says so.
+      type_rate = @home_type && rules['home_type_rates'].to_h[@home_type].presence
+      rates = rates.merge(state: type_rate.to_d) if type_rate
+      # The county table, when the dealer keeps one, replaces the flat County %.
+      rows = @home_sale ? self.class.county_rows(rules) : []
+      county = nil
+      if rows.any?
+        county = rows.find { |row| self.class.normalize_county(row[:county]) == self.class.normalize_county(@county) } if @county.present?
+        rates = rates.merge(county: county ? county[:rate] : 0.to_d)
+        if @county.blank?
+          notes << "Choose the buyer's county for #{state} county tax."
+        elsif county.nil?
+          notes << "#{@county} is not in your #{state} county rates: no county tax charged."
+        end
+      end
+      rates = rates.merge(combined: rates[:state].to_d + rates[:county].to_d + rates[:city].to_d)
       rate = rates[:combined].to_d
       after_trade = [@price - @trade, 0].max
       base = rules['trade_reduces'] ? after_trade : @price
       base = (base * rules['taxable_pct'].to_d / 100).round(2)
       exempt = @used && rules['used_exempt']
       base = 0.to_d if exempt
-      tax = (base * rate / 100).round(2)
+      cap = @home_sale && rules['county_cap'].present? ? rules['county_cap'].to_d : nil
+      county_base = cap ? [base, cap].min : base
+      amounts = { state: (base * rates[:state].to_d / 100).round(2), county: (county_base * rates[:county].to_d / 100).round(2),
+                  city: (base * rates[:city].to_d / 100).round(2) }
+      tax = amounts.values.sum
 
       use_basis = @cost_basis + (rules['use_tax_includes_freight'] ? @freight_cost : 0)
       use_tax = rules['payer'] == 'dealer_use_tax' ? (use_basis * rules['use_tax_rate'].to_d / 100).round(2) : 0.to_d
-      collected = rules['payer'] == 'dealer_collects' ? tax : 0.to_d
+      collects = rules['payer'] == 'dealer_collects'
+      collected = collects ? tax : 0.to_d
       {
         state: state, rules: rules, payer: rules['payer'], exempt: exempt,
         rates: rates.transform_values(&:to_f), rate: rate.to_f,
         base: base.to_f, collected: collected.to_f, at_titling: (rules['payer'] == 'buyer_at_titling' ? tax : 0).to_f,
         use_tax: use_tax.to_f, after_trade: after_trade.to_f,
         effective_pct: @price.positive? ? (collected / @price * 100).round(2).to_f : 0.0,
-        slots: %i[state county city].to_h { |k| [k, rules['payer'] == 'dealer_collects' ? (base * rates[k].to_d / 100).round(2).to_f : 0.0] },
+        slots: amounts.transform_values { |v| collects ? v.to_f : 0.0 },
         taxable_pct: rules['taxable_pct'].to_f, trade_reduces: rules['trade_reduces'], home_sale: @home_sale,
-        disclosure: explain(state, rules, rate, exempt), note: note
+        home_type: @home_type, home_type_rate: type_rate&.to_f,
+        county: county_detail(rows, county, cap, county_base, amounts[:county]),
+        disclosure: [explain(state, rules, rows.any? || cap ? rate - rates[:county].to_d : rate, exempt),
+                     county_sentence(rows, county, rates[:county].to_d, cap, exempt, collects)].compact.join(' ').presence,
+        note: notes.join(' ').presence
       }
+    end
+
+    # "Pasco County tax of 1% on the first $5,000 of the price."
+    def county_sentence(rows, row, rate, cap, exempt, collects)
+      return nil if exempt || !collects || (rows.empty? && (cap.nil? || rate.zero?))
+
+      who = row ? "#{row[:county].sub(/\s+county\z/i, '')} County" : 'County'
+      return "#{who} tax: none." if rate.zero? && row
+      return nil if rate.zero?
+
+      "#{who} tax of #{number(rate)}%#{cap ? " on the first $#{ActiveSupport::NumberHelper.number_to_delimited(number(cap))} of the price" : ''}."
+    end
+
+    # The county line: which county, its rate, and the cap. Nil when the state
+    # keeps no county table (a flat County % then shows in the rates).
+    def county_detail(rows, row, cap, county_base, amount)
+      return nil if rows.empty?
+
+      { name: row&.dig(:county) || @county.presence, rate: row ? row[:rate].to_f : 0.0, cap: cap&.to_f,
+        base: county_base.to_f, amount: amount.to_f, choices: rows.map { |r| r[:county] }.sort }
     end
 
     # The tax treatment in a sentence, the way Factory Direct's sheet prints it:
@@ -141,7 +261,7 @@ module Tax
       { state: state, rules: DEFAULT_RULES, payer: nil, exempt: false, rates: {}, rate: 0.0, base: 0.0, collected: 0.0,
         at_titling: 0.0, use_tax: 0.0, after_trade: [@price - @trade, 0].max.to_f, effective_pct: 0.0,
         slots: { state: 0.0, county: 0.0, city: 0.0 }, taxable_pct: 100.0, trade_reduces: false, home_sale: @home_sale,
-        disclosure: nil, note: note }
+        home_type: @home_type, home_type_rate: nil, county: nil, disclosure: nil, note: note }
     end
   end
 end
