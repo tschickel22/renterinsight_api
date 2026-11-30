@@ -38,17 +38,22 @@ class Api::V1::UserEmailConnectionsController < ApplicationController
     end
     
     if @connection.save
-      # For SMTP connections, test the connection automatically
+      # For SMTP connections, test the connection automatically. The result goes
+      # back to the screen: saying "created successfully" over a failed login
+      # left a dealer with a mailbox that could never send and no idea why.
+      test_result = nil
       if @connection.smtp_provider? && @connection.smtp_credentials_valid?
         test_result = @connection.test_smtp_connection!
         unless test_result[:success]
           Rails.logger.warn "[UserEmailConnection] SMTP test failed on create: #{test_result[:error]}"
         end
       end
-      
-      render json: { 
-        connection: connection_json(@connection, include_smtp_details: true),
-        message: 'Email connection created successfully'
+
+      render json: {
+        connection: connection_json(@connection.reload, include_smtp_details: true),
+        message: 'Email connection created successfully',
+        test_success: test_result ? test_result[:success] : nil,
+        test_error: test_result && !test_result[:success] ? test_result[:error] : nil
       }, status: :created
     else
       render json: { errors: @connection.errors.full_messages }, status: :unprocessable_entity

@@ -317,8 +317,9 @@ class UserEmailConnection < ApplicationRecord
       
       { success: true, message: 'SMTP connection successful' }
     rescue Net::SMTPAuthenticationError => e
-      record_error!("Authentication failed: #{e.message}")
-      { success: false, error: "Authentication failed: #{e.message}" }
+      advice = SmtpAuthAdvice.message(smtp_host, e.message)
+      record_error!(advice)
+      { success: false, error: advice }
     rescue Net::OpenTimeout, Net::ReadTimeout => e
       record_error!("Connection timeout: #{e.message}")
       { success: false, error: "Connection timeout - check host and port" }
