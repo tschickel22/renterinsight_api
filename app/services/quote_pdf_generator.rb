@@ -415,7 +415,7 @@ class QuotePdfGenerator
       end
     end
     totals_data << ['Subtotal', format_currency(@quote.subtotal || 0)]
-    totals_data << ['Tax', format_currency(@quote.tax || 0)]
+    tax_rows.each { |row| totals_data << row }
     totals_data << ['Total', format_currency(@quote.total || 0)]
 
     # Deposit
@@ -435,6 +435,25 @@ class QuotePdfGenerator
       t.row(total_row_idx).border_width = 2
       t.row(total_row_idx).border_color = accent
     end
+  end
+
+  # A home sale taxed by the state's rules shows its state and county lines
+  # (Florida's county surtax on the first $5,000, E119); anything else one Tax line.
+  def tax_rows
+    detail = @quote.try(:tax_detail).to_h
+    county = detail['county'].to_h
+    return [['Tax', format_currency(@quote.tax || 0)]] if detail.blank? || county['amount'].to_f.zero?
+
+    rates = detail['rates'].to_h
+    state_part = detail['slots'].to_h.values_at('state', 'city').sum(&:to_f)
+    cap = county['cap'].present? ? " of first #{format_currency(county['cap'])}" : ''
+    [["Sales tax (#{detail['state']} #{pct(rates['state'].to_f + rates['city'].to_f)})", format_currency(state_part)],
+     ["#{county['name'].to_s.sub(/\s+county\z/i, '')} County tax (#{pct(county['rate'])}#{cap})", format_currency(county['amount'])]]
+  end
+
+  def pct(value)
+    d = value.to_d
+    "#{d.frac.zero? ? d.to_i : d.round(3).to_s('F')}%"
   end
 
   # ── NOTES ──

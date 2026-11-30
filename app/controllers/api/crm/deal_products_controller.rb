@@ -35,6 +35,9 @@ module Api
           total_profit: products.sum { |p| p.line_profit }.round(2),
           # The deal sheet version these lines were written from (the LIVE badge).
           deal_sheet: deal_sheet_json,
+          # The lines' tax follows the state's home sale rules (E119): worked
+          # out by the server on save, not by a rate on the page.
+          tax_rules: Tax::DealLines.new(@deal).applies?,
           lines_version: lines_version
         }
       end
@@ -205,7 +208,12 @@ module Api
       # deletes first and recreates second.
       def resync_deal_sheet
         build = @deal.home_build
-        Truebuild::DealBuild.new(build).take_products! if build && !build.locked?
+        if build
+          Truebuild::DealBuild.new(build).take_products! unless build.locked?
+        else
+          # No sheet: a home sale's lines take the state's tax rules (E119).
+          Tax::DealLines.new(@deal.reload).apply!
+        end
       rescue StandardError => e
         Rails.logger.error("[DealProducts] Deal sheet resync for deal #{@deal.id}: #{e.class} #{e.message}")
       end

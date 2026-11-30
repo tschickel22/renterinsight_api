@@ -61,4 +61,60 @@ RSpec.describe Tax::DealTax do
     r = tax(deal(delivery_state: 'IN'), price: 50_000)
     expect(r).to include(base: 50_000.0, collected: 3500.0, note: nil)
   end
+
+  # E119: Easy Homesource (Florida). The county surtax is the buyer's county
+  # rate on the first $5,000 only, and modular homes and park models are taxed
+  # at 6% while HUD homes are 3%.
+  describe 'Florida county surtax and rate by home type' do
+    let(:fl_rules) do
+      { 'county_rates' => [{ 'county' => 'Pasco', 'rate' => 1 }, { 'county' => 'Hernando', 'rate' => 0.5 },
+                           { 'county' => 'Charlotte', 'rate' => 1, 'ends_on' => '2026-12-31' }, { 'county' => 'Citrus', 'rate' => 0 }],
+        'no_tax_items' => ['Porch', 'water hookup'] }
+    end
+
+    before do
+      AccountingSettings.for_company(company).update!(tax_rates_by_state: { 'FL' => { 'state' => '3', 'county' => '0', 'rules' => fl_rules } })
+    end
+
+    def home(code) = company.vehicles.create!(stock_number: "S#{SecureRandom.hex(3)}", year: 2026, make: 'Champion', model: 'Apex', vin: "V#{SecureRandom.hex(6)}", building_code: code)
+
+    it 'charges the county rate on the first $5,000 only, as its own line' do
+      r = tax(deal(delivery_state: 'FL', tax_county: 'Pasco'), price: 55_000)
+      expect(r[:slots]).to eq(state: 1650.0, county: 50.0, city: 0.0)
+      expect(r[:collected]).to eq(1700.0)
+      expect(r[:county]).to include(name: 'Pasco', rate: 1.0, cap: 5000.0, amount: 50.0)
+      expect(r[:county][:choices]).to include('Hernando', 'Pasco')
+      expect(r[:disclosure]).to include('Tax on 100% of the selling price at 3%.', 'Pasco County tax of 1% on the first $5,000 of the price.')
+
+      expect(tax(deal(delivery_state: 'FL', tax_county: 'hernando county'), price: 55_000)[:slots][:county]).to eq(25.0)
+      expect(tax(deal(delivery_state: 'FL', tax_county: 'Citrus'), price: 55_000)[:slots][:county]).to eq(0.0)
+      expect(tax(deal(delivery_state: 'FL', tax_county: 'Pasco'), price: 3000)[:slots][:county]).to eq(30.0)
+    end
+
+    it "asks for the county when none is chosen, and drops a surtax after it ends" do
+      r = tax(deal(delivery_state: 'FL'), price: 55_000)
+      expect(r[:slots][:county]).to eq(0.0)
+      expect(r[:note]).to include("Choose the buyer's county for FL county tax.")
+
+      travel_to(Date.new(2027, 1, 2)) do
+        r = tax(deal(delivery_state: 'FL', tax_county: 'Charlotte'), price: 55_000)
+        expect(r[:slots][:county]).to eq(0.0)
+        expect(r[:county][:choices]).not_to include('Charlotte')
+      end
+    end
+
+    it 'taxes a modular home and a park model at 6% and a HUD home at the state rate' do
+      expect(tax(deal(delivery_state: 'FL', tax_county: 'Pasco', vehicle_id: home('MOD').id), price: 55_000))
+        .to include(home_type: 'modular', collected: 3350.0)
+      expect(tax(deal(delivery_state: 'FL', tax_county: 'Pasco', vehicle_id: home('ANSI').id), price: 55_000)[:home_type]).to eq('park_model')
+      expect(tax(deal(delivery_state: 'FL', tax_county: 'Pasco', vehicle_id: home('HUD').id), price: 55_000)[:collected]).to eq(1700.0)
+    end
+
+    it "says which new lines start untaxed from the state's list" do
+      expect(described_class.no_tax_item?(company, 'FL', 'Front Porch 8x10')).to be(true)
+      expect(described_class.no_tax_item?(company, 'FL', 'Water Hookups')).to be(true)
+      expect(described_class.no_tax_item?(company, 'FL', 'Set-up')).to be(false)
+      expect(described_class.no_tax_item?(company, 'IN', 'Front Porch')).to be(false)
+    end
+  end
 end

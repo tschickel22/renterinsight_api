@@ -359,6 +359,8 @@ module Leads
           notes: tax.positive? ? 'category:home, source:home' : 'category:home, source:home, taxable:no'
         )
       end
+      # A home sale takes the state's tax rules, as the deal form does (E119).
+      Tax::DealLines.new(deal.reload).apply!
     rescue StandardError => e
       Rails.logger.error("[ConvertLead] Home line for deal #{deal.id}: #{e.class} #{e.message}")
     end

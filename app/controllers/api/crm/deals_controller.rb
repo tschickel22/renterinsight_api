@@ -2,7 +2,7 @@ module Api
   module Crm
     class DealsController < ApplicationController
       before_action :set_company_scope
-      before_action :set_deal, only: [:show, :update, :destroy, :deletion_check, :move_stage, :tags, :add_tags, :remove_tag, :service_tickets, :max_advance]
+      before_action :set_deal, only: [:show, :update, :destroy, :deletion_check, :move_stage, :tags, :add_tags, :remove_tag, :service_tickets, :max_advance, :sales_tax]
       include RecordFiles
       record_files_for :deal, finder: :set_deal, resource: 'deals'
       include PostedDealChanges
@@ -301,6 +301,24 @@ module Api
         render json: deal_json(@deal, detailed: true)
       end
 
+      # GET /api/crm/deals/:id/sales_tax
+      # A home sale's tax by the state's rules (E119), as approval will post
+      # it: the state and county lines, the counties to choose from, and
+      # whether the deal's lines follow these rules (a deal with no Deal
+      # Sheet that is not yet posted) or keep their own rates.
+      def sales_tax
+        return unless authorize_action!('deals', 'read')
+
+        lines = Tax::DealLines.new(@deal)
+        home_sale = Tax::DealTax.home_sale?(@deal)
+        # A deal with a Deal Sheet: the sheet's own figures.
+        tax = if @deal.home_build then @deal.home_build.totals.to_h['tax']&.deep_symbolize_keys
+              elsif home_sale then lines.result.except(:rules)
+              end
+        render json: { home_sale: home_sale, rules_apply: home_sale && (@deal.home_build.present? || lines.applies?),
+                       tax_county: @deal.tax_county, county_choices: tax&.dig(:county, :choices) || [], tax: tax }
+      end
+
       # GET /api/crm/deals/:id/max_advance
       # Lender Max Advance for this deal's vehicle (Phase 4a surfacing), with a status
       # classifying the deal's home line-item price against the caps. Cost-derived, so it
@@ -474,6 +492,11 @@ module Api
         end
 
         if @deal.update(deal_params)
+          # Where the home goes and the buyer's county decide the tax (E119).
+          if (@deal.saved_changes.keys & %w[tax_county delivery_state billing_state delivery_point]).any?
+            Tax::DealLines.refresh!(@deal)
+            @deal.reload
+          end
           # Track stage change
           if old_stage != @deal.stage
             begin
@@ -856,6 +879,8 @@ module Api
           # Addresses (billing + delivery)
           :billing_street, :billing_city, :billing_state, :billing_zip, :billing_country,
           :delivery_street, :delivery_city, :delivery_state, :delivery_zip, :delivery_country,
+          # The buyer's county, for county tax (E119)
+          :tax_county,
           # Custom fields (JSONB column - merged in update action, never replaced)
           custom_field_values: {}
           # NOTE: company_id is intentionally excluded - it should never change after creation
@@ -1037,6 +1062,7 @@ module Api
           deliveryState: deal.delivery_state,
           deliveryZip: deal.delivery_zip,
           deliveryCountry: deal.delivery_country,
+          taxCounty: deal.tax_county,
           
           # Commission plan info
           commissionPlanId: deal.commission_plan_id,

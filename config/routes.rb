@@ -1583,6 +1583,7 @@ Rails.application.routes.draw do
           get :stats
           get :export
           get :search_parts, path: 'search-parts'
+          post :tax_preview
         end
         
         # Quote Inventory Usages (Parts tracking)
@@ -3341,6 +3342,7 @@ Rails.application.routes.draw do
           get :financials # NEW: Get deal financials (permission-gated)
           patch :financials, to: 'deals#update_financials' # NEW: Update deal financials (permission-gated)
           get :service_tickets # NEW: Get service tickets for this deal
+          get :sales_tax # A home sale's tax by the state's rules (E119)
         end
         
         # Commission Payments (nested under deals)

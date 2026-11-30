@@ -126,7 +126,10 @@ module Api
           'custom_fields',
           # Addresses (billing + delivery)
           'billing_street', 'billing_city', 'billing_state', 'billing_zip', 'billing_country',
-          'delivery_street', 'delivery_city', 'delivery_state', 'delivery_zip', 'delivery_country'
+          'delivery_street', 'delivery_city', 'delivery_state', 'delivery_zip', 'delivery_country',
+          # The buyer's county, for county tax on a home sale (E119), and the
+          # buyer's state for a quote with no deal (not stored)
+          'tax_county', 'buyer_state'
         )
         
         @quote = @company.quotes.new(safe_params)
@@ -204,7 +207,10 @@ module Api
           'custom_fields',
           # Addresses (billing + delivery)
           'billing_street', 'billing_city', 'billing_state', 'billing_zip', 'billing_country',
-          'delivery_street', 'delivery_city', 'delivery_state', 'delivery_zip', 'delivery_country'
+          'delivery_street', 'delivery_city', 'delivery_state', 'delivery_zip', 'delivery_country',
+          # The buyer's county, for county tax on a home sale (E119), and the
+          # buyer's state for a quote with no deal (not stored)
+          'tax_county', 'buyer_state'
         )
         
         if @quote.update(safe_params)
@@ -216,6 +222,32 @@ module Api
         Rails.logger.error "Error updating quote: #{e.message}"
         Rails.logger.error e.backtrace.join("\n")
         render json: { error: e.message }, status: :unprocessable_entity
+      end
+
+      # POST /api/v1/quotes/tax_preview
+      # The tax a home sale quote will get when saved (Quote#home_sale_tax),
+      # for the quote form to show as the rep edits: the state line, the
+      # county line and the counties to choose from.
+      def tax_preview
+        return unless authorize_action!('quotes', 'read')
+
+        raw = params.fetch(:quote, {}).to_unsafe_h
+        items = Array(raw['items']).map { |i| i.is_a?(Hash) ? i.to_h.transform_keys { |k| k.to_s.underscore } : i }
+        quote = @company.quotes.new(items: items, tax_county: raw['tax_county'] || raw['taxCounty'],
+                                    delivery_state: raw['delivery_state'] || raw['deliveryState'],
+                                    billing_state: raw['billing_state'] || raw['billingState'],
+                                    buyer_state: raw['buyer_state'] || raw['buyerState'])
+        quote.location_id = Current.location_id if Current.location_id.present?
+        deal_id = raw['deal_id'] || raw['dealId']
+        quote.deal = @company.deals.find_by(id: deal_id) if deal_id.present?
+        vehicle_id = raw['vehicle_id'] || raw['vehicleId']
+        quote.vehicle = @company.vehicles.find_by(id: vehicle_id) if vehicle_id.present?
+
+        result = quote.home_sale_tax
+        return render json: { home_sale: false } unless result
+
+        render json: { home_sale: true, state: result[:state], county_choices: result.dig(:county, :choices) || [],
+                       tax: result.slice(*Quote::TAX_DETAIL_KEYS) }
       end
 
       # DELETE /api/v1/quotes/:id
