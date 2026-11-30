@@ -117,7 +117,9 @@ module Tax
         ends = (Date.parse(row['ends_on'].to_s) rescue nil) if row['ends_on'].present?
         next if ends && ends < on
 
-        { county: row['county'].to_s.squish, rate: row['rate'].to_d }
+        # A row's own "applies to the first" amount (blank: the whole taxed
+        # price); a row saved before rows had one takes the state's county_cap.
+        { county: row['county'].to_s.squish, rate: row['rate'].to_d, cap: row['cap'].presence&.to_d, cap_set: row.key?('cap') }
       end
     end
 
@@ -186,7 +188,10 @@ module Tax
       base = (base * rules['taxable_pct'].to_d / 100).round(2)
       exempt = @used && rules['used_exempt']
       base = 0.to_d if exempt
-      cap = @home_sale && rules['county_cap'].present? ? rules['county_cap'].to_d : nil
+      cap = if !@home_sale then nil
+            elsif county&.dig(:cap_set) then county[:cap]
+            elsif rules['county_cap'].present? then rules['county_cap'].to_d
+            end
       county_base = cap ? [base, cap].min : base
       amounts = { state: (base * rates[:state].to_d / 100).round(2), county: (county_base * rates[:county].to_d / 100).round(2),
                   city: (base * rates[:city].to_d / 100).round(2) }

@@ -91,6 +91,19 @@ RSpec.describe Tax::DealTax do
       expect(tax(deal(delivery_state: 'FL', tax_county: 'Pasco'), price: 3000)[:slots][:county]).to eq(30.0)
     end
 
+    it "takes a county's own 'applies to the first' amount over the state's" do
+      rules = fl_rules.merge('county_rates' => [{ 'county' => 'Pasco', 'rate' => 1, 'cap' => 10_000 }])
+      AccountingSettings.for_company(company).update!(tax_rates_by_state: { 'FL' => { 'state' => '3', 'rules' => rules } })
+      r = tax(deal(delivery_state: 'FL', tax_county: 'Pasco'), price: 55_000)
+      expect(r[:slots][:county]).to eq(100.0)
+      expect(r[:county][:cap]).to eq(10_000.0)
+
+      # Left blank on the row: the whole taxed price.
+      rules = fl_rules.merge('county_rates' => [{ 'county' => 'Pasco', 'rate' => 1, 'cap' => nil }])
+      AccountingSettings.for_company(company).update!(tax_rates_by_state: { 'FL' => { 'state' => '3', 'rules' => rules } })
+      expect(tax(deal(delivery_state: 'FL', tax_county: 'Pasco'), price: 55_000)[:slots][:county]).to eq(550.0)
+    end
+
     it "asks for the county when none is chosen, and drops a surtax after it ends" do
       r = tax(deal(delivery_state: 'FL'), price: 55_000)
       expect(r[:slots][:county]).to eq(0.0)

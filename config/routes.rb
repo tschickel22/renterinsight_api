@@ -2609,6 +2609,7 @@ Rails.application.routes.draw do
       resource :accounting_settings, only: [:show, :update] do
         get :tax_rates_for_state
         get :counties # every county in a state, for county tax (E119)
+        get :line_names # the dealer's add-ons, fees and options, for No tax (E119)
       end
 
       resources :deal_approvals, only: [:show, :update] do

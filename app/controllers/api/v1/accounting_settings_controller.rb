@@ -61,6 +61,19 @@ class Api::V1::AccountingSettingsController < ApplicationController
     render json: { state: state, counties: UsCounties.for(state) }
   end
 
+  # GET /api/v1/accounting_settings/line_names
+  # The dealer's own add-ons, fees, packages and dealer options, A to Z, for
+  # choosing which ones start as No tax in a state (E119).
+  def line_names
+    return unless authorize_settings_read!
+
+    items = @company.fee_templates.where(active: true).pluck(:name).map { |n| { name: n, kind: 'Fee or add-on' } } +
+            @company.package_templates.where(is_active: true).pluck(:name).map { |n| { name: n, kind: 'Package' } } +
+            CatalogOption.where(company_id: @company.id, kind: 'upgrade').pluck(:name).map { |n| { name: n, kind: 'Dealer option' } }
+    items = items.reject { |i| i[:name].blank? }.uniq { |i| i[:name].downcase.squish }.sort_by { |i| i[:name].downcase }
+    render json: { items: items }
+  end
+
   private
 
   # Read gate for accounting settings. Either accounting:read (Finance /
