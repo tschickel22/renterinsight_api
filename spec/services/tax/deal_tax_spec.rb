@@ -104,6 +104,17 @@ RSpec.describe Tax::DealTax do
       expect(tax(deal(delivery_state: 'FL', tax_county: 'Pasco'), price: 55_000)[:slots][:county]).to eq(550.0)
     end
 
+    it "charges a county with no row of its own the state's County %" do
+      AccountingSettings.for_company(company).update!(tax_rates_by_state: { 'FL' => { 'state' => '3', 'county' => '0.5', 'rules' => fl_rules } })
+      r = tax(deal(delivery_state: 'FL', tax_county: 'Bay'), price: 55_000)
+      expect(r[:slots][:county]).to eq(25.0) # 0.5% of the first 5,000
+      expect(r[:note]).to include("Bay has no rate of its own: FL's county rate of 0.5% applies.")
+      expect(r[:county][:choice_rates]).to include('Bay' => 0.5, 'Pasco' => 1.0, 'Citrus' => 0.0)
+      expect(r[:disclosure]).to include('Bay County tax of 0.5% on the first $5,000 of the price.')
+      # Its own row still wins.
+      expect(tax(deal(delivery_state: 'FL', tax_county: 'Pasco'), price: 55_000)[:slots][:county]).to eq(50.0)
+    end
+
     it "asks for the county when none is chosen, and drops a surtax after it ends" do
       r = tax(deal(delivery_state: 'FL'), price: 55_000)
       expect(r[:slots][:county]).to eq(0.0)
