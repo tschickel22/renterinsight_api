@@ -2402,6 +2402,7 @@ Rails.application.routes.draw do
       get 'agreement_merge_fields', to: 'agreement_merge_fields#index'
 
       # What's new pop-up after sign-in (E120).
+      get 'announcements', to: 'announcements#index'
       get 'announcements/next', to: 'announcements#next'
       post 'announcements/:id/record', to: 'announcements#record'
       post 'announcements/:id/progress', to: 'announcements#progress'

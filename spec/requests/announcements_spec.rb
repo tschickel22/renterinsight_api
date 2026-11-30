@@ -53,6 +53,19 @@ RSpec.describe 'Announcements', type: :request do
     expect(next_for(other)).to be_present
   end
 
+  it "lists live ones for Help's What's new, dismissed or not, marking the unopened as new" do
+    act(rep, 'dismissed')
+    Announcement.create!(title: 'Draft', is_published: false)
+    Announcement.create!(title: 'Staff only', is_published: true, audience: { 'roles' => ['platform_admin'] })
+    get '/api/v1/announcements', headers: h(rep)
+    list = JSON.parse(response.body)['announcements']
+    expect(list.map { |a| a['title'] }).to eq(['AI help is here'])
+    expect(list.first['new']).to be(true)
+    act(rep, 'opened')
+    get '/api/v1/announcements', headers: h(rep)
+    expect(JSON.parse(response.body)['announcements'].first['new']).to be(false)
+  end
+
   it 'leaves out drafts, ones not started or already ended' do
     ann.update!(is_published: false)
     expect(next_for(rep)).to be_nil
