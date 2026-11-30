@@ -9,6 +9,16 @@ module Api
       before_action :authenticate_user!
       before_action :set_announcement, only: %i[record progress]
 
+      # GET /api/v1/announcements  - the Help panel's What's new: the live
+      # announcements for this person, newest first, whether or not they
+      # dismissed the pop-up, so one can be found again.
+      def index
+        list = Announcement.live.newest_first.limit(20).to_a.select { |a| a.for?(current_user) }.first(5)
+        opened = AnnouncementReceipt.where(user_id: current_user.id, announcement_id: list.map(&:id))
+                                    .where.not(opened_at: nil).pluck(:announcement_id).to_set
+        render json: { announcements: list.map { |a| a.as_user_json.merge(new: !opened.include?(a.id)) } }
+      end
+
       # GET /api/v1/announcements/next
       def next
         # A platform admin viewing as someone must not answer for them.
