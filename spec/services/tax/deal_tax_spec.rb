@@ -99,7 +99,9 @@ RSpec.describe Tax::DealTax do
       travel_to(Date.new(2027, 1, 2)) do
         r = tax(deal(delivery_state: 'FL', tax_county: 'Charlotte'), price: 55_000)
         expect(r[:slots][:county]).to eq(0.0)
-        expect(r[:county][:choices]).not_to include('Charlotte')
+        # Still a county to choose, with no rate once its surtax has ended.
+        expect(r[:county][:choices]).to include('Charlotte')
+        expect(r[:county][:choice_rates]).not_to have_key('Charlotte')
       end
     end
 

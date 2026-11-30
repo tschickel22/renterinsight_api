@@ -205,7 +205,7 @@ module Tax
         slots: amounts.transform_values { |v| collects ? v.to_f : 0.0 },
         taxable_pct: rules['taxable_pct'].to_f, trade_reduces: rules['trade_reduces'], home_sale: @home_sale,
         home_type: @home_type, home_type_rate: type_rate&.to_f,
-        county: county_detail(rows, county, cap, county_base, amounts[:county]),
+        county: county_detail(state, rows, county, cap, county_base, amounts[:county]),
         disclosure: [explain(state, rules, rows.any? || cap ? rate - rates[:county].to_d : rate, exempt),
                      county_sentence(rows, county, rates[:county].to_d, cap, exempt, collects)].compact.join(' ').presence,
         note: notes.join(' ').presence
@@ -225,11 +225,19 @@ module Tax
 
     # The county line: which county, its rate, and the cap. Nil when the state
     # keeps no county table (a flat County % then shows in the rates).
-    def county_detail(rows, row, cap, county_base, amount)
+    # choices: every county in the state (UsCounties) plus any the dealer's
+    # table names that the list spells differently, A to Z; choice_rates: the
+    # dealer's rate for each county that has one.
+    def county_detail(state, rows, row, cap, county_base, amount)
       return nil if rows.empty?
 
+      rates = rows.to_h { |r| [r[:county], r[:rate].to_f] }
+      known = UsCounties.for(state)
+      extra = rows.map { |r| r[:county] }.reject { |c| UsCounties.include?(state, c) }
       { name: row&.dig(:county) || @county.presence, rate: row ? row[:rate].to_f : 0.0, cap: cap&.to_f,
-        base: county_base.to_f, amount: amount.to_f, choices: rows.map { |r| r[:county] }.sort }
+        base: county_base.to_f, amount: amount.to_f, choices: (known + extra).uniq.sort_by(&:downcase),
+        choice_rates: known.to_h { |c| [c, rates.find { |k, _| self.class.normalize_county(k) == self.class.normalize_county(c) }&.last] }
+                           .merge(extra.to_h { |c| [c, rates[c]] }).compact }
     end
 
     # The tax treatment in a sentence, the way Factory Direct's sheet prints it:

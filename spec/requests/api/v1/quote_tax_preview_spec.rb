@@ -25,7 +25,12 @@ RSpec.describe 'POST /api/v1/quotes/tax_preview', type: :request do
     post '/api/v1/quotes/tax_preview', headers: headers,
                                        params: { quote: { items: items, deliveryState: 'FL', taxCounty: 'Hernando' } }.to_json
     body = JSON.parse(response.body)
-    expect(body).to include('home_sale' => true, 'state' => 'FL', 'county_choices' => %w[Hernando Pasco])
+    expect(body).to include('home_sale' => true, 'state' => 'FL')
+    # Every Florida county, A to Z, so the rep picks rather than types.
+    expect(body['county_choices'].size).to eq(67)
+    expect(body['county_choices']).to eq(body['county_choices'].sort_by(&:downcase))
+    expect(body['county_choices']).to include('Citrus', 'Hernando', 'Miami-Dade', 'Pasco')
+    expect(body.dig('tax', 'county', 'choice_rates')).to eq('Hernando' => 0.5, 'Pasco' => 1.0)
     expect(body['tax']).to include('collected' => 1525.0)
     expect(body.dig('tax', 'county')).to include('name' => 'Hernando', 'amount' => 25.0)
   end
