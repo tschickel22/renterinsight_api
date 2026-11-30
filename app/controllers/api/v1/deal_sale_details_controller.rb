@@ -27,7 +27,10 @@ class Api::V1::DealSaleDetailsController < ApplicationController
       return render json: { error: problem }, status: :conflict
     end
 
-    render json: DealSaleDetails.new(@deal).update!(permitted).as_json
+    details = DealSaleDetails.new(@deal).update!(permitted)
+    # The site's county or address can move the county tax (E119).
+    Tax::DealLines.refresh!(@deal.reload) if (permitted.keys & %w[county delivery_state delivery_zip]).any?
+    render json: details.as_json
   rescue DealSaleDetails::Invalid, ActiveRecord::RecordInvalid => e
     render json: { error: e.message }, status: :unprocessable_entity
   end

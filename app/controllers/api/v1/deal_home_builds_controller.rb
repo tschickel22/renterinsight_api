@@ -57,6 +57,9 @@ class Api::V1::DealHomeBuildsController < ApplicationController
   rescue_from Truebuild::FactoryOrder::Refused do |e|
     render json: { error: e.message }, status: :unprocessable_entity
   end
+  rescue_from DealSaleDetails::Invalid do |e|
+    render json: { error: e.message }, status: :unprocessable_entity
+  end
 
   def show
     return unless authorize_action!('deals', 'read')
@@ -168,7 +171,7 @@ class Api::V1::DealHomeBuildsController < ApplicationController
       if params[:deal].present?
         attrs = params.require(:deal).permit(:trade_allowance, :trade_payoff, :contract_down_payment, :additional_payment,
                                              :delivery_point, :delivery_street, :delivery_city, :delivery_state,
-                                             :delivery_zip, :tax_county).to_h
+                                             :delivery_zip, :tax_county, :site_county).to_h
         if attrs.key?('delivery_point') && !%w[deliver lot].include?(attrs['delivery_point'])
           return render json: { error: 'delivery_point must be deliver or lot' }, status: :unprocessable_entity
         end
@@ -181,7 +184,10 @@ class Api::V1::DealHomeBuildsController < ApplicationController
         moved = attrs.key?('delivery_point') && attrs['delivery_point'] != @deal.try(:delivery_point)
         # A county picked here is the rep's; cleared, it goes back to the address lookup (E119).
         attrs['tax_county_source'] = attrs['tax_county'].present? ? 'rep' : nil if attrs.key?('tax_county')
+        site_county = attrs.delete('site_county') if attrs.key?('site_county')
         @deal.update!(attrs.slice(*@deal.attribute_names))
+        # The homesite's county, chosen beside the address (the same one step 4 shows).
+        DealSaleDetails.new(@deal).update!('county' => site_county) unless site_county.nil?
         service.follow_delivery_point(attrs['delivery_point']) if moved
       end
       if params.key?(:freight_miles)
@@ -938,7 +944,8 @@ class Api::V1::DealHomeBuildsController < ApplicationController
       deal_terms: { delivery_point: @deal.try(:delivery_point), delivery_street: @deal.delivery_street,
                     delivery_city: @deal.delivery_city, delivery_state: @deal.delivery_state,
                     delivery_zip: @deal.delivery_zip, location_state: @deal.location&.state, tax_county: @deal.reload.tax_county,
-                    tax_county_source: @deal.tax_county_source, county_lookup: county_lookup_json(@deal) },
+                    tax_county_source: @deal.tax_county_source, county_lookup: county_lookup_json(@deal),
+                    site_county: DealSaleDetails.new(@deal).site_county },
       books: { base: build.price_book&.name, cost: build.cost_book&.name, options: build.options_book&.name, cost_id: build.cost_book_id },
       totals: build.totals,
       discounts: build.discounts,

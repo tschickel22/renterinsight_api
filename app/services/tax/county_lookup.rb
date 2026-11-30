@@ -38,6 +38,10 @@ module Tax
       order.each_with_index do |source, i|
         zip = zip_for(source)
         counties = ZipCounties.for(zip).select { |c| c[:state] == @state }.map { |c| c[:county] }
+        # The homesite's county picked on the sheet (step 4 or by the address) wins over its ZIP.
+        if source == 'homesite' && (picked = site_county_picked)
+          return { county: picked, also: [], source: source, zip: zip.to_s[/\d{5}/], fell_back: i.positive?, site_picked: true }
+        end
         next if counties.empty?
 
         return { county: counties.first, also: counties.drop(1), source: source, zip: zip.to_s[/\d{5}/], fell_back: i.positive? }
@@ -65,6 +69,14 @@ module Tax
     end
 
     private
+
+    def site_county_picked
+      s = @subject
+      return nil unless s.is_a?(Deal) && s.try(:delivery_point) != 'lot'
+      return nil unless s.delivery_state.to_s.upcase == @state
+
+      s.sale_details.to_h['county'].presence
+    end
 
     def zip_for(source)
       s = @subject
