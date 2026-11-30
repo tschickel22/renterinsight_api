@@ -52,6 +52,15 @@ class Api::V1::AccountingSettingsController < ApplicationController
     }
   end
 
+  # GET /api/v1/accounting_settings/counties?state=FL
+  # Every county in the state, A to Z (US Census), for the county tax table.
+  def counties
+    return unless authorize_settings_read!
+
+    state = params[:state].to_s.strip.upcase
+    render json: { state: state, counties: UsCounties.for(state) }
+  end
+
   private
 
   # Read gate for accounting settings. Either accounting:read (Finance /

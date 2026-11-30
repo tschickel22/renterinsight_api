@@ -32,7 +32,8 @@ RSpec.describe 'Deal sales tax without a Deal Sheet', type: :request do
     expect(deal.deal_products.reload.sum(:tax)).to eq(1550) # 3% of 50,000 + Pasco 1% of 5,000
     get "/api/crm/deals/#{deal.id}/sales_tax", headers: headers
     body = JSON.parse(response.body)
-    expect(body).to include('home_sale' => true, 'rules_apply' => true, 'tax_county' => 'Pasco', 'county_choices' => %w[Hernando Pasco])
+    expect(body).to include('home_sale' => true, 'rules_apply' => true, 'tax_county' => 'Pasco')
+    expect(body['county_choices']).to include('Alachua', 'Hernando', 'Pasco')
     expect(body.dig('tax', 'collected')).to eq(1550.0)
   end
 
