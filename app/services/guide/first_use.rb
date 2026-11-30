@@ -49,8 +49,10 @@ module Guide
       help = Knowledge::ScreenHelp.new(path: @path, tab: @tab, admin: false)
       finished_tours = UserTourCompletion.where(user_id: @user.id).where.not(completed_at: nil).pluck(:tour_id)
       watched = TrainingVideoView.where(user_id: @user.id).where.not(completed_at: nil).pluck(:training_video_id)
-      tour = help.tours.find { |t| !finished_tours.include?(t.id) }
-      video = help.videos.find { |v| !watched.include?(v.id) }
+      tour = most_specific(help.tours.reject { |t| finished_tours.include?(t.id) }) { |t| [t.menu_paths.size, t.position] }
+      video = most_specific(help.videos.reject { |v| watched.include?(v.id) }) do |v|
+        [settings_video_elsewhere?(v) ? 1 : 0, Array(v.covers['routes']).size, v.position]
+      end
       return nil unless tour || video
 
       article = help.articles.first
@@ -63,6 +65,16 @@ module Guide
     end
 
     private
+
+    # Several can match a screen equally. The one made for it covers the fewest
+    # screens: on a lead's page "Inside a lead" beats "Quick Log settings",
+    # which also lists that page.
+    def most_specific(records, &key) = records.min_by(&key)
+
+    # A Settings video belongs in Settings, even when it also shows another screen.
+    def settings_video_elsewhere?(video)
+      video.module_key == 'company_settings' && @path != Knowledge::ScreenHelp::SETTINGS_PATH
+    end
 
     def this_sign_in?(time)
       time && @signed_in_at && time >= @signed_in_at
