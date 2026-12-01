@@ -37,7 +37,8 @@ module Public
         message: params[:message].to_s.slice(0, MAX_MESSAGE),
         history: params[:history],
         visitor: visitor_details,
-        capture_enabled: lead_capture_config[:enabled]
+        capture_enabled: lead_capture_config[:enabled],
+        dealer_name: demo_profile&.display_name
       ).call
 
       log_usage(result)
@@ -333,13 +334,17 @@ module Public
     # caller. Only a platform admin can create one and the token expires, so this
     # cannot be used to get the module for free.
     def demo?
-      token = params[:demo_token].presence
-      return false if token.blank?
+      demo_profile.present?
+    end
 
-      profile = SiteContentProfile.find_by(preview_token: token)
-      profile.present? && profile.shareable?
+    def demo_profile
+      return @demo_profile if defined?(@demo_profile)
+
+      token = params[:demo_token].presence
+      profile = token && SiteContentProfile.find_by(preview_token: token)
+      @demo_profile = profile&.shareable? ? profile : nil
     rescue StandardError
-      false
+      @demo_profile = nil
     end
 
     def concierge_enabled?

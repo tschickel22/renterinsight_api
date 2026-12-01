@@ -12,9 +12,13 @@ module Concierge
     # company is given directly for a demo, which has a bound inventory lot but
     # no Website of its own: the demo is a projection that never becomes rows
     # until someone commits it.
-    def initialize(website:, company: nil)
+    # dealer_name: a shared demo's prospect ("TI Assets"). The demo answers
+    # from a lot company's stock, so without it the chat introduced itself as
+    # the lot ("Northern Mobile Homes DEMO") on another dealer's demo.
+    def initialize(website:, company: nil, dealer_name: nil)
       @website = website
       @company = website&.company || company
+      @dealer_name = dealer_name.presence
     end
 
     def to_h
@@ -32,7 +36,7 @@ module Concierge
     end
 
     def dealer_name
-      brand['company_name'].presence || @company&.name.presence || @website&.name.to_s
+      @dealer_name || brand['company_name'].presence || @company&.name.presence || @website&.name.to_s
     end
 
     def contact
