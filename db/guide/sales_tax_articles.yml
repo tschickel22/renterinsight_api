@@ -1,0 +1,58 @@
+# Sales tax help (backlog E119), written from the code on 2026-11-30. Every
+# claim was traced to the screens and services it describes
+# (AccountingSettingsPage, Tax::DealTax, Tax::CountyLookup, Tax::DeliverTo,
+# SiteCounty, Invoice#home_sale_tax).
+#
+# Loaded by db/migrate/20261201010000_load_sales_tax_help.rb (Guide::ArticleLoader,
+# insert only by slug). That migration also refreshes how-it-works-sales-tax
+# from how_it_works_accounting.yml while it still has the text first loaded.
+# Write the product name as {{brand}}. No em or en dashes.
+
+articles:
+  - slug: sales-tax-settings
+    module: accounting
+    title: "Sales tax settings: rates, home sale rules and county tax"
+    article_type: how_to
+    position: 205
+    screens: [/accounting/settings]
+    excerpt: Set your tax rates by state, how each state taxes a home sale, county tax by county, and the items a state does not tax.
+    content: |
+      Sales tax is set up in **Accounting > Settings**, in the **Sales Tax** section. You can also get there from the tax on a deal, a Deal Sheet, a quote or an invoice: people with Accounting access see the words **Home sale tax rules** or **Sales tax settings** as a link. It opens the right section, and a bar at the top takes you back to where you were. From a form you have not saved, it opens in a new tab so nothing you typed is lost.
+
+      You need Accounting access with Update to change these settings.
+
+      ## Rates
+
+      - **Enable Sales Tax Tracking.** Turn it on to post sales tax on deals.
+      - **Default Rates.** State %, County % and City %, used for any state without its own row. **Combined** shows the total.
+      - **GL Account Mapping.** The liability account each part of the tax posts to: **State Tax Account**, **County Tax Account** and **City Tax Account**.
+      - **Per-State Rates.** A row for each state you sell in, with its own State %, County % and City %. Choose a state and press **Add State** to add one. After changing rates, press **Save per-state rates**. Adding a state here also adds it to Company Settings, States of Operation.
+
+      ## Home sale tax rules
+
+      Below the rates, **Home sale tax rules** lists each of your states with a one-line summary. Press **Edit** on a state to change how it taxes a manufactured home sale. These rules apply only to home sales. A deal for parts or an installation, and an invoice with no home on it, use the plain rates on the whole amount.
+
+      - **Share of the price taxed (%).** How much of the selling price the state taxes. Most states tax all of it (100). Indiana taxes 65% of a new home's price.
+      - **Who pays.** **Dealer collects from the buyer** adds the tax to the buyer's contract. **Dealer owes use tax on its cost** charges the buyer nothing, and you owe tax on what the home cost you (set the **Use tax rate on dealer cost**). **Buyer pays when the home is titled** charges nothing on the deal.
+      - **A trade-in lowers the taxed amount.** On: tax is on the price less the trade-in allowance.
+      - **Pre-owned homes are exempt.** On: a home whose condition is Used is not taxed.
+      - **Rate by kind of home.** Fill in a rate only for a kind of home taxed differently from the state rate: HUD-code home, Modular home or Park model. Blank uses the state rate. Florida taxes a modular home sold without installation, or a park model, at 6%.
+      - **Items not taxed.** Pick the add-ons, fees and dealer options the state does not tax, from your own lists, or type a word like porch. When one is added to a deal it starts as **No tax**. The rep can still switch any line.
+      - **Wording on the deal sheet and agreements.** Optional text printed under the tax, such as a statute your accountant wants buyers to see.
+
+      Press **Save** with the state's code, such as **Save CO rules**. **Back to defaults** puts back {{brand}}'s starting rules for the state. The defaults are common starting points, not tax advice: confirm them with your accountant.
+
+      ## County tax
+
+      With **Dealer collects from the buyer**, each state also has a **County tax** box.
+
+      - **Every county starts with the state's County %** from the rates table. Add a row only for a county whose rate is different: press **+ Add county**, choose the county from the state's full list, and enter its **Rate (%)**.
+      - **Applies to the first ($).** The county rate is charged on this much of the price and no more. In Florida it is the first 5,000. Leave it blank to charge the county rate on the whole taxed price.
+      - **Ends on.** Only for a county whose tax is ending. After that date the county has no county tax.
+      - **County tax follows.** Which address decides the county: **The homesite (where the home is delivered)**, which most states use, or **The buyer's home address**, which Florida uses for its county surtax. {{brand}} looks the county up from that address's ZIP code.
+
+      Rates change each January in many states. Update them here.
+
+      ## Where the tax is worked out
+
+      Every home sale is taxed from its **Deliver to**: where the buyer takes the home, the homesite address, and the homesite's county. The same block is on the Deal Sheet, Edit Deal, quotes and invoices. See [How it works: sales tax on deals and invoices](how-it-works-sales-tax).

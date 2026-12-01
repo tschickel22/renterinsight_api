@@ -176,11 +176,40 @@ articles:
     title: "How it works: sales tax on deals and invoices"
     article_type: concept
     position: 204
-    excerpt: Deal sales tax posts at approval to your state, county and city tax accounts; invoice tax posts with the invoice.
+    excerpt: Where a sale is taxed, which county, how a home sale is taxed by the state's rules, and how the tax posts to your state, county and city tax accounts.
     content: |
-      Sales tax is set up under **Accounting > Settings**, in the **Sales Tax** section.
+      Sales tax is set up under **Accounting > Settings**, in the **Sales Tax** section. See [Sales tax settings: rates, home sale rules and county tax](sales-tax-settings).
 
-      ## On a deal
+      ## Deliver to: where the sale is taxed
+
+      A deal, a quote and an invoice with no deal each have a **Deliver to** block: the **Delivery point**, the homesite address, and the homesite's **County**. It is the same block on the Deal Sheet (at the top), on Edit Deal, on a quote with a home on it, and on an invoice.
+
+      **Which state.** When the dealer delivers, the homesite's state (without one, the billing state, then your location's state). When the buyer picks up at your lot, your lot's state.
+
+      **The homesite's county.** Filled in from the homesite ZIP. A ZIP that reaches more than one county offers the others as buttons. The rep can choose another county from the state's list (it is never typed), and **Use** goes back to the ZIP's county. Changing the homesite ZIP or state drops a county chosen by hand, so the new ZIP's county fills in. The Deal Sheet's step 4 shows the same county, and the agreement prints it.
+
+      **The county for tax.** The state's **County tax follows** setting names the address: the homesite (most states), or the buyer's home address (Florida). {{brand}} finds the county from that address's ZIP. When that address has no ZIP in the state, it uses the other one. **County for tax** shows under Deliver to when it can differ from the homesite's county (the buyer's home address, a pickup at your lot, or no ZIP to go on), and the rep can choose it there.
+
+      A quote starts with its deal's Deliver to, or with the contact's ship-to address. Changing it on the quote changes only the quote.
+
+      ## How a home sale is taxed
+
+      For a manufactured home sale, the state's **Home sale tax rules** apply:
+
+      - The **Share of the price taxed**, less the trade-in when **A trade-in lowers the taxed amount** is on. A used home is not taxed when **Pre-owned homes are exempt** is on.
+      - The state rate, or the **Rate by kind of home** for a HUD-code, modular or park model home.
+      - The county's own rate when it has a row under **County tax**, on no more than its **Applies to the first** amount. A county with no row uses the state's County %.
+      - Lines marked **No tax** are left out. A line for one of the state's **Items not taxed** starts as No tax.
+
+      With **Buyer pays when the home is titled**, nothing is charged on the deal. With **Dealer owes use tax on its cost**, nothing is charged to the buyer, and the use tax counts as a cost of the sale.
+
+      Defaults: Indiana taxes 65% of the price after trade-in and exempts pre-owned homes; Ohio is use tax on the dealer's cost; Michigan is paid at titling; Florida taxes a modular home sold without installation or a park model at 6%, and its county tax goes by the buyer's home address on the first 5,000. Other states: the whole price, collected by the dealer, with no trade-in deduction. They are starting points, not tax advice: confirm them with your accountant.
+
+      **Where it shows.** On the Deal Sheet, in the totals (open **How CO tax works here**, with your state's code, for the detail). A deal with no Deal Sheet shows it on Edit Deal, worked out when the lines save. A quote with a home on it shows the state and county lines, and an accepted quote keeps the tax the buyer agreed to.
+
+      A sale that is not a home (parts, an installation) uses the state's row under **Per-State Rates** (State %, County %, City %) on the whole taxed amount, or the **Default Rates** for a state without a row.
+
+      ## On a deal: posting
 
       Deal sales tax posts only when **Enable Sales Tax Tracking** is on. It posts when the deal is approved, right after the closing entry, as one entry per tax that applies, dated the deal's close date:
 
@@ -188,24 +217,7 @@ articles:
       |---|---|
       | Accounts receivable | State, county or city tax account |
 
-      No tax posts if the deal has no state, there is no **Default AR** account, or there is nothing to tax.
-
-      **Which state.** Where the home goes: the delivery state on the deal (or, without one, the billing state or your location's state). For a buyer who picks up at your lot, your lot's state.
-
-      **What is taxed.** The selling price plus the deal's other lines that carry tax. Lines with no tax on them are left out.
-
-      **Which rate.** The state's row under **Per-State Rates** (State %, County %, City %). A state without a row uses the **Default Rates**.
-
-      ## Home sale tax rules
-
-      For a manufactured home sale, the state's rules under **Home sale tax rules** also apply. Defaults:
-
-      - **Indiana:** tax on 65% of the price after trade-in, and a pre-owned home is exempt.
-      - **Ohio:** the dealer owes use tax on its cost, so no sales tax posts on the deal.
-      - **Michigan:** the buyer pays when the home is titled, so no sales tax posts on the deal.
-      - **Other states:** the whole price, collected by the dealer, with no trade-in deduction.
-
-      If a state with a standard rate (Indiana 7%, Michigan 6%) has no rates set, that state rate is used. You can change the rules for any state. They are starting points, not tax advice: confirm them with your accountant.
+      No tax posts if the deal has no state, there is no **Default AR** account, or there is nothing to tax. The deal's invoice bills the tax the deal posted.
 
       ## The tax accounts
 
@@ -221,7 +233,10 @@ articles:
 
       ## On an invoice
 
-      Invoices use the tax set on the invoice, not these rates. The tax posts with the invoice, credited to **Default Sales Tax Payable** (2210 State Sales Tax on the default chart), or to the accounts of the tax codes it was worked out from.
+      An invoice with no deal has its own Deliver to, started from the customer's ship-to address. Its **Tax state** line says which state the invoice is taxed in and why: Deliver to, a pickup at your lot, the billing address, the customer's address, or your location. An invoice for a deal goes where the deal goes.
+
+      - **With a home on it** (and no deal), it is taxed by the state's home sale rules, county tax included, while it is a draft. Once it is sent, the tax stays as it was. It posts with the invoice, the state, county and city parts each to their own tax account.
+      - **Without a home**, the **Tax Rate** follows the tax state's combined rate (the default rate when the state has none), and can be typed over. A saved invoice keeps its rate until you change the customer, the deal or the address. The tax posts with the invoice to **Default Sales Tax Payable** (2210 State Sales Tax on the default chart), or to the accounts of the tax codes it was worked out from.
 
   - slug: how-it-works-bill-posting
     module: accounting
