@@ -125,6 +125,7 @@ module Truebuild
         lab = photo.colourspace(:lab)
         from = stats(lab, inside) or return nil
         to = stats(middle(sample).colourspace(:lab), nil) or return nil
+        to[0] = [exposed(to[0][0]), to[0][1]]
         bands = (0...3).map do |b|
           (mean_s, spread_s), (mean_t, spread_t) = from[b], to[b]
           scale = (spread_t / [spread_s, 1e-3].max).clamp(SPREAD.min, SPREAD.max)
@@ -134,6 +135,14 @@ module Truebuild
         soft = inside.ifthenelse(255, 0).cast(:uchar).gaussblur(1.2) / 255.0
         blended = (out.cast(:float) * soft) + (photo.cast(:float) * ((soft * -1) + 1))
         { bytes: blended.cast(:uchar).copy(interpretation: :srgb).pngsave_buffer, mime: 'image/png' }
+      end
+
+      # A sample's lightness laid a little under itself, as Tint lays its
+      # color (Tint::EXPOSURE): these photos are exposed bright, and at full
+      # strength the first Live Oak floors were checked as washed out.
+      def exposed(lightness)
+        y = ((lightness + 16) / 116.0)**3
+        (116 * ((y * Tint::EXPOSURE)**(1 / 3.0))) - 16
       end
 
       # The sample away from a door's frame or the sheet's border.
