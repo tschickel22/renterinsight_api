@@ -11,6 +11,8 @@ module PhoneCalls
   #   numbers", on by default since 2026-11-17 at Easy Homesource's request).
   #   3CX's own create-contact step cannot do this: it runs only when someone
   #   asks for it in the 3CX app (see LeadMaker). Outgoing calls never create one.
+  #   The lead goes to the rep who took the call; with nobody named, to the
+  #   default owner until a named rep handles the number (AgentOwner).
   # - 3CX sends no call id, so a resent report is recognised by a key built from
   #   the number, start time, extension and call type.
   # - The activity is credited to the DealerTide user whose email or name matches
@@ -53,17 +55,20 @@ module PhoneCalls
       return Result.new(log: existing, record: existing.loggable, duplicate: true) if existing
 
       record = resolve_record(a)
+      agent = AgentOwner.match(@company, a)
       created = false
       if record.nil? && direction == 'inbound' && a[:create_lead].to_s.casecmp('true').zero?
-        record = LeadMaker.new(@company).create!(number: a[:number], kind: :call)
+        record = LeadMaker.new(@company).create!(number: a[:number], kind: :call, owner: agent)
         created = record.present?
+      elsif record
+        AgentOwner.hand_off!(@company, record, agent)
       end
-      user = resolve_user(a, record)
+      user = resolve_user(agent, record)
       log = @company.phone_call_logs.create!(
         provider: @provider, dedupe_key: key, call_type: a[:call_type], direction: direction, outcome: outcome,
         number: a[:number], agent: a[:agent], agent_name: a[:agent_name], agent_email: a[:agent_email],
         user_id: user&.id, started_at: started, duration_seconds: parse_duration(a[:duration]),
-        loggable: record, payload: payload
+        loggable: record, payload: payload, waiting_owner_id: (record.owner_id if created && agent.nil?)
       )
       activity = record && user ? create_activity!(log, record, user) : nil
       log.update_columns(activity_type: activity.class.name, activity_id: activity.id) if activity
@@ -105,18 +110,10 @@ module PhoneCalls
       lookup.resolve(a[:number])&.last
     end
 
-    def resolve_user(a, record)
+    def resolve_user(agent, record)
+      return agent if agent
+
       users = @company.users.where(status: 'active')
-      by_email = a[:agent_email] && users.where('LOWER(email) = ?', a[:agent_email].downcase).first
-      return by_email if by_email
-
-      if a[:agent_name].present?
-        first, last = a[:agent_name].split(/\s+/, 2)
-        by_name = users.where('LOWER(first_name) = ? AND LOWER(COALESCE(last_name, \'\')) = ?',
-                              first.to_s.downcase, last.to_s.downcase).first
-        return by_name if by_name
-      end
-
       owner_id = record.try(:owner_id)
       owner = owner_id && users.find_by(id: owner_id)
       owner || users.order(:id).detect(&:effective_admin?)
