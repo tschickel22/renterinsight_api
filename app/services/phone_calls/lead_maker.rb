@@ -28,7 +28,9 @@ module PhoneCalls
 
     # kind: :call or :text. Returns the new lead, or nil when the number is too
     # short. first_name/last_name/email come from 3CX's own create-contact form.
-    def create!(number:, kind:, first_name: nil, last_name: nil, email: nil, company_name: nil, note: nil)
+    # owner: the rep who handled the call or text (AgentOwner), else the
+    # "Texts from new people" owner.
+    def create!(number:, kind:, first_name: nil, last_name: nil, email: nil, company_name: nil, note: nil, owner: nil)
       return nil unless self.class.full_number?(number)
 
       source = SourceResolverService.resolve(company: @company, source_name: SOURCES.fetch(kind))
@@ -37,7 +39,7 @@ module PhoneCalls
         first_name: first_name.presence || word, last_name: last_name.presence || self.class.pretty(number),
         phone: number.to_s, email: email.presence, company_name: company_name.presence,
         status: 'new', origin: kind == :text ? Lead::ORIGIN_SMS : Lead::ORIGIN_API,
-        source_id: source&.id, owner_id: UnmatchedTextRouting.new(@company).next_owner_id,
+        source_id: source&.id, owner_id: owner&.id || UnmatchedTextRouting.new(@company).next_owner_id,
         location_id: @company.inbound_lead_location&.id,
         notes: note.presence || "Created by the phone system for a #{kind == :text ? 'text' : 'call'} from #{number}."
       )

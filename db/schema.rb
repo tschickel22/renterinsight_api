@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.0].define(version: 2026_12_01_010000) do
+ActiveRecord::Schema[8.0].define(version: 2026_12_01_120000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
   enable_extension "vector"
@@ -6038,6 +6038,7 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_01_010000) do
     t.jsonb "payload", default: {}, null: false
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
+    t.bigint "waiting_owner_id"
     t.index ["company_id", "created_at"], name: "index_phone_call_logs_on_company_id_and_created_at"
     t.index ["company_id", "dedupe_key"], name: "index_phone_call_logs_on_company_id_and_dedupe_key", unique: true
     t.index ["loggable_type", "loggable_id"], name: "index_phone_call_logs_on_loggable_type_and_loggable_id"

@@ -133,6 +133,81 @@ RSpec.describe 'Api::Partner::V1 Phone (3CX)', type: :request do
       expect(new_lead.lead_activities.where(activity_type: 'call').count).to eq(1)
     end
 
+    describe 'who owns a lead the phone system makes' do
+      let!(:robert) do
+        User.create!(email: "robert-#{SecureRandom.hex(4)}@example.com", first_name: 'Robert', last_name: "O'Donnell",
+                     password: 'Pass1234!', company_id: company.id, role: 'user', status: 'active')
+      end
+      let(:queue_call) do
+        report(number: '+13525550188', create_lead: 'True', agent: '802', agent_email: '', agent_name: ' ',
+               queue_extension: '802')
+      end
+
+      before { UnmatchedTextRouting.new(company).save!(mode: 'user', user_id: rep.id) }
+
+      def robert_call(overrides = {})
+        report({ number: '+13525550188', agent: '106', agent_email: robert.email, agent_name: "Robert O'Donnell",
+                 started_at: '2026-11-06T15:05:00Z' }.merge(overrides))
+      end
+
+      it 'gives the new lead to the rep who answered, not the default owner' do
+        post '/api/partner/v1/phone/calls',
+             params: robert_call(create_lead: 'True', queue_extension: '802').to_json, headers: headers
+        expect(company.leads.order(:id).last.owner_id).to eq(robert.id)
+        expect(company.phone_call_logs.last.waiting_owner_id).to be_nil
+      end
+
+      it 'finds the rep by name when 3CX sends no email' do
+        post '/api/partner/v1/phone/calls',
+             params: robert_call(create_lead: 'True', agent_email: '[AgentEmail]').to_json, headers: headers
+        expect(company.leads.order(:id).last.owner_id).to eq(robert.id)
+      end
+
+      it 'gives a queue call with no rep to the default owner, then hands it to the first rep who calls back' do
+        post '/api/partner/v1/phone/calls', params: queue_call.to_json, headers: headers
+        new_lead = company.leads.order(:id).last
+        expect(new_lead.owner_id).to eq(rep.id)
+        expect(company.phone_call_logs.last.waiting_owner_id).to eq(rep.id)
+
+        post '/api/partner/v1/phone/calls', params: robert_call(call_type: 'Outbound').to_json, headers: headers
+        expect(new_lead.reload.owner_id).to eq(robert.id)
+        expect(company.phone_call_logs.where.not(waiting_owner_id: nil)).to be_empty
+
+        # Only the first named rep: a later call by someone else leaves it with Robert.
+        post '/api/partner/v1/phone/calls', params: report(number: '+13525550188', started_at: '2026-11-06T16:00:00Z').to_json,
+                                            headers: headers
+        expect(new_lead.reload.owner_id).to eq(robert.id)
+      end
+
+      it 'leaves a waiting lead alone once someone has assigned or worked it' do
+        post '/api/partner/v1/phone/calls', params: queue_call.to_json, headers: headers
+        new_lead = company.leads.order(:id).last
+        new_lead.update!(owner_id: admin.id)
+
+        post '/api/partner/v1/phone/calls', params: robert_call.to_json, headers: headers
+        expect(new_lead.reload.owner_id).to eq(admin.id)
+
+        post '/api/partner/v1/phone/calls', params: queue_call.merge(number: '+13525550199').to_json, headers: headers
+        other = company.leads.order(:id).last
+        other.update!(status: 'contacted')
+        post '/api/partner/v1/phone/calls', params: robert_call(number: '+13525550199').to_json, headers: headers
+        expect(other.reload.owner_id).to eq(rep.id)
+      end
+
+      it 'never moves a lead that was in the CRM before the call' do
+        post '/api/partner/v1/phone/calls', params: robert_call(number: '+13525550101').to_json, headers: headers
+        expect(lead.reload.owner_id).to eq(rep.id)
+      end
+
+      it 'gives a lead made from a text conversation to the agent who handled it' do
+        post '/api/partner/v1/phone/chats',
+             params: { provider: '3cx', number: '+13215550155', messages: "Pat: hi\nRobert O'Donnell: hello",
+                       agent: '106', agent_email: robert.email, agent_name: "Robert O'Donnell",
+                       started_at: '2026-11-17T15:00:00Z', create_lead: 'True' }.to_json, headers: headers
+        expect(company.leads.order(:id).last.owner_id).to eq(robert.id)
+      end
+    end
+
     it 'does not make a lead of an outgoing call or a number cut to seven digits' do
       expect do
         post '/api/partner/v1/phone/calls',

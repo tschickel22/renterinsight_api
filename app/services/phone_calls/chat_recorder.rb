@@ -43,12 +43,15 @@ module PhoneCalls
       return update_existing(existing, a, payload) if existing
 
       record = resolve_record(a)
+      agent = AgentOwner.match(@company, a)
       created = false
       if record.nil? && truthy?(a[:create_lead])
-        record = LeadMaker.new(@company).create!(number: a[:number], kind: :text, note: first_contact_note(a))
+        record = LeadMaker.new(@company).create!(number: a[:number], kind: :text, note: first_contact_note(a), owner: agent)
         created = record.present?
+      elsif record
+        AgentOwner.hand_off!(@company, record, agent)
       end
-      user = resolve_user(a, record)
+      user = resolve_user(agent, record)
 
       log = nil
       comm = nil
@@ -57,7 +60,7 @@ module PhoneCalls
           provider: @provider, dedupe_key: key, call_type: 'sms', direction: 'inbound',
           number: a[:number], agent: a[:agent], agent_name: a[:agent_name], agent_email: a[:agent_email],
           user_id: user&.id, started_at: started, duration_seconds: Recorder.parse_duration(a[:duration]),
-          loggable: record, payload: payload
+          loggable: record, payload: payload, waiting_owner_id: (record.owner_id if created && agent.nil?)
         )
         comm = create_communication!(log, record, user, a) if record && a[:messages].present?
         log.update_columns(activity_type: comm.class.name, activity_id: comm.id) if comm
@@ -128,18 +131,10 @@ module PhoneCalls
       lookup.resolve(a[:number])&.last
     end
 
-    def resolve_user(a, record)
+    def resolve_user(agent, record)
+      return agent if agent
+
       users = @company.users.where(status: 'active')
-      by_email = a[:agent_email] && users.where('LOWER(email) = ?', a[:agent_email].downcase).first
-      return by_email if by_email
-
-      if a[:agent_name].present?
-        first, last = a[:agent_name].split(/\s+/, 2)
-        by_name = users.where('LOWER(first_name) = ? AND LOWER(COALESCE(last_name, \'\')) = ?',
-                              first.to_s.downcase, last.to_s.downcase).first
-        return by_name if by_name
-      end
-
       owner_id = record.try(:owner_id)
       owner_id && users.find_by(id: owner_id)
     end
