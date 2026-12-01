@@ -495,9 +495,20 @@ class Invoice < ApplicationRecord
   # Where the buyer takes the home: the lot's state on a pickup, else the
   # homesite, the billing address, the contact's addresses, the location.
   def tax_state
-    lot = delivery_point == 'lot' ? (location&.state.presence || company&.state) : nil
-    [lot, delivery_state, billing_state, contact&.try(:delivery_state), contact&.try(:state), location&.state]
-      .map { |v| v.presence && Tax::DealTax.state_code(v) }.find(&:present?)
+    tax_state_with_source.first
+  end
+
+  # The taxing state and which address gave it, for the form to say so. A
+  # deal's invoice goes where the deal does (its Deliver to).
+  def tax_state_with_source
+    to = deal || self
+    lot = to.try(:delivery_point) == 'lot' ? ((to.try(:location) || location)&.state.presence || company&.state) : nil
+    [[lot, 'lot'], [to.delivery_state, deal ? 'deal' : 'delivery'], [billing_state, 'billing'],
+     [contact&.try(:delivery_state), 'ship_to'], [contact&.try(:state), 'contact'], [location&.state, 'location']].each do |value, from|
+      code = value.presence && Tax::DealTax.state_code(value)
+      return [code, from] if code.present?
+    end
+    [nil, nil]
   end
 
   # The county it is taxed in: the one the rep picked, else found from the
