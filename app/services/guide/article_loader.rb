@@ -37,12 +37,13 @@ module Guide
           next
         end
 
-        Knowledge::Article.create!(
-          knowledge_module: mod, slug: a['slug'], title: a['title'], excerpt: a['excerpt'],
-          content: a['content'], article_type: a['article_type'] || 'how_to',
-          position: a['position'].to_i, is_published: a['published'] != false,
-          screens: Array(a['screens'])
-        )
+        attrs = { knowledge_module: mod, slug: a['slug'], title: a['title'], excerpt: a['excerpt'],
+                  content: a['content'], article_type: a['article_type'] || 'how_to',
+                  position: a['position'].to_i, is_published: a['published'] != false }
+        # Older loader migrations run before the one that adds screens (20261130190000) on a
+        # database built from an older copy; leave screens out until the column is there.
+        attrs[:screens] = Array(a['screens']) if screens_column?
+        Knowledge::Article.create!(attrs)
         result.created << a['slug']
       end
 
@@ -52,6 +53,13 @@ module Guide
       end
       result.missing_modules.uniq!
       result
+    end
+
+    private
+
+    def screens_column?
+      Knowledge::Article.reset_column_information
+      Knowledge::Article.column_names.include?('screens')
     end
   end
 end
