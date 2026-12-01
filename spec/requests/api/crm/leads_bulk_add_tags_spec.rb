@@ -94,6 +94,30 @@ RSpec.describe 'Api::Crm::Leads bulk_add_tags', type: :request do
       expect(response).to have_http_status(:bad_request)
     end
 
+    it "uses this company's tag, never another company's tag with the same name" do
+      other_company = Company.create!(name: "Other-#{SecureRandom.hex(4)}")
+      foreign_tag = Tag.create!(name: 'weekly-digest-email', company_id: other_company.id, color: '#111')
+      l1 = make_lead
+      post '/api/crm/leads/bulk_add_tags',
+           params: { lead_ids: [l1.id], tag_names: ['weekly-digest-email'] }.to_json,
+           headers: auth_headers
+      expect(response).to have_http_status(:ok)
+      tag = TagAssignment.find_by(entity_type: 'Lead', entity_id: l1.id).tag
+      expect(tag.id).not_to eq(foreign_tag.id)
+      expect(tag.company_id).to eq(company.id)
+    end
+
+    it "ignores another company's tag id" do
+      other_company = Company.create!(name: "Other-#{SecureRandom.hex(4)}")
+      foreign_tag = Tag.create!(name: 'Theirs', company_id: other_company.id, color: '#111')
+      l1 = make_lead
+      post '/api/crm/leads/bulk_add_tags',
+           params: { lead_ids: [l1.id], tag_ids: [foreign_tag.id] }.to_json,
+           headers: auth_headers
+      expect(response).to have_http_status(:bad_request)
+      expect(tags_on(l1)).to be_empty
+    end
+
     it 'does not tag leads from another company' do
       other_company = Company.create!(name: "Other-#{SecureRandom.hex(4)}")
       foreign = Lead.create!(company_id: other_company.id, first_name: 'X', last_name: 'Y',

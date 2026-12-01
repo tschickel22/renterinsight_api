@@ -1046,14 +1046,20 @@ module Api
       # names (found case-insensitively or created) — mirrors TagsController's
       # single-lead resolve_tag! so the leads list and detail view create tags
       # the same way. Deduped so passing an id + its name doesn't double-tag.
+      #
+      # Only this company's tags and the shared global ones, never another
+      # dealer's. An unscoped name lookup once put Evangeline's
+      # "weekly-digest-email" on 42 Coastal Breeze leads, which the play's
+      # campaign (filtering on Coastal Breeze's own tag) never saw.
       def resolve_bulk_tags(tag_ids, tag_names)
         tags = []
-        tags.concat(Tag.where(id: Array(tag_ids).reject(&:blank?)).to_a) if tag_ids.present?
+        visible = Tag.for_company(@company.id)
+        tags.concat(visible.where(id: Array(tag_ids).reject(&:blank?)).to_a) if tag_ids.present?
 
         Array(tag_names).map { |n| n.to_s.strip }.reject(&:blank?).each do |name|
-          tags << (Tag.where('LOWER(name) = ?', name.downcase).first ||
-                   Tag.create!(name: name, color: '#6B7280', is_active: true,
-                               created_by: current_user&.id&.to_s || 'system'))
+          tags << (visible.where('LOWER(name) = ?', name.downcase).order(Arel.sql('company_id IS NULL')).first ||
+                   @company.tags.create!(name: name, color: '#6B7280', is_active: true,
+                                         created_by: current_user&.id&.to_s || 'system'))
         end
 
         tags.uniq(&:id)
