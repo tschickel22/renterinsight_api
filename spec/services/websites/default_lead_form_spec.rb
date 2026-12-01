@@ -34,6 +34,13 @@ RSpec.describe Websites::DefaultLeadForm do
     expect(described_class.for(company)).to eq(contact)
   end
 
+  it 'passes over a campaign form whose name also says contact' do
+    form('Facebook Contact', created_at: 3.days.ago)
+    website = form('Website', created_at: 1.day.ago)
+
+    expect(described_class.for(company)).to eq(website)
+  end
+
   it 'recognises other general-purpose wordings' do
     form('Spring Sale Event', created_at: 3.days.ago)
     general = form('Request Information', created_at: 1.day.ago)
