@@ -1,6 +1,11 @@
 #!/usr/bin/env ruby
 # frozen_string_literal: true
 
+# Source files, the Render CLI's output and help text are UTF-8 whatever the
+# terminal's locale says; under LANG=C Ruby read them as US-ASCII and the first
+# non-ASCII character (an arrow in a comment) stopped the run.
+Encoding.default_external = Encoding::UTF_8
+
 # Which help covers what we just changed? (E88)
 #
 # Lists the tours, training videos and help articles on staging that show or
