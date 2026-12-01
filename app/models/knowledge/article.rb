@@ -35,7 +35,10 @@ class Knowledge::Article < ApplicationRecord
 
   # Screens are app routes, like a video's ("/deals", "/deals/:id"). Kept tidy
   # so a typo in Knowledge admin can't match everything or nothing.
+  # (Skipped while an older migration runs before the screens column exists.)
   before_validation do
+    next unless has_attribute?(:screens)
+
     self.screens = Array(screens).map { |s| s.to_s.strip }.select { |s| s.start_with?('/') && s.length <= 200 }.uniq
   end
 
