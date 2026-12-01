@@ -1204,8 +1204,15 @@ module Api
         # Add new tags (contact is saved, so associations work)
         tag_names.each do |tag_name|
           next if tag_name.blank?
-          tag = Tag.find_or_create_by!(name: tag_name.strip)
-          contact.tags << tag unless contact.tags.include?(tag)
+          # This company's tags and the shared global ones, never another dealer's.
+          name = tag_name.strip
+          tag = Tag.for_company(@company.id).where('LOWER(name) = ?', name.downcase)
+                   .order(Arel.sql('company_id IS NULL')).first ||
+                @company.tags.create!(name: name, color: '#6B7280', is_active: true,
+                                      created_by: current_user&.id&.to_s || 'system')
+          next if contact.tags.include?(tag)
+          TagAssignment.create!(company_id: @company.id, tag: tag, entity_type: 'Contact', entity_id: contact.id,
+                                assigned_by: current_user&.id&.to_s || 'system', assigned_at: Time.current)
         end
         
         # Reload to ensure fresh association data
