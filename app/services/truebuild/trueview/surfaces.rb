@@ -34,6 +34,7 @@ module Truebuild
       # on Bay Port's front the larger model was turned down three times where
       # Lite's outline had been accepted.
       PAINT_ORDER = %w[nb2 nb2 nb2-lite].freeze
+      SEGMENT = 'segment' # an outline traced by Segment, ahead of the painters when it is on
       # Floors are Lite's: on production (2026-10-20) Lite painted 38 of the 39
       # floor outlines that passed, while the larger model left most of the
       # floor unpainted, spending both its tries on every one of the 48 that
@@ -264,21 +265,44 @@ module Truebuild
         spent = 0.0
         attempts = []
         mask = verdict = result = nil
-        (painter ? [painter] * OUTLINE_ATTEMPTS : PAINT_ORDER_BY_SURFACE.fetch(key, PAINT_ORDER)).each do |painter_key|
-          spec = MODELS.fetch(painter_key)
-          result = Providers::Gemini.edit(spec, { bytes: source_bytes, mime: 'image/jpeg' },
-                                          paint_prompt(description, attempts.last&.dig('note') || correction), aspect: aspect)
-          spent += Trueview.cost(spec, result[:usage])
-          raise Trueview::Error, 'The model changed the framing while outlining' if Trueview.reframed_by(result, aspect) > Trueview::FRAMING_TOLERANCE
+        order = painter ? [painter] * OUTLINE_ATTEMPTS : PAINT_ORDER_BY_SURFACE.fetch(key, PAINT_ORDER)
+        # Traced as data first (Segment), the image model only when that fails its check.
+        segmented = painter.nil? && Segment.enabled?
+        order = ([SEGMENT] * Segment::ATTEMPTS) + order if segmented
+        segment_tries = 0
+        order.each do |painter_key|
+          note = attempts.last&.dig('note') || correction
+          if painter_key == SEGMENT
+            segment_tries += 1
+            traced = begin
+              Segment.outline(source_bytes, image.width, image.height, key, description, note: note)
+            rescue Trueview::Error, Timeout::Error, Net::ReadTimeout, Net::OpenTimeout => e
+              attempts << { 'present' => true, 'fit' => 0, 'note' => nil, 'by' => SEGMENT, 'error' => e.message.first(200) }
+              next
+            end
+            spent += traced[:cost_usd]
+            # Nothing traced is not proof the surface is absent: the image model is asked next.
+            next attempts << { 'present' => true, 'fit' => 0, 'note' => nil, 'by' => SEGMENT, 'empty' => true } unless traced[:mask].avg.positive?
 
-          mask = without_others(magenta(Vips::Image.new_from_buffer(result[:bytes], ''), image.width, image.height),
-                                source_url, key)
+            result = { model: traced[:model] }
+            mask = without_others(traced[:mask], source_url, key)
+          else
+            spec = MODELS.fetch(painter_key)
+            result = Providers::Gemini.edit(spec, { bytes: source_bytes, mime: 'image/jpeg' }, paint_prompt(description, note), aspect: aspect)
+            spent += Trueview.cost(spec, result[:usage])
+            raise Trueview::Error, 'The model changed the framing while outlining' if Trueview.reframed_by(result, aspect) > Trueview::FRAMING_TOLERANCE
+
+            mask = without_others(magenta(Vips::Image.new_from_buffer(result[:bytes], ''), image.width, image.height),
+                                  source_url, key)
+          end
           mask = main_parts(mask) if MAIN_PARTS_ONLY.include?(key)
           verdict = (mask.avg / 255.0).positive? ? check(image, mask, key, description) : { 'present' => false, 'fit' => 0 }
           spent += verdict['cost_usd'].to_f
-          attempts << verdict
+          attempts << verdict.merge('by' => painter_key)
           break if !verdict['present'] || verdict['fit'].to_i >= MIN_FIT
         end
+        # Every segmentation try failed to run and no painter was reached.
+        raise Trueview::Error, 'Nothing outlined' if mask.nil?
         # A wrong outline would paint the wrong thing in every color: no
         # layer for that surface is better. An absent surface is no layer too.
         coverage = verdict['present'] && verdict['fit'].to_i >= MIN_FIT ? (mask.avg / 255.0).round(4) : 0
@@ -286,7 +310,9 @@ module Truebuild
         TruebuildSurfaceMask.create!(source_url: source_url, surface: record_as || key, version: VERSION, mask_url: url, coverage: coverage,
                                      model: result[:model], error: verdict['note'].presence,
                                      usage: { 'cost_usd' => spent.round(4), 'attempts' => attempts.map { |a| a.except('cost_usd') },
-                                              'digest' => (digest(key) unless correction), 'tries' => (tries if tries.positive?) }.compact)
+                                              'digest' => (digest(key) unless correction), 'tries' => (tries if tries.positive?),
+                                              'segment_tries' => (segment_tries if segmented),
+                                              'outliner' => (attempts.last&.dig('by') if segmented) }.compact)
       rescue Credits::Out
         raise # no outline stored: outlined once credits are back
       rescue Catalog::PriceBooks::ClaudeClient::OutOfCredits => e

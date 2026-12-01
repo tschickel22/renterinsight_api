@@ -23,7 +23,7 @@ module Truebuild
         TruebuildFactoryRun.where(id: id).where("progress->>'checks' = 'session'").exists?
       end
 
-      # kind: 'batch' (a drawing Google returned) or 'tint' (a color laid on).
+      # kind: 'batch' (a drawing Google returned), 'tint' (a color laid on) or 'recolor' (the photo's finish recolored).
       def await!(render, kind:, layer:, image: nil, usage: {})
         attrs = { status: 'running', layer_url: Trueview.store(render, layer[:bytes], layer[:mime], suffix: "#{kind}-layer"),
                   mask_coverage: layer[:coverage],
@@ -63,20 +63,22 @@ module Truebuild
         check = { 'score' => score, 'note' => verdict['note'].to_s.strip.presence, 'ok' => score >= LayerCheck::MIN_SCORE, 'by' => 'session' }
         kind = render.usage.dig('awaiting_check', 'kind')
         usage = render.usage.except('awaiting_check')
-        kind == 'tint' ? tint_verdict(render, check, usage) : drawing_verdict(render, check, usage)
+        %w[tint recolor].include?(kind) ? laid_verdict(render, check, usage, kind) : drawing_verdict(render, check, usage)
         run = TruebuildFactoryRun.find_by(id: render.usage['factory_run_id'])
         FactoryRun.drawing_finished!(run) if run
         render
       end
 
-      def tint_verdict(render, check, usage)
+      # A tint or a recolor (laid on the photo, no image model).
+      def laid_verdict(render, check, usage, kind)
+        done_flag = kind == 'tint' ? 'tinted' : 'recolored'
         if check['ok']
-          render.update!(status: 'done', model: 'tint', latency_ms: 0,
-                         usage: usage.merge('tinted' => true, 'mask_version' => Layer::VERSION, 'check' => check, 'outlined' => true))
+          render.update!(status: 'done', model: kind, latency_ms: 0,
+                         usage: usage.merge(done_flag => true, 'mask_version' => Layer::VERSION, 'check' => check, 'outlined' => true))
         else
           # Drawn instead, in the run's next batch, as a failed API check would.
           render.update!(status: 'queued', layer_url: nil, image_url: nil,
-                         usage: usage.merge('tint_failed' => true, 'tint_note' => check['note']).compact)
+                         usage: usage.merge("#{kind}_failed" => true, "#{kind}_note" => check['note']).compact)
         end
       end
 

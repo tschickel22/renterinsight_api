@@ -49,6 +49,7 @@ module Truebuild
           totals: { models: models.size, with_photos: models.count { |m| m[:photos].positive? },
                     drawings: drawings, recuts: models.sum { |m| m[:recuts].to_i }, shared: models.sum { |m| m[:shared] },
                     already_drawn: models.sum { |m| m[:already_drawn] }, outlines: outlines, tints: models.sum { |m| m[:tints].to_i },
+                    recolors: models.sum { |m| m[:recolors].to_i },
                     cost_usd: models.sum { |m| m[:cost_usd] }.round(2) },
           rates: rates }
       end
@@ -377,7 +378,11 @@ module Truebuild
         ids = fresh.map { |p| [p[:photo], p[:key], p[:prompt]] }
         shared = ids.count { |id| seen.include?(id) }
         # Plain colors laid on the photo (Tint): only their check is paid.
-        tints = Tint.enabled? ? fresh.count { |p| !seen.include?([p[:photo], p[:key], p[:prompt]]) && Tint.hex_for(p[:selection], Array(p[:swatch_ids]).first) } : 0
+        unseen = fresh.reject { |p| seen.include?([p[:photo], p[:key], p[:prompt]]) }
+        tinted = Tint.enabled? ? unseen.select { |p| Tint.hex_for(p[:selection], Array(p[:swatch_ids]).first) } : []
+        tints = tinted.size
+        # The photo's own finish recolored (Recolor): only its check is paid.
+        recolors = (unseen - tinted).count { |p| Recolor.likely?(p[:selection], Array(p[:swatch_ids]).first) }
         seen.merge(ids)
         surfaces = plan.filter_map { |p| (c = Surfaces.category(p[:selection].first['surface'])) && [p[:photo], c] }.uniq
         have = unpicked ? Set.new : TruebuildSurfaceMask.where(source_url: photos.map(&:last), version: Surfaces::VERSION).pluck(:source_url, :surface).to_set
@@ -390,8 +395,8 @@ module Truebuild
         all_drawings = plan.map { |p| [p[:photo], p[:key]] }.uniq.size
         open_drawings = unpicked ? all_drawings : missing.map { |p, _| [p[:photo], p[:key]] }.uniq.size
         { photos: photos.size, drawings: drawings, recuts: recut_ids.size, shared: shared, already_drawn: all_drawings - open_drawings,
-          outlines: new_outlines.size, tints: tints,
-          cost_usd: ((drawings - tints) * rates[:layer] + tints * Tint::CHECK_COST + new_outlines.size * rates[:outline] +
+          outlines: new_outlines.size, tints: tints, recolors: recolors,
+          cost_usd: ((drawings - tints - recolors) * rates[:layer] + (tints + recolors) * Tint::CHECK_COST + new_outlines.size * rates[:outline] +
                      recut_ids.size * RECUT_COST).round(2) }
       end
 
@@ -414,6 +419,7 @@ module Truebuild
         finished = TruebuildRender.where(purpose: 'layer', model_key: Buyer::MODEL, status: %w[done rejected]).where('cost_usd > 0')
                                   .where("(usage->>'mask_version')::int > ?", Layer::VERSION - CURRENT_VERSIONS)
                                   .where.not("usage ? 'tinted'") # laid on the photo, not drawn (Tint)
+                                  .where.not("usage ? 'recolored'") # the photo's finish recolored, not drawn (Recolor)
         immediate = finished.where("usage->>'batch' IS NULL")
         batched = finished.where("usage->>'batch' = 'true'")
         immediate_rate = immediate.count >= MEASURED ? immediate.average(:cost_usd).to_f : nil
@@ -422,10 +428,21 @@ module Truebuild
         layer = if batch then batch_rate || (immediate_rate || LAYER_COST) * discounted_share
                 else immediate_rate || (batch_rate ? batch_rate / discounted_share : LAYER_COST)
                 end
+        { layer: layer.round(4), outline: outline_rate.round(4) }
+      end
+
+      # What an outline costs, tries and checks included. Outlined first by
+      # segmentation (Segment) once that is on: measured on those outlines
+      # alone, since the image model's cost several times as much.
+      def outline_rate
+        if Segment.enabled?
+          made = TruebuildSurfaceMask.where("usage ? 'cost_usd'").where("usage ? 'segment_tries'")
+          return made.count >= MEASURED ? made.average(Arel.sql("(usage->>'cost_usd')::numeric")).to_f : Segment::ESTIMATE
+        end
+
         outlines = TruebuildSurfaceMask.where("usage ? 'cost_usd'").where(version: Surfaces::VERSION)
         outlines = TruebuildSurfaceMask.where("usage ? 'cost_usd'") if outlines.count < MEASURED
-        outline = outlines.count >= MEASURED ? outlines.average(Arel.sql("(usage->>'cost_usd')::numeric")).to_f : OUTLINE_COST
-        { layer: layer.round(4), outline: outline.round(4) }
+        outlines.count >= MEASURED ? outlines.average(Arel.sql("(usage->>'cost_usd')::numeric")).to_f : OUTLINE_COST
       end
 
       # A batch drawing's cost against an immediate one: the drawing is

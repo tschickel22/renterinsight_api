@@ -119,6 +119,8 @@ module Truebuild
       end
       # A plain color is laid on the photo, not drawn; drawn only if that fails its check.
       return if (hex = Tint.color_for(render)) && Tint.apply!(render, ctx, hex)
+      # A grained finish of the same kind as the photo's is recolored from it, not drawn.
+      return if (swatch = Recolor.swatch_for(render)) && Recolor.apply!(render, ctx, swatch)
       # A lab trial of the tint alone: a tint that fails is not drawn instead.
       return render.update!(status: 'failed', error: "Tint only: #{render.usage['tint_note'] || 'not a plain color with a sample'}") if render.usage['tint_only']
 
