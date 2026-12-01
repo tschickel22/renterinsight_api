@@ -144,13 +144,15 @@ class Lead < ApplicationRecord
   scope :not_converted, -> { where(is_converted: [false, nil]) }
 
   # Helper method for full name
+  # Leads have no `name` column. This used to fall back to `name`, which raised
+  # NameError for any lead without a first or last name (1,190 on DealerTide's
+  # own tenant, mostly business leads with only a company), and global search
+  # rescued that error by dropping every lead result.
   def full_name
     if first_name.present? || last_name.present?
       "#{first_name} #{last_name}".strip
-    elsif name.present?
-      name
     else
-      email || "Lead ##{id}"
+      company_name.presence || email.presence || "Lead ##{id}"
     end
   end
 
