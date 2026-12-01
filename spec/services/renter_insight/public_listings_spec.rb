@@ -29,9 +29,10 @@ RSpec.describe RenterInsight::PublicListings do
     }
   end
 
-  def call_with(raw)
+  def call_with(raw, galleries = {})
     client = described_class.new('15914382')
     allow(client).to receive(:request_search).and_return(raw)
+    allow(client).to receive(:photos_for) { |unit| galleries.fetch(unit['hash_id'], []) }
     client.call
   end
 
@@ -57,6 +58,41 @@ RSpec.describe RenterInsight::PublicListings do
 
   it 'drops photos that are not https' do
     expect(call_with(raw)[:listings].last[:photo_url]).to be_nil
+  end
+
+  it 'carries every photo of the unit, cover first, not just the cover' do
+    cover = raw['unit_listings'].first['photo_url']
+    kitchen = 'https://app.renterinsight.com/rails/active_storage/blobs/redirect/y/kitchen.webp'
+    bath = 'https://app.renterinsight.com/rails/active_storage/blobs/redirect/z/bath.jpg'
+    studio = call_with(raw, '54208600' => [cover, kitchen, bath])[:listings].first
+
+    expect(studio[:photos]).to eq([cover, kitchen, bath])
+    expect(studio[:photo_url]).to eq(cover)
+  end
+
+  it 'keeps the cover when the gallery cannot be read, and uses the gallery when there is no cover' do
+    expect(call_with(raw)[:listings].first[:photos]).to eq([raw['unit_listings'].first['photo_url']])
+
+    gallery = ['https://app.renterinsight.com/rails/active_storage/blobs/redirect/q/one.jpg']
+    two = call_with(raw, '1' => gallery)[:listings].last
+    expect(two[:photo_url]).to eq(gallery.first)
+    expect(two[:photos]).to eq(gallery)
+  end
+
+  it 'reads the gallery from the unit photos endpoint, dropping anything not https' do
+    client = described_class.new('15914382')
+    body = { 'photos' => [{ 'url' => 'https://app.renterinsight.com/a.jpg' }, { 'url' => 'http://x.test/b.jpg' }, 'junk'] }.to_json
+    http = instance_double(Net::HTTP)
+    allow(client).to receive(:http).and_return(http)
+    ok = Net::HTTPOK.new('1.1', '200', 'OK')
+    allow(ok).to receive(:body).and_return(body)
+    allow(http).to receive(:request) do |req|
+      expect(req.path).to eq('/api/internal/unit_listings/54208600/photos')
+      ok
+    end
+
+    expect(client.send(:photos_for, { 'hash_id' => '54208600' })).to eq(['https://app.renterinsight.com/a.jpg'])
+    expect(client.send(:photos_for, { 'hash_id' => '../x' })).to eq([])
   end
 
   it 'returns nil when Renter Insight cannot be read' do
