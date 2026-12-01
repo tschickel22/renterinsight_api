@@ -29,6 +29,9 @@ module RenterInsight
     # Listing ids are numeric hash ids in Renter Insight URLs.
     LISTING_ID = /\A[0-9]{4,20}\z/
     MAX_DESCRIPTION = 4000
+    # A unit's gallery on Renter Insight runs to a dozen or so; this only
+    # bounds a runaway list.
+    MAX_PHOTOS = 30
     META_SPECS = /Beds:\s*(?<beds>[^|]+)\|\s*Baths:\s*(?<baths>[\d.]+)\s*\|\s*SQFT:\s*(?<sqft>[\d,]+)/i
 
     class << self
@@ -42,7 +45,7 @@ module RenterInsight
         id = listing_id.to_s
         return nil unless valid_id?(id)
 
-        Rails.cache.fetch("ri_public_listings:v1:#{id}", expires_in: CACHE_TTL, skip_nil: true) do
+        Rails.cache.fetch("ri_public_listings:v2:#{id}", expires_in: CACHE_TTL, skip_nil: true) do
           new(id).call
         end
       end
@@ -58,7 +61,7 @@ module RenterInsight
 
       properties = Array(raw['properties'])
       {
-        listings: raw['unit_listings'].filter_map { |u| listing(u) if active?(u) }.sort_by { |l| [l[:available_on] || '', l[:rent] || 0] },
+        listings: raw['unit_listings'].filter_map { |u| listing(u, photos_for(u)) if active?(u) }.sort_by { |l| [l[:available_on] || '', l[:rent] || 0] },
         property: property(properties.first)
       }
     rescue StandardError => e
@@ -72,7 +75,9 @@ module RenterInsight
       unit['status'].to_s == 'active'
     end
 
-    def listing(unit)
+    def listing(unit, gallery = [])
+      cover = https_url(unit['photo_url'])
+      photos = ([cover] + gallery).compact.uniq.first(MAX_PHOTOS)
       specs = parse_specs(unit['metadata_description'])
       beds = specs[:beds]
       {
@@ -89,9 +94,31 @@ module RenterInsight
         available_on: date(unit['available_on']),
         available_now: available_now?(unit['available_on']),
         description: unit['description'].to_s.strip.first(MAX_DESCRIPTION),
-        photo_url: https_url(unit['photo_url']),
+        photo_url: cover || photos.first,
+        photos: photos,
         listing_url: "#{BASE_URL}/property-listings/#{@listing_id}"
       }
+    end
+
+    # Every photo of the unit, as Renter Insight's own listing page shows them.
+    # The search above carries only the cover photo. A unit whose gallery
+    # cannot be read still shows its cover.
+    def photos_for(unit)
+      hash_id = unit['hash_id'].to_s
+      return [] unless valid_unit_id?(hash_id)
+
+      uri = URI("#{BASE_URL}/api/internal/unit_listings/#{hash_id}/photos")
+      res = http(uri).request(Net::HTTP::Get.new(uri, headers.merge(@session_headers || {})))
+      return [] unless res.is_a?(Net::HTTPSuccess)
+
+      Array(JSON.parse(res.body)['photos']).filter_map { |ph| https_url(ph['url']) if ph.is_a?(Hash) }
+    rescue StandardError => e
+      Rails.logger.warn("[RenterInsight::PublicListings] photos #{hash_id}: #{e.class}: #{e.message}")
+      []
+    end
+
+    def valid_unit_id?(id)
+      id.match?(LISTING_ID)
     end
 
     def street_and_unit(unit)
@@ -172,6 +199,7 @@ module RenterInsight
       cookies = Array(page.get_fields('set-cookie')).map { |c| c.split(';').first }.join('; ')
       return nil if token.blank?
 
+      @session_headers = { 'X-CSRF-Token' => token, 'Cookie' => cookies }
       search_uri = URI("#{BASE_URL}/api/internal/property_listings/search")
       req = Net::HTTP::Post.new(search_uri, headers.merge(
         'Content-Type' => 'application/json', 'X-CSRF-Token' => token, 'Cookie' => cookies
