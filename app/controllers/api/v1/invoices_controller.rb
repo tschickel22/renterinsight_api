@@ -152,15 +152,17 @@ class Api::V1::InvoicesController < ApplicationController
                                   itemable: vehicle)
     end
 
-    deliver_to = Tax::DeliverTo.for(invoice)
+    deliver_to = Tax::DeliverTo.for(invoice.deal || invoice)
+    state, from = invoice.tax_state_with_source
+    rate_state = { state: state, from: from }
     result = invoice.home_sale_tax
-    return render json: { home_sale: false, deliver_to: deliver_to } unless result
+    return render json: { home_sale: false, deliver_to: deliver_to, rate_state: rate_state } unless result
 
     lookup = Tax::CountyLookup.new(invoice)
     render json: { home_sale: true, state: result[:state], county_choices: result.dig(:county, :choices) || [],
                    county_source: invoice.tax_county.present? ? 'rep' : 'lookup',
                    county_lookup: lookup.needed? ? invoice.county_lookup : nil, county_from: lookup.preferred,
-                   deliver_to: deliver_to, tax: result.slice(*Quote::TAX_DETAIL_KEYS) }
+                   deliver_to: deliver_to, rate_state: rate_state, tax: result.slice(*Quote::TAX_DETAIL_KEYS) }
   end
 
   AWAITING_APPROVAL_EDITABLE = %w[notes terms footer_text].freeze

@@ -80,4 +80,24 @@ RSpec.describe 'Deliver to on deals, quotes and invoices', type: :request do
     buckets = Accounting::InvoicePostingService.new(inv).send(:tax_credit_buckets, default_account: nil)
     expect(buckets.values.sum { |b| b[:amount] }).to eq(1700)
   end
+
+  it "says which state a stand-alone or deal invoice's flat rate comes from" do
+    part = [{ description: 'Part', quantity: 1, rate: 100, category: 'product' }]
+    co_buyer = company.contacts.create!(first_name: 'Lee', last_name: 'Jones', email: "l#{SecureRandom.hex(2)}@example.com", state: 'CO')
+
+    post '/api/v1/invoices/tax_preview', headers: headers, params: { invoice: { contact_id: co_buyer.id, delivery_state: 'GA', items: part } }.to_json
+    expect(body['rate_state']).to eq('state' => 'GA', 'from' => 'delivery')
+
+    post '/api/v1/invoices/tax_preview', headers: headers, params: { invoice: { contact_id: co_buyer.id, items: part } }.to_json
+    expect(body['rate_state']).to eq('state' => 'CO', 'from' => 'contact')
+
+    post '/api/v1/invoices/tax_preview', headers: headers,
+                                          params: { invoice: { location_id: lot.id, delivery_point: 'lot', delivery_state: 'GA', items: part } }.to_json
+    expect(body['rate_state']).to eq('state' => 'FL', 'from' => 'lot')
+
+    deal = company.deals.create!(name: 'Sale', contact_id: co_buyer.id, delivery_state: 'FL', delivery_zip: '34601')
+    post '/api/v1/invoices/tax_preview', headers: headers, params: { invoice: { deal_id: deal.id, contact_id: co_buyer.id, items: part } }.to_json
+    expect(body['rate_state']).to eq('state' => 'FL', 'from' => 'deal')
+    expect(body.dig('deliver_to', 'delivery_zip')).to eq('34601')
+  end
 end
