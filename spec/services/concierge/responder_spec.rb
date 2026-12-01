@@ -265,4 +265,30 @@ RSpec.describe Concierge::Responder do
       expect(book('name' => 'Jane Doe')[:url]).to include('name=Jane+Doe')
     end
   end
+
+  describe 'what the dealer told Quinn' do
+    it 'puts the dealer notes and answers into the prompt' do
+      Assistant::Settings.for(company).update!('extra_facts' => 'We sell online with no sales lot.',
+                                               'faqs' => [{ 'q' => 'Do you deliver?', 'a' => 'Yes, statewide.' }])
+      prompt = described_class.new(website: website, message: 'x').send(:system_prompt)
+      expect(prompt).to include('We sell online with no sales lot.', 'Q: Do you deliver?', 'A: Yes, statewide.')
+    end
+
+    it 'steers to a video meeting only when the dealer books and has a scheduler' do
+      Assistant::Settings.for(company).update!('goal' => 'book_always', 'visit_kind' => 'video')
+      responder = described_class.new(website: website, message: 'x')
+      allow(Websites::BookingUrl).to receive(:resolve).and_return(nil)
+      expect(responder.send(:system_prompt)).not_to include('Set a meeting button')
+
+      responder = described_class.new(website: website, message: 'x')
+      allow(Websites::BookingUrl).to receive(:resolve).and_return('https://example.com/meet')
+      expect(responder.send(:system_prompt)).to include('online video meetings', 'Set a meeting button')
+    end
+  end
+
+  it 'introduces itself as the demo prospect, not the lot it borrows stock from' do
+    prompt = described_class.new(website: nil, company: company, message: 'x', dealer_name: 'TI Assets').send(:system_prompt)
+    expect(prompt).to include('website of TI Assets')
+    expect(prompt).not_to include('Summit Park Homes')
+  end
 end

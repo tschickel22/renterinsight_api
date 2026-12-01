@@ -31,7 +31,8 @@ module Concierge
     # carry their name and email into the dealer's scheduler, so being asked for
     # them before the calendar costs the visitor nothing.
     def initialize(website:, message:, history: [], user: nil, company: nil, visitor: {},
-                   capture_enabled: false)
+                   capture_enabled: false, dealer_name: nil)
+      @dealer_name = dealer_name
       @website = website
       @company = company || website&.company
       @message = message.to_s.strip
@@ -60,7 +61,7 @@ module Concierge
     private
 
     def knowledge
-      @knowledge ||= Knowledge.new(website: @website, company: @company)
+      @knowledge ||= Knowledge.new(website: @website, company: @company, dealer_name: @dealer_name)
     end
 
     def booking_url
@@ -147,7 +148,50 @@ module Concierge
 
         PAGES ON THIS SITE
         #{facts[:pages].map { |p| "#{p[:title]} (#{p[:path]}): #{p[:summary]}" }.join("\n")}
+        #{dealer_notes}
+        #{meeting_goal}
       PROMPT
+    end
+
+    # What the dealer wrote about themselves for Quinn (Assistant::Settings).
+    # A shared demo answers here rather than through Quinn, so without this a
+    # demo's chat knew the phone number and the page titles and nothing about
+    # how the dealer actually works. Read only: this tier writes nothing.
+    def dealer_notes
+      settings = assistant_settings or return ''
+      lines = []
+      lines << "ABOUT THE DEALER\n#{settings['extra_facts']}" if settings['extra_facts'].present?
+      faqs = Array(settings['faqs']).first(30).select { |f| f['q'].present? && f['a'].present? }
+      lines << "DEALER ANSWERS\n#{faqs.map { |f| "Q: #{f['q']}\nA: #{f['a']}" }.join("\n")}" if faqs.any?
+      lines.join("\n\n")
+    end
+
+    # When the dealer wants appointments and has a scheduler, the chat offers
+    # it. The link itself is the Set a meeting button the controller adds, so
+    # the model never writes a URL it could get wrong.
+    def meeting_goal
+      settings = assistant_settings or return ''
+      return '' unless %w[book_always book_after_hours].include?(settings['goal'])
+      return '' if scheduler_url.blank?
+
+      how = settings['visit_kind'] == 'video' ? 'online video meetings (there is no lot to visit)' : 'appointments'
+      "GOAL\nThe team meets buyers by #{how}. Once you have answered, if the visitor is interested in a " \
+        'home, a quote, financing or land, invite them to set a meeting with the Set a meeting button ' \
+        'below the chat. Never write out a link.'
+    end
+
+    def assistant_settings
+      return nil unless @company
+
+      @assistant_settings ||= Assistant::Settings.for(@company).to_h
+    rescue StandardError
+      nil
+    end
+
+    def scheduler_url
+      @scheduler_url ||= Websites::BookingUrl.resolve(company: @company, location: @website&.location).to_s
+    rescue StandardError
+      ''
     end
 
     def call_claude
