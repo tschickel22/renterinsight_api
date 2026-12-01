@@ -126,7 +126,9 @@ module Websites
       # when there is no alternative, since something still beats nothing.
       pool = forms.select { |f| self.class.reachable?(f) }.presence || forms
 
-      pool.find { |f| GENERAL_PURPOSE.match?(f.name.to_s) } ||
+      # "Facebook Contact" reads as general by its last word and is still a
+      # campaign form: staging's demo lot showed it on every Contact page.
+      pool.find { |f| GENERAL_PURPOSE.match?(f.name.to_s) && !CAMPAIGN_SPECIFIC.match?(f.name.to_s) } ||
         pool.find { |f| !CAMPAIGN_SPECIFIC.match?(f.name.to_s) } ||
         pool.first
     end
