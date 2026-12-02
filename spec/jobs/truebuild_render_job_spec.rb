@@ -45,6 +45,20 @@ RSpec.describe TruebuildRenderJob do
       expect(described_class.live_render_ids).to include(4242)
     end
 
+    it 'does not count a job that failed, such as one whose worker died, as live' do
+      allow(ActiveJob::Base).to receive(:queue_adapter).and_return(ActiveJob::QueueAdapters::SolidQueueAdapter.new)
+      dead = SolidQueue::Job.create!(queue_name: 'low', class_name: described_class.name,
+                                     arguments: { 'job_class' => described_class.name, 'arguments' => [4343] })
+      SolidQueue::Job.create!(queue_name: 'low', class_name: described_class.name,
+                              arguments: { 'job_class' => described_class.name, 'arguments' => [4444] })
+      SolidQueue::ClaimedExecution.where(job_id: dead.id).delete_all
+      SolidQueue::ReadyExecution.where(job_id: dead.id).delete_all
+      SolidQueue::FailedExecution.create!(job: dead, error: { exception_class: 'SolidQueue::Processes::ProcessPrunedError', message: 'pruned' })
+
+      expect(described_class.live_render_ids).to include(4444)
+      expect(described_class.live_render_ids).not_to include(4343)
+    end
+
     it 'falls back to age when the queue cannot be asked' do
       old = row(status: 'running', age: 20.minutes)
       row(status: 'running', age: 3.minutes)

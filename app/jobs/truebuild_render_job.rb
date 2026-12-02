@@ -62,7 +62,12 @@ class TruebuildRenderJob < ApplicationJob
     # The queue hands arguments back already decoded (serialize coder: JSON).
     # Parsed again they always failed, so no drawing had a live job and every
     # one waiting over two minutes was queued again, on every page refresh.
-    SolidQueue::Job.where(class_name: name, finished_at: nil).pluck(:arguments).filter_map do |args|
+    # A failed job is never finished either, and a worker that dies mid
+    # drawing leaves exactly that (ProcessPrunedError): counted as live, its
+    # row stayed "running" for good and Live Oak run 20 never ended
+    # (2026-12-02). Failed jobs are not live; their rows are requeued.
+    SolidQueue::Job.where(class_name: name, finished_at: nil).where.not(id: SolidQueue::FailedExecution.select(:job_id))
+                   .pluck(:arguments).filter_map do |args|
       args = JSON.parse(args) if args.is_a?(String)
       args.is_a?(Hash) ? Array(args['arguments']).first.to_i : nil
     rescue JSON::ParserError
