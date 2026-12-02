@@ -23,6 +23,15 @@ RSpec.describe MailerDeliveryConfigurator do
     expect(opts[:password]).to eq('fresh-token')
   end
 
+  it "sends a Microsoft mailbox to Office 365 even though the platform's SMTP host is Gmail" do
+    Setting.set('Platform', 0, 'communications', { 'email' => { 'provider' => 'aws_ses', 'smtpHost' => 'smtp.gmail.com', 'smtpPort' => 465 } })
+    allow_any_instance_of(CommunicationSettingsService).to receive(:perform_oauth_token_refresh).and_return(nil)
+
+    opts = described_class.resolve(company: company)[:delivery_method_options]
+
+    expect(opts).to include(address: 'smtp.office365.com', port: 587)
+  end
+
   it 'falls back to the saved token when the refresh cannot be made' do
     allow_any_instance_of(CommunicationSettingsService).to receive(:email_config).and_raise(StandardError, 'down')
 

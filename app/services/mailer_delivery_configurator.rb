@@ -146,8 +146,12 @@ class MailerDeliveryConfigurator
     end
 
     def build_smtp(cfg, oauth: false, default_host: 'smtp.gmail.com')
-      host     = cfg['smtpHost'].presence || default_host
-      port     = (cfg['smtpPort'] || 587).to_i
+      # A mailbox signed in with Google or Microsoft is sent through that
+      # provider's own server. smtpHost is inherited from the platform's
+      # settings (smtp.gmail.com) when a company has none of its own, and it
+      # sent Microsoft 365 tokens to Gmail, which refused every one.
+      host     = oauth ? default_host : (cfg['smtpHost'].presence || default_host)
+      port     = oauth ? 587 : (cfg['smtpPort'] || 587).to_i
       username = oauth ? cfg['oauthEmail'] : cfg['smtpUsername']
       password = oauth ? cfg['oauthAccessToken'] : cfg['smtpPassword']
       auth     = oauth ? :xoauth2 : (cfg['smtpAuthentication'].presence || 'plain').to_sym
