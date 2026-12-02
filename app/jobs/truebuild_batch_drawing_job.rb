@@ -4,6 +4,11 @@
 class TruebuildBatchDrawingJob < ApplicationJob
   queue_as :low
 
+  # Cutting holds full-size photos in libvips like a drawing made right away,
+  # so these count against the same limit (TruebuildRenderJob::DRAW_GROUP).
+  limits_concurrency to: TruebuildRenderJob::DRAW_CONCURRENCY, key: TruebuildRenderJob::DRAW_KEY,
+                     group: TruebuildRenderJob::DRAW_GROUP, duration: 15.minutes
+
   def perform(render_id)
     render = TruebuildRender.find_by(id: render_id)
     return unless render&.status == 'running' && render.usage['batch_drawn']

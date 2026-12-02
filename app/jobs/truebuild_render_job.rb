@@ -12,7 +12,13 @@ class TruebuildRenderJob < ApplicationJob
 
   # Others wait their turn (blocked, not dropped). The semaphore lapses after
   # duration in case a worker dies holding it; a drawing takes about a minute.
-  limits_concurrency to: DRAW_CONCURRENCY, key: 'truebuild-render', duration: 15.minutes
+  # TruebuildBatchDrawingJob (a batch run's drawings, cut and checked when
+  # Gemini returns them) shares this group and key, so the two together never
+  # pass DRAW_CONCURRENCY. It had no limit until Live Oak run 21 (2026-12-02)
+  # took the worker to 88% and restarted it twice, three at a time.
+  DRAW_GROUP = 'truebuild-drawing'
+  DRAW_KEY = 'truebuild-render'
+  limits_concurrency to: DRAW_CONCURRENCY, key: DRAW_KEY, group: DRAW_GROUP, duration: 15.minutes
 
   # A row younger than this may not have its job enqueued yet.
   GRACE = 2.minutes
