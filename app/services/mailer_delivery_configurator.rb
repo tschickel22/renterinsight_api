@@ -32,9 +32,9 @@ class MailerDeliveryConfigurator
       when 'smtp', 'gmail'
         build_smtp(email_cfg, oauth: false)
       when 'oauth_google'
-        build_smtp(email_cfg, oauth: true, default_host: 'smtp.gmail.com')
+        build_smtp(fresh_oauth(email_cfg, company, location), oauth: true, default_host: 'smtp.gmail.com')
       when 'oauth_microsoft'
-        build_smtp(email_cfg, oauth: true, default_host: 'smtp.office365.com')
+        build_smtp(fresh_oauth(email_cfg, company, location), oauth: true, default_host: 'smtp.office365.com')
       when 'sendgrid'
         build_sendgrid(email_cfg)
       else
@@ -110,6 +110,18 @@ class MailerDeliveryConfigurator
     rescue => e
       Rails.logger.error "[MailerDeliveryConfigurator] decrypt failed: #{e.message}"
       nil
+    end
+
+    # The saved access token lasts about an hour and was handed to SMTP as
+    # saved, so a mailbox connected more than an hour before an email went
+    # out failed to sign in. CommunicationSettingsService refreshes it (and
+    # saves the new one) the way every other send through that mailbox does.
+    def fresh_oauth(cfg, company, location)
+      token = CommunicationSettingsService.new(company: company, location: location).email_config[:smtp_password]
+      token.present? ? cfg.merge('oauthAccessToken' => token) : cfg
+    rescue StandardError => e
+      Rails.logger.warn "[MailerDeliveryConfigurator] OAuth token refresh failed: #{e.class}: #{e.message}"
+      cfg
     end
 
     # --- provider builders ---
