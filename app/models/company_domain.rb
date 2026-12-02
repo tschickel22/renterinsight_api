@@ -125,6 +125,23 @@ class CompanyDomain < ApplicationRecord
     Array(verification_records).select { |r| r['kind'] == 'certificate' }
   end
 
+  # True once the hostname's CNAME, read from the zone's own name server (a recursive
+  # resolver can hold the old answer for the registrar's full TTL), points at cname_target.
+  # Shared by Check DNS and the status refresher so they agree on when TXT certificate
+  # validation is no longer needed.
+  def cname_points_here?
+    return @cname_points_here if defined?(@cname_points_here)
+
+    target = cname_target.to_s.chomp('.')
+    @cname_points_here =
+      target.present? &&
+      Dns::Lookup.cname(hostname, zone: domain_root)
+                 .any? { |value| value.to_s.chomp('.').casecmp?(target) }
+  rescue StandardError => e
+    Rails.logger.warn("[CompanyDomain] CNAME check failed for #{hostname}: #{e.message}")
+    @cname_points_here = false
+  end
+
   def dns_records_for_display
     return [] unless verification_records.present?
 
@@ -164,16 +181,28 @@ class CompanyDomain < ApplicationRecord
 
     # Under TXT validation, published while the dealer's old site is still live, so the
     # certificate exists before anyone is sent to us.
+    #
+    # Once the CNAME already points here that reason is gone: the status refresher moves the
+    # certificate to HTTP validation, which needs no records. Demanding them anyway made
+    # Check DNS fail on every domain set up CNAME first (www.jamesapts.com, 2026-12-02), so
+    # they are shown as optional instead of gating.
     certificate_pending = !ssl_active? && certificate_records.any?
     if certificate_pending
+      cert_optional = cname_points_here?
       certificate_records.each do |r|
         records << {
           type: 'TXT', name: r['name'], value: r['value'], ttl: r['ttl'] || 600,
-          purpose: 'Lets the certificate be issued while your current site is still up. ' \
-                   'Publish both now.',
-          required: true
+          purpose: if cert_optional
+                     'Not needed: your domain already points at us, so the certificate is ' \
+                       'checked over the web instead.'
+                   else
+                     'Lets the certificate be issued while your current site is still up. ' \
+                       'Publish both now.'
+                   end,
+          required: !cert_optional
         }
       end
+      certificate_pending = !cert_optional
     end
 
     if cname_target.present?
