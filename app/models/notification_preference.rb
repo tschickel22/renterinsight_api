@@ -87,6 +87,8 @@ class NotificationPreference < ApplicationRecord
     # the record link.
     missed_call: { in_app: true, email: false, sms: false, push: true },
     email_reply_received: { in_app: true, email: false, sms: false, push: true },
+    # A visitor writing in a chat a person has taken: the bell and the phone.
+    chat_message_received: { in_app: true, email: false, sms: false, push: true },
     email_connection_broken: { in_app: true, email: true, sms: false, push: false },
     campaign_paused_sender: { in_app: true, email: true, sms: false, push: false },
     sms_cap_alert: { in_app: true, email: true, sms: false },

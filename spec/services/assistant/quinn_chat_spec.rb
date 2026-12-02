@@ -263,6 +263,14 @@ RSpec.describe 'Quinn starts, goals and website chat', type: :request do
       post "/concierge/#{token}", params: { message: 'Hello?', chat_key: body['chat_key'] }.to_json, headers: { 'Content-Type' => 'application/json' }
       expect(JSON.parse(response.body)['messages']).to eq([])
 
+      # The rep who has it hears about it, once, with a link to the Inbox.
+      notices = Notification.where(notification_type: 'chat_message_received', recipient: rep)
+      expect(notices.count).to eq(1)
+      expect(notices.last.action_url).to eq("/inbox?c=#{conversation.id}")
+      expect(notices.last.message).to include('Hello?')
+      post "/concierge/#{token}", params: { message: 'Anyone there?', chat_key: body['chat_key'] }.to_json, headers: { 'Content-Type' => 'application/json' }
+      expect(notices.count).to eq(1)
+
       last_id = conversation.chat_messages.maximum(:id)
       post "/api/crm/conversations/#{conversation.id}/chat_reply", params: { body: 'Hi, this is Jordan.' }.to_json, headers: headers
       expect(response).to have_http_status(:ok)
@@ -274,8 +282,9 @@ RSpec.describe 'Quinn starts, goals and website chat', type: :request do
       expect(conversation.reload.visitor_on_page?).to be(true)
 
       get "/api/crm/conversations/#{conversation.id}/chat_messages", headers: headers
-      # Quinn's greeting after the form, the question, the handoff line, the rep.
-      expect(JSON.parse(response.body)['messages'].size).to eq(5)
+      # Quinn's greeting after the form, the question, the handoff line, the
+      # visitor's two messages and the rep.
+      expect(JSON.parse(response.body)['messages'].size).to eq(6)
     end
 
     it 'puts the number and the yes to texts on the chat\'s lead' do
