@@ -73,7 +73,10 @@ module Assistant
       message = conversation.chat_messages.create!(company_id: @company.id, direction: 'inbound', sent_by: 'visitor', body: text)
       conversation.note_message!(message)
       seen!
-      return Reply.new(messages: []) unless conversation.assistant_answering?
+      unless conversation.assistant_answering?
+        tell_person!(text)
+        return Reply.new(messages: [])
+      end
 
       before = conversation.chat_messages.maximum(:id)
       reply = answer!(text)
@@ -82,6 +85,52 @@ module Assistant
     end
 
     private
+
+    # Nobody is answering the chat but a person, so that person hears about
+    # it (Tom, 2026-12-02). Quinn's own handoff already sends a notice; this
+    # covers the messages after it. One notice at a time: none while one is
+    # unread from the last ten minutes, and none while they are answering.
+    NOTICE_QUIET = 10.minutes
+    IN_THE_CHAT = 2.minutes
+
+    def tell_person!(text)
+      return if conversation.status == 'closed'
+
+      user = person_for_chat
+      return unless user
+
+      return if conversation.chat_messages.where(sent_by: 'user').where('created_at > ?', IN_THE_CHAT.ago).exists?
+      return if Notification.where(recipient: user, notification_type: 'chat_message_received', read_at: nil)
+                            .where('created_at > ?', NOTICE_QUIET.ago)
+                            .where("metadata->>'conversation_id' = ?", conversation.id.to_s).exists?
+
+      lead = conversation.conversable
+      who = lead.try(:display_name).presence || [lead.try(:first_name), lead.try(:last_name)].compact_blank.join(' ').presence ||
+            'A website visitor'
+      NotificationService.create(
+        recipient: user, notification_type: :chat_message_received, notifiable: lead,
+        message: "#{who} wrote in the website chat: #{text.truncate(160)}",
+        company_id: conversation.company_id, action_text: 'Open conversation',
+        action_url: "/inbox?c=#{conversation.id}",
+        metadata: { 'conversation_id' => conversation.id }
+      )
+    rescue StandardError => e
+      Rails.logger.error("[Assistant::WebChat] chat notice failed: #{e.class}: #{e.message}")
+    end
+
+    # Whoever has the chat. One nobody has goes where a handoff would, and is
+    # assigned there, so the next message goes to the same person instead of
+    # moving the lead rotation on again.
+    def person_for_chat
+      users = conversation.company.users.active
+      id = conversation.handed_off_to_user_id || conversation.assigned_user_id
+      user = id && users.find_by(id: id)
+      return user if user
+
+      user = Assistant::Handoff.handoff_user(conversation)
+      conversation.update_columns(assigned_user_id: user.id) if user && conversation.assigned_user_id.blank?
+      user
+    end
 
     def settings
       @settings ||= Assistant::Settings.for(@company)

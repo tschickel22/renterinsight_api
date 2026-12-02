@@ -123,11 +123,16 @@ module InboundEmail
       @entity.class.name.downcase
     end
 
-    # Opens the record on its Communication tab with this reply already open in
-    # the message viewer. The record pages live at different roots, and the tab
-    # key is singular; the old "/crm/<type>s/...?tab=communications" matched no
-    # tab on the lead page and no route at all for contacts and accounts.
+    # The Inbox conversation this reply landed in, so the rep reads and answers
+    # it beside everything else they owe a reply (Tom, 2026-12-02). Read from
+    # the database: the Inbox threads the email in an after-commit callback.
+    # A reply that is not in a conversation opens the record instead, on its
+    # Communication tab with the reply already open. The record pages live at
+    # different roots, and the tab key is singular.
     def entity_link
+      conversation_id = Communication.where(id: @communication.id).pick(:conversation_id)
+      return "/inbox?c=#{conversation_id}" if conversation_id.present?
+
       root = case @entity
              when Lead    then '/crm/leads'
              when Contact then '/contacts'
@@ -167,9 +172,7 @@ module InboundEmail
 
     def send_email_notification(user, outbound)
       return if notification_settings(user)['email_reply_email'] == false
-      # Relay to the mailbox the original email was sent FROM (the rep's connected,
-      # polled inbox) so they can reply in place; fall back to the account email.
-      relay_to = outbound&.from_address.presence || user.email
+      relay_to = relay_address(user, outbound)
       return if relay_to.blank?
       NotificationMailer.email_reply(
         user: user,
@@ -185,6 +188,24 @@ module InboundEmail
       ).deliver_later
     rescue => e
       Rails.logger.error "[ReplyNotifier] email notification failed: #{e.message}"
+    end
+
+    # The rep's own copy. The mailbox the original went out from, when it is
+    # theirs, so they can answer in place. Automated mail (plays, follow-ups,
+    # campaigns) often goes out from a shared address like info@, and a relay
+    # sent there reaches whoever reads that box, not the rep who has the lead.
+    def relay_address(user, outbound)
+      from = outbound&.from_address.to_s.strip
+      return from if from.present? && own_mailbox?(user, from)
+
+      user.email.presence || from.presence
+    end
+
+    def own_mailbox?(user, address)
+      address = address.downcase
+      return true if user.email.to_s.strip.downcase == address
+
+      UserEmailConnection.where(user_id: user.id).pluck(:email_address).any? { |a| a.to_s.strip.downcase == address }
     end
 
     def send_sms_notification(user)

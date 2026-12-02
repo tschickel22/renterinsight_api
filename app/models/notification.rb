@@ -113,6 +113,8 @@ class Notification < ApplicationRecord
     # A call from someone in the CRM went unanswered (PhoneCalls::Recorder, 3CX).
     missed_call: { category: 'communications', priority: 'high', title: 'Missed Call' },
     email_reply_received: { category: 'communications', priority: 'high', title: 'Email Reply Received' },
+    # A website chat visitor wrote in a chat a person has (E96).
+    chat_message_received: { category: 'communications', priority: 'high', title: 'New Website Chat Message' },
     sms_cap_alert: { category: 'system', priority: 'normal', title: 'SMS Usage Alert' },
     email_cap_alert: { category: 'system', priority: 'normal', title: 'Email Usage Alert' },
     email_connection_broken: { category: 'communications', priority: 'urgent', title: 'Email Connection Needs Reconnection' },
@@ -188,6 +190,7 @@ class Notification < ApplicationRecord
     sms_new_lead
     missed_call
     email_reply_received
+    chat_message_received
     email_connection_broken
     campaign_paused_sender
     system_alert
@@ -255,6 +258,10 @@ class Notification < ApplicationRecord
     when 'Task'
       "/tasks/#{notifiable_id}"
     when 'Communication'
+      # A message in an Inbox conversation opens that conversation, where the
+      # rep answers it (Tom, 2026-12-02).
+      return "/inbox?c=#{notifiable.conversation_id}" if notifiable.try(:conversation_id).present?
+
       # A staff notification about a message belongs on the record it was sent
       # against, not on the customer portal's message list, which a rep cannot
       # reach. Falls through to nil when the parent is something without a page.
