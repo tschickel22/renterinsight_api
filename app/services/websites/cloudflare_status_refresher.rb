@@ -62,14 +62,7 @@ module Websites
       return false if @domain.ssl_active?
       return false if @domain.certificate_records.blank?
 
-      target = @domain.cname_target.to_s.chomp('.')
-      return false if target.blank?
-
-      Dns::Lookup.cname(@domain.hostname, zone: @domain.domain_root)
-                 .any? { |value| value.to_s.chomp('.').casecmp?(target) }
-    rescue StandardError => e
-      Rails.logger.warn("[CloudflareStatusRefresher] CNAME check failed for #{@domain.hostname}: #{e.message}")
-      false
+      @domain.cname_points_here?
     end
 
     def id

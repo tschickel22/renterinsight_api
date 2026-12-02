@@ -214,6 +214,26 @@ RSpec.describe 'Api::V1::CompanyDomains', type: :request do
       expect(message).to include('once the certificate shows as issued')
     end
 
+    # www.jamesapts.com (2026-12-02): the CNAME went in first, so the refresher validates the
+    # certificate over HTTP, but Check DNS still demanded the two challenge TXT records and
+    # failed every time.
+    it 'does not require the certificate TXT records once the CNAME points at us' do
+      domain.update!(verification_status: 'active', verification_records: domain.verification_records + [
+        { 'type' => 'TXT', 'name' => '_acme-challenge.dealer.example', 'value' => 'cert-1',
+          'kind' => 'certificate' }
+      ])
+      allow(Dns::Lookup).to receive(:txt).and_return([])
+      allow(Dns::Lookup).to receive(:cname).and_return(['connect.mydealertide.com.'])
+
+      post "/api/v1/company-domains/#{domain.id}/check-dns", headers: auth_headers
+
+      body = JSON.parse(response.body)
+      expect(body['configured']).to be true
+      cert = body['records'].find { |r| r['name'] == '_acme-challenge.dealer.example' }
+      expect(cert['required']).to be false
+      expect(body['records'].find { |r| r['type'] == 'CNAME' }['switch_last']).to be false
+    end
+
     it 'says a record is not published yet when nothing answers for it' do
       allow(Dns::Lookup).to receive(:txt).and_return([])
       allow(Dns::Lookup).to receive(:cname).and_return([])
