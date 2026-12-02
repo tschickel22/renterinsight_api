@@ -4,9 +4,11 @@ class TruebuildRenderJob < ApplicationJob
   # How many drawings run at once. Each holds full-size photos in libvips.
   # Where jobs run inside the web server (staging), three at a time took it
   # past its 2 GB on 2026-11-11 and Render killed it twice in 20 minutes, so
-  # there it is one. Production's separate jobs worker keeps three.
-  # TRUEVIEW_DRAW_CONCURRENCY overrides either.
-  DRAW_CONCURRENCY = Integer(ENV.fetch('TRUEVIEW_DRAW_CONCURRENCY') { ENV['SOLID_QUEUE_IN_PUMA'].present? ? 1 : 3 })
+  # there it is one. Production's separate jobs worker ran three until Live
+  # Oak run 20 (2026-12-02) killed it twice: one process drawing three in a
+  # row peaked at 1.37 GB, so it is two. TRUEVIEW_DRAW_CONCURRENCY overrides
+  # either.
+  DRAW_CONCURRENCY = Integer(ENV.fetch('TRUEVIEW_DRAW_CONCURRENCY') { ENV['SOLID_QUEUE_IN_PUMA'].present? ? 1 : 2 })
 
   # Others wait their turn (blocked, not dropped). The semaphore lapses after
   # duration in case a worker dies holding it; a drawing takes about a minute.
