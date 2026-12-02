@@ -54,14 +54,14 @@ class QuickbooksApiService
   def post(endpoint, data)
     url = build_url(endpoint)
 
-    with_rate_limit_retry do
+    with_rate_limit_retry(write: true) do
       response = HTTParty.post(url, {
         headers: auth_headers.merge('Content-Type' => 'application/json'),
         query: { minorversion: MINOR_VERSION },
         body: data.to_json,
         timeout: 30
       })
-      handle_response(response)
+      handle_response(response, write: true)
     end
   end
 
@@ -69,7 +69,7 @@ class QuickbooksApiService
   def update(endpoint, id, data)
     url = build_url(endpoint)
 
-    with_rate_limit_retry do
+    with_rate_limit_retry(write: true) do
       # QuickBooks updates use POST with Id and SyncToken in body.
       # minorversion goes in the query string (not the body) so we still
       # get the newer schema without confusing QB about the operation.
@@ -79,7 +79,7 @@ class QuickbooksApiService
         body: data.to_json,
         timeout: 30
       })
-      handle_response(response)
+      handle_response(response, write: true)
     end
   end
 
@@ -94,14 +94,14 @@ class QuickbooksApiService
   # current SyncToken.
   def void_entity(entity_type, id, sync_token)
     url = build_url(entity_type.to_s.downcase)
-    with_rate_limit_retry do
+    with_rate_limit_retry(write: true) do
       response = HTTParty.post(url, {
         headers: auth_headers.merge('Content-Type' => 'application/json'),
         query: { operation: 'void', minorversion: MINOR_VERSION },
         body: { Id: id.to_s, SyncToken: sync_token.to_s }.to_json,
         timeout: 30
       })
-      handle_response(response)
+      handle_response(response, write: true)
     end
   end
   
@@ -229,7 +229,7 @@ class QuickbooksApiService
     }
   end
   
-  def handle_response(response)
+  def handle_response(response, write: false)
     # CRITICAL: Capture intuit_tid for debugging (required by QuickBooks)
     intuit_tid = response.headers['intuit_tid']
     
@@ -251,10 +251,13 @@ class QuickbooksApiService
       # Rate limit
       Rails.logger.error "[QB API Error 429] intuit_tid: #{intuit_tid}" if intuit_tid.present?
       raise QuickbooksRateLimitError, "Rate limit exceeded"
-    when 500, 502, 503
-      # Server error
-      Rails.logger.error "[QB API Error #{response.code}] intuit_tid: #{intuit_tid}" if intuit_tid.present?
-      raise QuickbooksServerError, "QuickBooks server error: #{response.code}"
+    when 500..599
+      # Server error. 503/504 is also how QuickBooks ends a request that ran
+      # past its 45 second limit (from 2026-12-15); the error carries a
+      # message the dealer can act on.
+      Rails.logger.error "[QB API Error #{response.code}] intuit_tid: #{intuit_tid}"
+      raise QuickbooksServerError.from_status(response.code, write: write, intuit_tid: intuit_tid,
+                                              response_body: response.body)
     else
       Rails.logger.error "[QB API Error #{response.code}] intuit_tid: #{intuit_tid}" if intuit_tid.present?
       raise QuickbooksApiError, "API request failed: #{response.code} - #{response.body}"
@@ -263,10 +266,17 @@ class QuickbooksApiService
   
   # Wrap a QB request in bounded exponential retries when QB replies with
   # 429 (rate limit). Anything else propagates immediately.
-  def with_rate_limit_retry
+  #
+  # Also turns our own client timeouts into a QuickbooksServerError whose
+  # message explains what happened, instead of a raw Net::ReadTimeout.
+  def with_rate_limit_retry(write: false)
     attempts = 0
     begin
       yield
+    rescue Net::OpenTimeout, SocketError, Errno::ECONNREFUSED
+      raise QuickbooksServerError.unreachable
+    rescue Net::ReadTimeout, Timeout::Error, Errno::ECONNRESET
+      raise QuickbooksServerError.read_timeout(write: write)
     rescue QuickbooksRateLimitError => e
       attempts += 1
       raise if attempts > RATE_LIMIT_RETRY_LIMIT

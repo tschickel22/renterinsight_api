@@ -214,6 +214,10 @@ class Quickbooks::Client
 
     response = http.request(request)
     handle_response(response, method, uri, body)
+  rescue Net::OpenTimeout, SocketError, Errno::ECONNREFUSED
+    raise QuickbooksServerError.unreachable
+  rescue Net::ReadTimeout, Timeout::Error, Errno::ECONNRESET
+    raise QuickbooksServerError.read_timeout(write: method != :get)
   end
 
   def build_request(method, uri, body)
@@ -244,10 +248,25 @@ class Quickbooks::Client
       retry_response = http.request(request)
       retry_parsed   = JSON.parse(retry_response.body) rescue {}
       return retry_parsed if retry_response.code.to_i.between?(200, 299)
+      raise_server_error!(retry_response, method, retry_parsed)
       raise QuickbooksApiError.new("QB API #{retry_response.code}: #{extract_error(retry_parsed)}", retry_response.code.to_i, retry_parsed)
     end
 
+    raise_server_error!(response, method, parsed)
     raise QuickbooksApiError.new("QB API #{code}: #{extract_error(parsed)}", code, parsed)
+  end
+
+  # 5xx from QuickBooks, including 503/504 for a request that ran past its
+  # 45 second limit (from 2026-12-15). Raised with a message the dealer can
+  # act on instead of "QB API 504: {}".
+  def raise_server_error!(response, method, parsed)
+    code = response.code.to_i
+    return unless code.between?(500, 599)
+
+    intuit_tid = response['intuit_tid']
+    Rails.logger.error "[QB API Error #{code}] intuit_tid: #{intuit_tid}"
+    raise QuickbooksServerError.from_status(code, write: method != :get, intuit_tid: intuit_tid,
+                                            response_body: parsed)
   end
 
   def extract_error(parsed)
