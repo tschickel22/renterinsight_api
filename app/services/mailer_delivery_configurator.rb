@@ -34,7 +34,7 @@ class MailerDeliveryConfigurator
       when 'oauth_google'
         build_smtp(fresh_oauth(email_cfg, company, location), oauth: true, default_host: 'smtp.gmail.com')
       when 'oauth_microsoft'
-        build_smtp(fresh_oauth(email_cfg, company, location), oauth: true, default_host: 'smtp.office365.com')
+        build_graph(email_cfg, company, location)
       when 'sendgrid'
         build_sendgrid(email_cfg)
       else
@@ -169,6 +169,20 @@ class MailerDeliveryConfigurator
         },
         from_address: from_of(cfg),
         from_name:    name_of(cfg)
+      }
+    end
+
+    # Microsoft 365 goes through Graph, not SMTP: Microsoft turns SMTP sign-in
+    # off for a tenant by default, and CommunicationService already sends
+    # these mailboxes through Graph (MicrosoftGraphMailDelivery).
+    def build_graph(cfg, company, location)
+      return nil if cfg['oauthAccessToken'].blank? && cfg['oauthRefreshToken'].blank?
+
+      {
+        delivery_method: MicrosoftGraphMailDelivery,
+        delivery_method_options: { company_id: company&.id, location_id: location&.id },
+        from_address: cfg['oauthEmail'].presence || from_of(cfg),
+        from_name: name_of(cfg)
       }
     end
 
