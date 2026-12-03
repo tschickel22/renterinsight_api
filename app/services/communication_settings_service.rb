@@ -76,7 +76,7 @@ class CommunicationSettingsService
     {
       provider: config['provider'] || ENV['DEFAULT_EMAIL_PROVIDER'] || 'smtp',
       from_email: config['fromEmail'] || ENV['DEFAULT_FROM_EMAIL'] || Brand.from_email,
-      from_name: config['fromName'] || ENV['DEFAULT_FROM_NAME'] || Brand.from_name,
+      from_name: sender_name(config['fromName']),
       
       # SMTP fields
       smtp_host: config['smtpHost'] || ENV['SMTP_ADDRESS'],
@@ -196,7 +196,34 @@ class CommunicationSettingsService
   end
   
   private
-  
+
+  # The name a tenant's email goes out under when no person's mailbox is sending it.
+  #
+  # A name the tenant chose wins. A blank one, or one that is just the platform's own
+  # name, means they never chose: company settings were seeded by copying the platform
+  # defaults, which is how Easy Homesource's campaigns came to read "DealerTide"
+  # (2026-12-03). Their customers should see the dealership, so those fall to the
+  # company's name. The platform's own tenant keeps the platform name, since that is
+  # its name. Platform mail with no company is unchanged.
+  def sender_name(stored)
+    stored = stored.to_s.strip
+    platform_default = ENV['DEFAULT_FROM_NAME'].presence || Brand.from_name
+    return stored.presence || platform_default unless company
+
+    return stored if stored.present? && !Brand.platform_name?(stored)
+
+    tenant = company.name.to_s.strip
+    return stored.presence || platform_default if tenant.blank? || platform_tenant?(tenant)
+
+    tenant
+  end
+
+  # "DealerTide App" is the platform's own tenant, not a dealer.
+  def platform_tenant?(tenant_name)
+    lowered = tenant_name.downcase
+    Brand.platform_names.any? { |n| lowered == n || lowered.start_with?("#{n} ") }
+  end
+
   # Build email config from user's personal email connection
   def user_email_config(connection)
     base_config = {

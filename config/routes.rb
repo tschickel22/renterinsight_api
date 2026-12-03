@@ -2575,7 +2575,9 @@ Rails.application.routes.draw do
         end
       end
 
-      resources :email_senders, only: [:index]
+      resources :email_senders, only: [:index] do
+        collection { put :signature }
+      end
 
       resources :location_email_connections, path: 'location-email-connections' do
         member do

@@ -88,6 +88,32 @@ class Brand
     default_general_value(:fromName)
   end
 
+  # True when `name` is the platform's own name rather than a tenant's: the current
+  # name, short name or From name, the platform-level email From name, or a name the
+  # platform used before (PLATFORM_FORMER_NAMES, comma separated). A tenant whose email
+  # settings still carry one of these never chose a sender name of its own; it was
+  # copied from the platform defaults when its settings were first saved.
+  def self.platform_name?(name)
+    candidate = name.to_s.strip.downcase
+    return false if candidate.empty?
+
+    platform_names.include?(candidate)
+  end
+
+  def self.platform_names
+    brand = current
+    stored = (PlatformSetting.communications || {}).to_h.with_indifferent_access.dig(:email, :fromName)
+
+    [brand.name, brand.short_name, brand.from_name, stored, *former_names]
+      .map { |n| n.to_s.strip.downcase }.reject(&:empty?).uniq
+  rescue StandardError
+    former_names.map { |n| n.strip.downcase }
+  end
+
+  def self.former_names
+    ENV.fetch('PLATFORM_FORMER_NAMES', 'Renter Insight').split(',').map(&:strip).reject(&:empty?)
+  end
+
   def self.default_general_value(key)
     PlatformSetting.default_general[key]
   end

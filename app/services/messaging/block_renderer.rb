@@ -110,6 +110,10 @@ module Messaging
       booking_url = @contact[:booking_url]   || @contact['booking_url']
       location    = @contact[:location_name] || @contact['location_name']
       primary     = @branding[:primary_color] || @branding['primary_color'] || '#3b82f6'
+
+      custom = @contact[:custom_signature] || @contact['custom_signature']
+      return render_custom_signature(custom) if custom.present?
+
       return nil if name.blank? && email.blank? && phone.blank?
 
       cta_text = (block.is_a?(Hash) ? (block['cta_text'] || block[:cta_text]) : nil).presence || 'Schedule a tour'
@@ -137,6 +141,21 @@ module Messaging
         #{address.present? ? %(<div style="font-size:13px;color:#6b7280;margin-top:2px;">#{ERB::Util.html_escape(address)}</div>) : ''}
         #{booking_html}
       </td></tr>)
+    end
+
+    # A Company or Location send with a signature the dealer wrote. Their text in
+    # place of the assembled card, escaped, one line per line, the first in bold
+    # the way the card shows a name.
+    def render_custom_signature(text)
+      lines = text.to_s.split("\n").map(&:strip)
+      first, *rest = lines
+      body = [
+        %(<div style="font-size:16px;font-weight:700;color:#1f2937;">#{ERB::Util.html_escape(first)}</div>),
+        *rest.map { |line| %(<div style="font-size:13px;color:#374151;margin-top:2px;">#{line.empty? ? '&nbsp;' : ERB::Util.html_escape(line)}</div>) }
+      ].join
+
+      %(<tr><td style="padding:8px 24px 0 24px;"><hr style="border:0;border-top:1px solid #e5e7eb;margin:8px 0;" /></td></tr>
+      <tr><td style="padding:16px 24px 24px 24px;font-family:Arial,sans-serif;">#{body}</td></tr>)
     end
 
     def render_text(block)

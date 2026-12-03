@@ -266,6 +266,10 @@ module Campaigns
       attachment_metadata   = Array(rendered[:attachment_metadata])
 
       from_address = waterfall ? nil : (formatted_from_for(conn) || platform_test_from_address)
+      # The name beside the From address. Passed separately because every provider
+      # builds the header as "name <address>" from its settings, which ignored the
+      # campaign's Display name entirely.
+      from_name = @campaign.sender_display_name(recipient: test_send? ? nil : recipient, connection: conn)
       # Was hardcoded to mail.renterinsight.com behind ENV['INBOUND_EMAIL_DOMAIN'], a name
       # nothing else in the app sets or reads (the real variable is INBOUND_MAIL_DOMAIN),
       # so every campaign reply-to fell through to the literal regardless of configuration.
@@ -314,7 +318,8 @@ module Campaigns
         extra_headers: unsubscribe_headers(rendered[:unsubscribe_url]),
         # A waterfall send still belongs to the recipient's rep, so replies reach them.
         sender_user_id: conn.try(:user_id) || (waterfall ? recipient.try(:owner_id) : nil),
-        user: conn.try(:user)
+        user: conn.try(:user),
+        from_name: from_name
       )
 
       if result.is_a?(Hash) && result[:success]
@@ -461,14 +466,12 @@ module Campaigns
       conn.try(:email_address) || conn.try(:from_email_address) || conn.try(:email)
     end
 
-    # From-address for test_platform_send. Uses the campaign's configured
-    # display name (if any) wrapped around a platform-verified inbox. Falls
-    # back to the brand kernel's From address so we always render a valid
-    # RFC-5322 address even when the campaign has no display name set.
+    # From-address for test_platform_send: a platform-verified inbox, from the
+    # brand kernel unless PLATFORM_TEST_FROM overrides it.
     def platform_test_from_address
-      base = ENV['PLATFORM_TEST_FROM'].presence || Brand.from_email
-      name = @campaign.try(:from_display_name).to_s.strip
-      name.present? ? "#{name} <#{base}>" : base
+      # Bare address: the name travels as from_name, and the provider wraps the two.
+      # Embedding the name here as well produced "Name <Name <address>>".
+      ENV['PLATFORM_TEST_FROM'].presence || Brand.from_email
     end
 
     def handle_failure(result, send_record)
