@@ -139,7 +139,7 @@ class Api::V1::MetaCatalogController < ApplicationController
     # includes(:location): custom_label_3 reads the location name, and without
     # this the feed fires one query per home.
     vehicles = company.vehicles
-                      .includes(:location)
+                      .includes(:location, :catalog_plan_variant)
                       .where(is_deleted: false, status: statuses)
                       .order(id: :asc)
 
@@ -168,7 +168,7 @@ class Api::V1::MetaCatalogController < ApplicationController
     # ones, so the warning against a status is visible before it is ticked. An
     # Available to Order home usually has no price yet, and would never reach
     # the catalog however the feed is configured.
-    vehicles = @company.vehicles.includes(:location)
+    vehicles = @company.vehicles.includes(:location, :catalog_plan_variant)
                         .where(is_deleted: false, status: ALLOWED_STATUSES).order(id: :asc)
 
     excluded          = []
@@ -268,6 +268,8 @@ class Api::V1::MetaCatalogController < ApplicationController
   def serialize(v, company:, form:)
     bedrooms  = v.try(:bedrooms)
     bathrooms = v.try(:bathrooms)
+    price     = feed_price(v, company)
+    images    = all_image_urls(v)
 
     {
       id:             "unit-#{v.id}",
@@ -277,15 +279,15 @@ class Api::V1::MetaCatalogController < ApplicationController
       # An empty string is truthy, so `||` left a blank condition blank and Meta
       # rejected the item for a missing required value.
       condition:      (v.try(:condition).presence || 'new').to_s,
-      price:          format_price(v.try(:sale_price)),
+      price:          format_price(price),
       link:           item_link(company, v, form),
-      image_link:     primary_image_url(v),
-      additional_image_link: additional_image_urls(v),
+      image_link:     images.first,
+      additional_image_link: images.drop(1).first(MAX_EXTRA_IMAGES),
       brand:          v.try(:make).to_s,
       inventory:      1,
       custom_label_0: custom_label_0(v),
       custom_label_1: custom_label_1(bedrooms),
-      custom_label_2: custom_label_2(v.try(:sale_price)),
+      custom_label_2: custom_label_2(price),
       custom_label_3: custom_label_3(v),
       custom_label_4: (v.try(:condition).presence || 'new').to_s
     }.compact
@@ -317,6 +319,20 @@ class Api::V1::MetaCatalogController < ApplicationController
 
   def availability(v)
     (v.try(:status).to_s == 'available') ? 'in stock' : 'out of stock'
+  end
+
+  # The price a buyer would see for the home, the same one its website card
+  # shows (Websites::PublicPrice, no site): a live sale, else the dealer's base
+  # asking price, else the price book's selling price when the dealer shows
+  # book prices to buyers. Reading sale_price alone held back every home priced
+  # only by its base price (Easy Homesource, 2026-12-03), and kept sending a
+  # sale price after the sale ended. A rent price is not a sale price, so it
+  # never goes out as one.
+  def feed_price(v, company)
+    pricing = (@public_prices ||= {})[company.id] ||= Websites::PublicPrice.new(company)
+    pricing.sale_price(v) ||
+      (v.msrp.to_f.round(2) if v.msrp.to_f.positive?) ||
+      pricing.book_price(v)&.dig(:retail)&.to_f&.round(2)
   end
 
   def format_price(price)
@@ -399,23 +415,35 @@ class Api::V1::MetaCatalogController < ApplicationController
     nil
   end
 
+  # The home's own photos, else the builder's photos of the catalog model it
+  # is linked to, the same fallback its website card uses. Every URL leaves
+  # absolute: Meta fetches the image itself, and an upload saved as a bare
+  # "/uploads/..." path is a URL it cannot resolve.
   def all_image_urls(v)
-    urls = []
-    urls << v.try(:photo_url) if v.respond_to?(:photo_url) && v.photo_url.present?
-    images = Array(v.try(:images))
-    images.each do |img|
+    own = []
+    own << v.photo_url if v.respond_to?(:photo_url) && v.photo_url.present?
+    Array(v.try(:images)).each do |img|
       url = img.is_a?(Hash) ? (img['url'] || img[:url]) : img
-      urls << url if url.present?
+      own << url if url.present?
     end
-    urls.map(&:to_s).uniq
+    urls = own.map { |u| absolute_image_url(u) }.compact.uniq
+    return urls if urls.any?
+
+    media = v.catalog_plan_variant_id ? (v.catalog_plan_variant&.shown_media || {}) : {}
+    (Array(media['photos']).map { |p| p.is_a?(Hash) ? p['url'] : p } + Array(media['elevations']))
+      .map { |u| absolute_image_url(u) }.compact.uniq
   end
 
-  def primary_image_url(v)
-    all_image_urls(v).first
-  end
+  def absolute_image_url(url)
+    url = url.to_s.strip
+    return nil if url.blank?
+    return url if url.match?(%r{\Ahttps?://}i)
+    return "https:#{url}" if url.start_with?('//')
+    return nil unless url.start_with?('/')
 
-  def additional_image_urls(v)
-    all_image_urls(v).drop(1).first(MAX_EXTRA_IMAGES)
+    # Uploads are served (redirected to S3) by this API.
+    base = ENV['API_BASE_URL'].presence || request.base_url
+    "#{base.to_s.chomp('/')}#{url}"
   end
 
   def custom_label_0(v)
