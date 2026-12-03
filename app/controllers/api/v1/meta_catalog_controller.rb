@@ -208,9 +208,9 @@ class Api::V1::MetaCatalogController < ApplicationController
       excluded_by_status[status] += 1
       next unless statuses.include?(status)
 
-      # Priced on the price list, held back only because the dealer hides
-      # prices from buyers: the card says so rather than "needs price".
-      price_hidden = missing.include?(:price) && hidden_book_price?(v, @company)
+      # Priced by the markup, held back only because the dealer hides prices
+      # from buyers: the card says so rather than "needs price".
+      price_hidden = missing.include?(:price) && hidden_marked_up_price?(v, @company)
       hidden_price_count += 1 if price_hidden
 
       excluded << {
@@ -342,46 +342,49 @@ class Api::V1::MetaCatalogController < ApplicationController
     (v.try(:status).to_s == 'available') ? 'in stock' : 'out of stock'
   end
 
-  # The price a buyer would see for the home, the same one its website card
-  # shows (Websites::PublicPrice, no site): a live sale, else the dealer's base
-  # asking price, else the price book's selling price when the dealer shows
-  # book prices to buyers. Reading sale_price alone held back every home priced
-  # only by its base price (Easy Homesource, 2026-12-03), and kept sending a
-  # sale price after the sale ended. A rent price is not a sale price, so it
-  # never goes out as one.
+  # The price for the home, the same figure its inventory Pricing tab shows:
+  # the asking price typed on it (a live sale first), else the marked-up price
+  # (the price list's figure, or cost + pack x the All homes rule). Reading
+  # sale_price alone held back every home priced any other way (Easy
+  # Homesource, 2026-12-03), and kept sending a sale price after the sale
+  # ended. A rent price is not a sale price, so it never goes out as one.
   #
-  # A price typed on the home always goes out (Meta needs a price). A price
-  # list price follows the dealer's choice to show prices to buyers, unless
-  # they turned on "send prices to Facebook anyway" (send_hidden_prices).
+  # A typed price always goes out (Meta needs a price). A marked-up price is
+  # worked out rather than chosen, so it follows the dealer's choice to show
+  # prices to buyers unless they turned on "send prices to Facebook anyway"
+  # (send_hidden_prices).
   def feed_price(v, company)
     pricing = public_price_for(company)
     own = pricing.sale_price(v) || (v.msrp.to_f.round(2) if v.msrp.to_f.positive?)
     return own if own
+    return nil unless send_hidden_prices?(company) || pricing.inventory_pricing.public_prices_shown?
 
-    book = send_hidden_prices?(company) ? unrestricted_book_price(v, company) : pricing.book_price(v)
-    book&.dig(:retail)&.to_f&.round(2)
+    marked_up_price(v, company)
   end
 
   def public_price_for(company)
     (@public_prices ||= {})[company.id] ||= Websites::PublicPrice.new(company)
   end
 
-  # The price list price whatever the dealer shows buyers. Retail only.
-  def unrestricted_book_price(v, company)
-    return nil unless v.catalog_plan_variant_id
-
-    public_price_for(company).inventory_pricing.summary(v)
+  # The marked-up price whatever the dealer shows buyers. Retail only.
+  def marked_up_price(v, company)
+    @home_pricing ||= {}
+    @home_pricing[company.id] ||= Truebuild::HomePricing.new(
+      company, inventory_pricing: public_price_for(company).inventory_pricing
+    )
+    amount = @home_pricing[company.id].marked_up_amount(v)
+    amount.to_f.positive? ? amount.to_f.round(2) : nil
   rescue StandardError => e
-    Rails.logger.warn("[MetaCatalog] book price for #{v.id}: #{e.class} #{e.message}")
+    Rails.logger.warn("[MetaCatalog] marked-up price for #{v.id}: #{e.class} #{e.message}")
     nil
   end
 
-  # Held back for want of a price that the price list has, but that the
+  # Held back for want of a price that the markup works out, but that the
   # dealer keeps from buyers.
-  def hidden_book_price?(v, company)
+  def hidden_marked_up_price?(v, company)
     return false if send_hidden_prices?(company)
 
-    unrestricted_book_price(v, company).present?
+    marked_up_price(v, company).present?
   end
 
   def send_hidden_prices?(company)

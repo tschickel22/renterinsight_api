@@ -457,10 +457,10 @@ RSpec.describe 'Api::V1::MetaCatalog feed', type: :request do
     end
   end
 
-  # A home priced only on the price list, at a dealer who hides prices from
+  # A home priced only by the markup, at a dealer who hides prices from
   # buyers (Easy Homesource, 2026-12-03). Meta needs a price, so the dealer
   # chooses whether those prices go to Facebook anyway.
-  describe 'price list prices the dealer hides from buyers' do
+  describe 'marked-up prices the dealer hides from buyers' do
     let(:user) do
       User.create!(email: "u-#{SecureRandom.hex(4)}@example.com", first_name: 'T', last_name: 'U',
                    password: 'Pass1234!', company_id: company.id, role: 'platform_admin')
@@ -484,8 +484,7 @@ RSpec.describe 'Api::V1::MetaCatalog feed', type: :request do
 
     before do
       company.dealer_catalog_terms.create!(manufacturer_id: nil, price_display: 'hidden')
-      allow_any_instance_of(Truebuild::InventoryPricing).to receive(:summary)
-        .and_return({ retail: 154_321.0, before_surcharge: false })
+      allow_any_instance_of(Truebuild::HomePricing).to receive(:marked_up_amount).and_return(154_321.0)
     end
 
     def feed_ids
@@ -525,6 +524,48 @@ RSpec.describe 'Api::V1::MetaCatalog feed', type: :request do
       patch '/api/v1/meta/catalog/settings', params: { statuses: ['available'] }.to_json, headers: auth
 
       expect(feed_ids).to include("unit-#{book_home.id}")
+    end
+  end
+
+  # Easy Homesource's Timber Creek homes (2026-12-03): no price typed and no
+  # price list, so the Pricing tab shows cost + pack x the All homes sliding
+  # scale. The feed sends that same figure.
+  describe 'a home priced by the All homes rule' do
+    let!(:rule) do
+      company.dealer_markup_rules.create!(scope_type: 'all', applies_to: 'base_and_options', markup_type: 'sliding',
+                                          sliding_multiplier: 85, sliding_curve: 0.454, minimum_markup: 27_368)
+    end
+    let!(:costed) do
+      company.vehicles.create!(
+        year: 2026, make: 'Timber Creek', model: 'The Twin Creek',
+        vin: "VIN#{SecureRandom.hex(6).upcase}",
+        photo_url: 'https://example.com/twin.jpg',
+        status: 'available', sale_price: nil, dealer_cost: 108_565, is_deleted: false
+      )
+    end
+
+    def row_for(v)
+      feed_get
+      CSV.parse(response.body, headers: true).find { |r| r['id'] == "unit-#{v.id}" }
+    end
+
+    it "sends the Pricing tab's marked-up price, in whole dollars, when the dealer shows prices" do
+      company.dealer_catalog_terms.create!(manufacturer_id: nil, price_display: 'full')
+      expect(row_for(costed)['price']).to eq('156308.00 USD')
+    end
+
+    it 'holds it back while the dealer hides prices, and sends it once they say to' do
+      company.dealer_catalog_terms.create!(manufacturer_id: nil, price_display: 'hidden')
+      expect(row_for(costed)).to be_nil
+
+      Setting.set('Company', company.id, 'meta_catalog_settings', { 'statuses' => ['available'], 'send_hidden_prices' => true })
+      expect(row_for(costed)['price']).to eq('156308.00 USD')
+    end
+
+    it 'sends nothing for a home with no cost to mark up' do
+      company.dealer_catalog_terms.create!(manufacturer_id: nil, price_display: 'full')
+      costed.update_columns(dealer_cost: nil)
+      expect(row_for(costed)).to be_nil
     end
   end
 end

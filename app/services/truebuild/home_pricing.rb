@@ -56,6 +56,15 @@ module Truebuild
       )
     end
 
+    # The cost x markup price alone, no cost figures in it: the price list's
+    # figure for a price list home, else cost + pack x the All homes rule.
+    # The Pricing tab shows this when no asking price is typed, and the Meta
+    # catalog feed sends it (2026-12-03). Nil when nothing prices the home.
+    def marked_up_amount(vehicle)
+      book = vehicle.catalog_plan_variant_id ? @inventory.breakdown(vehicle, include_cost: true) : nil
+      marked_up_for(vehicle, book, cost_for(vehicle, book))&.dig(:amount)
+    end
+
     private
 
     # The home's own cost lines first; a home on a price list with none fills
@@ -100,10 +109,12 @@ module Truebuild
         return { amount: book[:retail].to_f, rule: book[:markup], times: times, cost_basis: basis.round(2), from: 'price_list' }
       end
 
-      defaults = StandAlonePricing.new(@company, location: vehicle.location).defaults
-      rule = defaults[:markup]
+      stand_alone = (@stand_alone ||= {})[vehicle.location_id] ||= StandAlonePricing.new(@company, location: vehicle.location)
+      rule = stand_alone.defaults[:markup]
       basis = cost[:total] && (cost[:total] + cost[:pack])
-      amount = rule && rule[:times] && basis ? (basis * rule[:times]).round(2) : nil
+      # A sliding scale too, which used to come back with no amount and was
+      # worked out only on the screen.
+      amount = basis ? stand_alone.retail(basis)&.to_f : nil
       { amount: amount, rule: rule && 'All homes rule', times: rule&.dig(:times), sliding: rule&.dig(:type) == 'sliding' ? rule : nil,
         cost_basis: basis&.round(2), from: 'cost' }
     end
