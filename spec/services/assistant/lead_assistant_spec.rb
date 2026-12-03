@@ -156,6 +156,18 @@ RSpec.describe 'Lead Assistant', type: :request do
       expect(lead.reload).to have_attributes(first_name: 'Tia', email: 'tia.may@example.com')
     end
 
+    it "answers from the dealer's About Your Business card, leaving out who to write for" do
+      Setting.set('Company', company.id, 'company_profile', {
+                    'business_description' => 'Family owned since 2009 with two sales centers.',
+                    'geographic_market' => 'Within 150 miles of Denver',
+                    'target_audience' => 'First time buyers', 'brand_voice' => 'friendly'
+                  })
+      prompt = Assistant::Brain.new(conversation: conversation, settings: Assistant::Settings.for(company), history: []).system_prompt
+      expect(prompt).to include('ABOUT THE DEALERSHIP', 'About us: Family owned since 2009 with two sales centers.',
+                                'Area served: Within 150 miles of Denver')
+      expect(prompt).not_to include('First time buyers')
+    end
+
     it "knows the buyer's booked visit, and sends the calendar invite again when asked" do
       allow(AppointmentInviteJob).to receive(:perform_later)
       allow(AppointmentBookingTextJob).to receive(:perform_later)

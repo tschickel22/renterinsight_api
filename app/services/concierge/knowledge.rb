@@ -31,8 +31,44 @@ module Concierge
         pages: page_summaries,
         inventory_count: inventory_count,
         price_range: price_range,
-        manufacturers: manufacturers
+        manufacturers: manufacturers,
+        profile: business_profile
       }
+    end
+
+    # The dealer's "About Your Business" card (Settings, General): what they
+    # do, sell and where, in their own words. Written first for the AI that
+    # drafts emails and posts; Quinn answers from it too, so a dealer tells
+    # their story once. Target audience and brand voice are left out: they are
+    # about who to write for, not facts to tell a buyer. A shared demo
+    # (dealer_name given) answers as the prospect from the lot company's
+    # stock, so the lot's own story is not theirs and is left out.
+    PROFILE_FIELDS = {
+      'business_description' => 'About us',
+      'products_services' => 'Products and services',
+      'geographic_market' => 'Area served',
+      'key_differentiators' => 'Why buy from us'
+    }.freeze
+    PROFILE_FIELD_MAX = 1000
+
+    def business_profile
+      return {} if @dealer_name
+
+      @business_profile ||= begin
+        saved = Setting.get('Company', @company&.id, 'company_profile')
+        saved = {} unless saved.is_a?(Hash)
+        PROFILE_FIELDS.keys.each_with_object({}) do |key, out|
+          text = saved[key].to_s.squish
+          out[key] = text.truncate(PROFILE_FIELD_MAX) if text.present?
+        end
+      rescue StandardError
+        {}
+      end
+    end
+
+    # The profile as prompt lines, one labelled line per filled field.
+    def profile_lines
+      business_profile.map { |key, text| "#{PROFILE_FIELDS[key]}: #{text}" }.join("\n")
     end
 
     def dealer_name

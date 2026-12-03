@@ -145,6 +145,9 @@ module Assistant
         DEALER ANSWERS TO COMMON QUESTIONS
         #{faq_lines.presence || 'None yet.'}
 
+        ABOUT THE DEALERSHIP (the dealer's own business profile; the facts and dealer answers above win when they differ)
+        #{knowledge.profile_lines.presence || 'Nothing.'}
+
         FROM THE DEALER'S WEBSITES (use when it fits; the facts and dealer answers above win when they differ)
         #{website_lines.presence || 'Nothing.'}
 
@@ -214,6 +217,9 @@ module Assistant
 
         ANSWERS TO COMMON QUESTIONS
         #{faq_lines.presence || 'None yet.'}
+
+        ABOUT THE COMPANY (its own business profile; the facts and answers above win when they differ)
+        #{knowledge.profile_lines.presence || 'Nothing.'}
 
         PRODUCT (the add-ons it offers, by area)
         #{Assistant::Software.product_lines}
