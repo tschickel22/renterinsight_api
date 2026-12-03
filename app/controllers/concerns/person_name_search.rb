@@ -72,6 +72,31 @@ module PersonNameSearch
     )
   end
 
+  # OR-able SQL matching phone columns by digits only, or nil when the query is
+  # not a phone number. Phones are stored as 214-621-0050, so typing
+  # 2146210050 into a plain ILIKE found nothing. Same rule as the Leads list:
+  # at least 3 digits and nothing but phone punctuation, so "Unit 214" stays a
+  # text search. A leading country code 1 on an 11-digit query is dropped.
+  def phone_digits_sql(table, columns, query)
+    text = query.to_s.strip
+    return nil unless text.match?(/\A[\d\s\-().+]+\z/)
+
+    digits = text.gsub(/\D/, '')
+    digits = digits[1..] if digits.length == 11 && digits.start_with?('1')
+    return nil if digits.length < 3
+
+    clauses = Array(columns).map do |c|
+      "regexp_replace(COALESCE(#{qualify(table, c)}, ''), '[^0-9]', '', 'g') LIKE :phone_digits"
+    end
+    ActiveRecord::Base.sanitize_sql_array(["(#{clauses.join(' OR ')})", { phone_digits: "%#{digits}%" }])
+  end
+
+  # Appends #phone_digits_sql to an existing WHERE fragment when the query is a phone.
+  def or_phone_digits(where_sql, table, columns, query)
+    phone = phone_digits_sql(table, columns, query)
+    phone ? "(#{where_sql}) OR #{phone}" : where_sql
+  end
+
   private
 
   def qualify(table, column)

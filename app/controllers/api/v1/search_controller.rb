@@ -62,7 +62,8 @@ class Api::V1::SearchController < ApplicationController
     begin
       leads_scope = visible(:leads)
                             .where(is_converted: [false, nil])
-                            .where(person_name_where('leads', extra: %w[email phone company_name]),
+                            .where(or_phone_digits(person_name_where('leads', extra: %w[email phone company_name]),
+                                                   'leads', %w[phone co_applicant_phone], query),
                                    q: like)
       leads = leads_scope
               .order(Arel.sql(person_name_order('leads', query,
@@ -91,7 +92,8 @@ class Api::V1::SearchController < ApplicationController
     begin
       # No last_activity_at on contacts to tie-break with, so id DESC stands.
       contacts_scope = visible(:contacts)
-                               .where(person_name_where('contacts', extra: %w[email phone]), q: like)
+                               .where(or_phone_digits(person_name_where('contacts', extra: %w[email phone]),
+                                                      'contacts', %w[phone], query), q: like)
       contacts = contacts_scope
                  .order(Arel.sql(person_name_order('contacts', query)))
                  .limit(limit)
@@ -117,7 +119,8 @@ class Api::V1::SearchController < ApplicationController
     begin
       accounts = visible(:accounts)
                         .where(is_deleted: [false, nil])
-                        .where("name ILIKE ? OR website ILIKE ?", like, like)
+                        .where(or_phone_digits('accounts.name ILIKE :q OR accounts.website ILIKE :q OR accounts.phone ILIKE :q',
+                                               'accounts', %w[phone], query), q: like)
                         .limit(5)
       
       results += accounts.map do |account|
@@ -125,7 +128,7 @@ class Api::V1::SearchController < ApplicationController
           id: account.id,
           type: 'account',
           title: account.name,
-          subtitle: account.website || account.industry,
+          subtitle: account.website.presence || account.phone.presence || account.industry,
           badge: account.account_type&.titleize,
           score: calculate_score(query, account.name)
         }
@@ -502,7 +505,8 @@ class Api::V1::SearchController < ApplicationController
       begin
         accounts = visible(:accounts)
                            .where(is_deleted: [false, nil])
-                           .where('name ILIKE :q OR website ILIKE :q', q: like)
+                           .where(or_phone_digits('accounts.name ILIKE :q OR accounts.website ILIKE :q OR accounts.phone ILIKE :q',
+                                                  'accounts', %w[phone], query), q: like)
                            .limit(per_type).to_a
 
         # Pre-fill the contact only when the choice is unambiguous. Two contacts
@@ -540,7 +544,8 @@ class Api::V1::SearchController < ApplicationController
       begin
         contacts = visible(:contacts)
                            .preload(:account)
-                           .where(person_name_where('contacts', extra: %w[email phone]), q: like)
+                           .where(or_phone_digits(person_name_where('contacts', extra: %w[email phone]),
+                                                  'contacts', %w[phone], query), q: like)
                            .order(Arel.sql(person_name_order('contacts', query)))
                            .limit(per_type)
 
@@ -636,7 +641,8 @@ class Api::V1::SearchController < ApplicationController
         leads = visible(:leads)
                         .where(is_converted: [false, nil])
                         .where.not(status: %w[lost unqualified dead])
-                        .where(person_name_where('leads', extra: %w[email phone company_name]), q: like)
+                        .where(or_phone_digits(person_name_where('leads', extra: %w[email phone company_name]),
+                                               'leads', %w[phone co_applicant_phone], query), q: like)
                         .order(Arel.sql(person_name_order('leads', query)))
                         .limit(per_type)
 

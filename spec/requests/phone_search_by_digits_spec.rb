@@ -21,6 +21,25 @@ RSpec.describe 'Searching by phone number', type: :request do
     end
   end
 
+  it 'global search finds a lead, contact and account by digits' do
+    lead = company.leads.create!(first_name: 'Pat', last_name: 'Smith', phone: '214-621-0050')
+    contact = company.contacts.create!(first_name: 'Pat', last_name: 'Jones', phone: '214-621-0050')
+    account = company.accounts.create!(name: 'Jones Household', phone: '214-621-0050')
+    company.leads.create!(first_name: 'Other', last_name: 'Person', phone: '720-555-1234')
+
+    ['2146210050', '12146210050', '(214) 621-0050', '214-621-0050'].each do |q|
+      get '/api/v1/search/global', params: { query: q }, headers: headers
+      found = JSON.parse(response.body)['results'].map { |r| [r['type'], r['id']] }
+      expect(found).to contain_exactly(['lead', lead.id], ['contact', contact.id], ['account', account.id]), q
+    end
+  end
+
+  it 'global search leaves text queries as text' do
+    company.leads.create!(first_name: 'Unit', last_name: 'Smith', phone: '214-621-0050')
+    get '/api/v1/search/global', params: { query: 'Unit 214' }, headers: headers
+    expect(JSON.parse(response.body)['results']).to be_empty
+  end
+
   it 'finds an account by digits' do
     account = company.accounts.create!(name: 'Smith Household', phone: '(303) 586-4420')
     get '/api/v1/accounts', params: { search: '3035864420' }, headers: headers
