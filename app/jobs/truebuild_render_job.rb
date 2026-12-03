@@ -20,6 +20,14 @@ class TruebuildRenderJob < ApplicationJob
   DRAW_KEY = 'truebuild-render'
   limits_concurrency to: DRAW_CONCURRENCY, key: DRAW_KEY, group: DRAW_GROUP, duration: 15.minutes
 
+  # The worker process keeps the memory a drawing used; restart it cleanly
+  # before it runs out (Ops::WorkerRecycle).
+  around_perform do |_job, block|
+    block.call
+  ensure
+    Ops::WorkerRecycle.check!
+  end
+
   # A row younger than this may not have its job enqueued yet.
   GRACE = 2.minutes
 
