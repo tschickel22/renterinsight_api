@@ -65,6 +65,12 @@ class Api::V1::MetaCatalogController < ApplicationController
         last_sync_at:  nil,
         statuses:      statuses,
         allowed_statuses: ALLOWED_STATUSES,
+        # The dealer hides prices from buyers, so price list prices stay out
+        # of the feed unless they say otherwise (send_hidden_prices).
+        prices_hidden:         prices_hidden_reasons(@company).any?,
+        prices_hidden_reasons: prices_hidden_reasons(@company),
+        hidden_price_count:    scan[:hidden_price_count],
+        send_hidden_prices:    send_hidden_prices?(@company),
         lead_form_id:  form&.id,
         # Whether the dealer picked it or the resolver did, so the card can say
         # which and offer to change it.
@@ -92,6 +98,11 @@ class Api::V1::MetaCatalogController < ApplicationController
         chosen && @company.intake_forms.where(is_active: true).exists?(id: chosen) ? chosen.to_s : nil
     end
 
+    if params.key?(:send_hidden_prices)
+      settings['send_hidden_prices'] = ActiveModel::Type::Boolean.new.cast(params[:send_hidden_prices]) == true
+      @send_hidden_prices = nil
+    end
+
     Setting.set('Company', @company.id, SETTING_KEY, settings.compact)
 
     # Same definition as info: homes Meta will accept in the chosen statuses.
@@ -103,6 +114,7 @@ class Api::V1::MetaCatalogController < ApplicationController
       catalog: {
         statuses:     requested,
         lead_form_id: settings['lead_form_id'],
+        send_hidden_prices: settings['send_hidden_prices'] == true,
         active_count: requested.sum { |st| eligible[st] }
       }
     }
@@ -172,6 +184,7 @@ class Api::V1::MetaCatalogController < ApplicationController
                         .where(is_deleted: false, status: ALLOWED_STATUSES).order(id: :asc)
 
     excluded          = []
+    hidden_price_count = 0
     excluded_by_status = Hash.new(0)
     eligible_by_status = Hash.new(0)
     # The real link off the first home Meta will accept, so previewing it shows
@@ -195,16 +208,24 @@ class Api::V1::MetaCatalogController < ApplicationController
       excluded_by_status[status] += 1
       next unless statuses.include?(status)
 
+      # Priced on the price list, held back only because the dealer hides
+      # prices from buyers: the card says so rather than "needs price".
+      price_hidden = missing.include?(:price) && hidden_book_price?(v, @company)
+      hidden_price_count += 1 if price_hidden
+
       excluded << {
-        id:      item[:id],
-        title:   item[:title].presence || item[:id],
-        status:  status,
-        missing: missing.map(&:to_s)
+        id:           item[:id],
+        vehicle_id:   v.id,
+        title:        item[:title].presence || item[:id],
+        status:       status,
+        missing:      missing.map(&:to_s),
+        price_hidden: price_hidden
       }
     end
 
     { excluded: excluded, excluded_by_status: excluded_by_status,
-      eligible_by_status: eligible_by_status, sample: sample }
+      eligible_by_status: eligible_by_status, sample: sample,
+      hidden_price_count: hidden_price_count }
   end
 
   def catalog_statuses
@@ -328,11 +349,61 @@ class Api::V1::MetaCatalogController < ApplicationController
   # only by its base price (Easy Homesource, 2026-12-03), and kept sending a
   # sale price after the sale ended. A rent price is not a sale price, so it
   # never goes out as one.
+  #
+  # A price typed on the home always goes out (Meta needs a price). A price
+  # list price follows the dealer's choice to show prices to buyers, unless
+  # they turned on "send prices to Facebook anyway" (send_hidden_prices).
   def feed_price(v, company)
-    pricing = (@public_prices ||= {})[company.id] ||= Websites::PublicPrice.new(company)
-    pricing.sale_price(v) ||
-      (v.msrp.to_f.round(2) if v.msrp.to_f.positive?) ||
-      pricing.book_price(v)&.dig(:retail)&.to_f&.round(2)
+    pricing = public_price_for(company)
+    own = pricing.sale_price(v) || (v.msrp.to_f.round(2) if v.msrp.to_f.positive?)
+    return own if own
+
+    book = send_hidden_prices?(company) ? unrestricted_book_price(v, company) : pricing.book_price(v)
+    book&.dig(:retail)&.to_f&.round(2)
+  end
+
+  def public_price_for(company)
+    (@public_prices ||= {})[company.id] ||= Websites::PublicPrice.new(company)
+  end
+
+  # The price list price whatever the dealer shows buyers. Retail only.
+  def unrestricted_book_price(v, company)
+    return nil unless v.catalog_plan_variant_id
+
+    public_price_for(company).inventory_pricing.summary(v)
+  rescue StandardError => e
+    Rails.logger.warn("[MetaCatalog] book price for #{v.id}: #{e.class} #{e.message}")
+    nil
+  end
+
+  # Held back for want of a price that the price list has, but that the
+  # dealer keeps from buyers.
+  def hidden_book_price?(v, company)
+    return false if send_hidden_prices?(company)
+
+    unrestricted_book_price(v, company).present?
+  end
+
+  def send_hidden_prices?(company)
+    @send_hidden_prices ||= {}
+    return @send_hidden_prices[company.id] if @send_hidden_prices.key?(company.id)
+
+    @send_hidden_prices[company.id] = settings_for(company)['send_hidden_prices'] == true
+  end
+
+  # Where the dealer has chosen not to show prices to buyers.
+  #   company    company-wide pricing is off
+  #   truebuild  TrueBuild "What buyers see" hides prices
+  #   website    a website has "Show asking prices" off
+  def prices_hidden_reasons(company)
+    @prices_hidden_reasons ||= begin
+      reasons = []
+      reasons << 'company' if company.try(:show_pricing) == false
+      reasons << 'truebuild' if DealerCatalogTerm.effective(company, nil).price_display == 'hidden'
+      sites = company.websites.where(is_deleted: [false, nil])
+      reasons << 'website' if sites.any? { |w| !Websites::InventorySettings.new(w).show_prices? }
+      reasons
+    end
   end
 
   def format_price(price)

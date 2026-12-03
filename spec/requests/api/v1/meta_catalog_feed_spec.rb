@@ -456,4 +456,75 @@ RSpec.describe 'Api::V1::MetaCatalog feed', type: :request do
       expect(row['custom_label_3'].to_s).to eq('')
     end
   end
+
+  # A home priced only on the price list, at a dealer who hides prices from
+  # buyers (Easy Homesource, 2026-12-03). Meta needs a price, so the dealer
+  # chooses whether those prices go to Facebook anyway.
+  describe 'price list prices the dealer hides from buyers' do
+    let(:user) do
+      User.create!(email: "u-#{SecureRandom.hex(4)}@example.com", first_name: 'T', last_name: 'U',
+                   password: 'Pass1234!', company_id: company.id, role: 'platform_admin')
+    end
+    let(:auth) do
+      { 'Authorization' => "Bearer #{JsonWebToken.encode(user_id: user.id, company_id: company.id)}",
+        'Content-Type' => 'application/json' }
+    end
+    let!(:book_home) do
+      mfr = Manufacturer.create!(name: "Mfr #{SecureRandom.hex(3)}", industry_type: 'manufactured_home')
+      factory = mfr.factories.create!(name: 'Plant', code: "PL#{SecureRandom.hex(2)}")
+      plan = CatalogPlan.create!(manufacturer: mfr, factory: factory, series: 'Aspire', name: 'Model')
+      variant = CatalogPlanVariant.create!(catalog_plan: plan, manufacturer: mfr, model_number: '2856H32392')
+      company.vehicles.create!(
+        year: 2026, make: 'Cavco', model: 'Atmos',
+        vin: "VIN#{SecureRandom.hex(6).upcase}",
+        photo_url: 'https://example.com/atmos.jpg', catalog_plan_variant_id: variant.id,
+        status: 'available', sale_price: nil, is_deleted: false
+      )
+    end
+
+    before do
+      company.dealer_catalog_terms.create!(manufacturer_id: nil, price_display: 'hidden')
+      allow_any_instance_of(Truebuild::InventoryPricing).to receive(:summary)
+        .and_return({ retail: 154_321.0, before_surcharge: false })
+    end
+
+    def feed_ids
+      feed_get
+      CSV.parse(response.body, headers: true).map { |r| r['id'] }
+    end
+
+    it 'holds the home back while prices are hidden' do
+      expect(feed_ids).not_to include("unit-#{book_home.id}")
+    end
+
+    it 'tells the card why, and how many homes it would add' do
+      get '/api/v1/meta/catalog/info', headers: auth
+
+      catalog = JSON.parse(response.body)['catalog']
+      expect(catalog['prices_hidden']).to be(true)
+      expect(catalog['prices_hidden_reasons']).to include('truebuild')
+      expect(catalog['hidden_price_count']).to eq(1)
+      expect(catalog['send_hidden_prices']).to be(false)
+      held = catalog['excluded'].find { |h| h['vehicle_id'] == book_home.id }
+      expect(held['price_hidden']).to be(true)
+    end
+
+    it 'sends the price list price once the dealer says to' do
+      patch '/api/v1/meta/catalog/settings', params: { statuses: ['available'], send_hidden_prices: true }.to_json,
+                                             headers: auth
+      expect(JSON.parse(response.body)['catalog']['send_hidden_prices']).to be(true)
+
+      feed_get
+      row = CSV.parse(response.body, headers: true).find { |r| r['id'] == "unit-#{book_home.id}" }
+      expect(row['price']).to eq('154321.00 USD')
+    end
+
+    it 'keeps the choice when only the statuses are saved' do
+      patch '/api/v1/meta/catalog/settings', params: { statuses: ['available'], send_hidden_prices: true }.to_json,
+                                             headers: auth
+      patch '/api/v1/meta/catalog/settings', params: { statuses: ['available'] }.to_json, headers: auth
+
+      expect(feed_ids).to include("unit-#{book_home.id}")
+    end
+  end
 end
