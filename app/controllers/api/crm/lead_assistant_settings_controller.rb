@@ -71,6 +71,8 @@ module Api
                      hours: facts[:hours].present? },
           homes: { count: facts[:inventory_count], brands: facts[:manufacturers] },
           about: Assistant::Sources.about(@company),
+          # The General tab's About Your Business card, which Quinn also reads.
+          profile: facts[:profile].presence && { text: facts[:profile].values.join(' ') },
           website_faqs: Assistant::Sources.website_faqs(@company),
           hosted_sites: Assistant::Sources.hosted_sites(@company).map(&:name),
           reading: Assistant::Sources.reading_status(@company)

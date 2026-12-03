@@ -145,7 +145,7 @@ module Concierge
         Homes available: #{facts[:inventory_count]}
         Price range: #{facts[:price_range] ? "$#{facts[:price_range][:min]} to $#{facts[:price_range][:max]}" : 'not provided'}
         Brands carried: #{facts[:manufacturers].presence&.join(', ') || 'not provided'}
-
+        #{knowledge.profile_lines.present? ? "\nABOUT THE DEALERSHIP (their own business profile)\n#{knowledge.profile_lines}\n" : ''}
         PAGES ON THIS SITE
         #{facts[:pages].map { |p| "#{p[:title]} (#{p[:path]}): #{p[:summary]}" }.join("\n")}
         #{dealer_notes}

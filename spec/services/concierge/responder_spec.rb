@@ -291,4 +291,12 @@ RSpec.describe Concierge::Responder do
     expect(prompt).to include('website of TI Assets')
     expect(prompt).not_to include('Summit Park Homes')
   end
+
+  it "reads the dealer's About Your Business card, but not the lot's on a shared demo" do
+    Setting.set('Company', company.id, 'company_profile', { 'key_differentiators' => 'Our own service department.' })
+    expect(described_class.new(website: website, message: 'x').send(:system_prompt))
+      .to include('Why buy from us: Our own service department.')
+    expect(described_class.new(website: nil, company: company, message: 'x', dealer_name: 'TI Assets').send(:system_prompt))
+      .not_to include('Our own service department.')
+  end
 end
