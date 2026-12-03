@@ -260,4 +260,40 @@ RSpec.describe SiteProfiles::DemoInventoryResolver do
       expect(config).to be_nil
     end
   end
+
+  # River Bend Homes sells only KIT; its demo borrows co 29, which carries
+  # Clayton stock and Champion and Jessup models.
+  describe '.config_for_profile with a TrueBuild focus' do
+    let(:profile) { SiteContentProfile.new(id: 44, company_id: 29) }
+    let(:lot) { { 'token' => 't', 'company_id' => 29, 'enabled' => true, 'truebuild' => true, 'is_sample' => true } }
+
+    before { allow(described_class).to receive(:lot_for_profile).and_return(lot) }
+
+    def focus(value)
+      allow(Setting).to receive(:get).with('SiteContentProfile', 44, 'truebuild_focus').and_return(value)
+    end
+
+    it 'carries the focused factories and design_only' do
+      focus({ 'factory_ids' => ['10'], 'design_only' => true })
+      expect(described_class.config_for_profile(profile)['truebuild_focus']).to eq('factory_ids' => [10], 'design_only' => true)
+    end
+
+    it 'reads a focus stored as JSON text' do
+      focus('{"factory_ids":[10]}')
+      expect(described_class.config_for_profile(profile)['truebuild_focus']).to eq('factory_ids' => [10], 'design_only' => false)
+    end
+
+    it 'leaves the config alone with no focus, or no factories in it' do
+      focus(nil)
+      expect(described_class.config_for_profile(profile)).not_to have_key('truebuild_focus')
+      focus({ 'factory_ids' => [] })
+      expect(described_class.config_for_profile(profile)).not_to have_key('truebuild_focus')
+    end
+
+    it 'ignores a focus when the lot offers no TrueBuild' do
+      allow(described_class).to receive(:lot_for_profile).and_return(lot.merge('truebuild' => false))
+      expect(Setting).not_to receive(:get)
+      expect(described_class.config_for_profile(profile)).not_to have_key('truebuild_focus')
+    end
+  end
 end
