@@ -9,6 +9,14 @@ class TruebuildBatchDrawingJob < ApplicationJob
   limits_concurrency to: TruebuildRenderJob::DRAW_CONCURRENCY, key: TruebuildRenderJob::DRAW_KEY,
                      group: TruebuildRenderJob::DRAW_GROUP, duration: 15.minutes
 
+  # The worker process keeps the memory a drawing used; restart it cleanly
+  # before it runs out (Ops::WorkerRecycle).
+  around_perform do |_job, block|
+    block.call
+  ensure
+    Ops::WorkerRecycle.check!
+  end
+
   def perform(render_id)
     render = TruebuildRender.find_by(id: render_id)
     return unless render&.status == 'running' && render.usage['batch_drawn']
