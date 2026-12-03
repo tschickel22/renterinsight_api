@@ -44,6 +44,37 @@ module SiteProfiles
       #   otherwise           -> the nominated demo lot, flagged sample
       #   nothing usable      -> nil, and the block is omitted
       def config_for_profile(profile)
+        config = lot_for_profile(profile)
+        focus = config && config['truebuild'] && truebuild_focus(profile)
+        focus ? config.merge('truebuild_focus' => focus) : config
+      end
+
+      # A demo for a prospect who sells one builder shows that builder's
+      # TrueBuild models only, and with design_only none of the borrowed lot's
+      # homes: River Bend Homes sells only KIT, and the demo lot (co 29) holds
+      # Clayton stock and Champion and Jessup models. Set per demo by a platform
+      # admin, kept apart from the scanned profile so a rescan cannot lose it:
+      #   Setting.set('SiteContentProfile', id, FOCUS_KEY, { 'factory_ids' => [10], 'design_only' => true })
+      # nil when unset.
+      FOCUS_KEY = 'truebuild_focus'
+
+      def truebuild_focus(profile)
+        return nil unless profile.try(:id)
+
+        raw = Setting.get('SiteContentProfile', profile.id, FOCUS_KEY)
+        raw = JSON.parse(raw) if raw.is_a?(String)
+        return nil unless raw.is_a?(Hash)
+
+        ids = Array(raw['factory_ids'] || raw[:factory_ids]).map(&:to_i).select(&:positive?)
+        return nil if ids.empty?
+
+        { 'factory_ids' => ids, 'design_only' => ActiveModel::Type::Boolean.new.cast(raw['design_only'] || raw[:design_only]) || false }
+      rescue StandardError => e
+        Rails.logger.warn("[DemoInventoryResolver] focus for profile #{profile.try(:id)} unreadable: #{e.message}")
+        nil
+      end
+
+      def lot_for_profile(profile)
         chosen = profile.try(:inventory_company)
         if chosen
           config = usable_config(chosen)
