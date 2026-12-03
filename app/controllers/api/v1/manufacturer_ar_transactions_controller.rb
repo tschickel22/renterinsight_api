@@ -36,6 +36,13 @@ module Api
         @ar_transactions = @ar_transactions.by_status(params[:status]) if params[:status].present?
         @ar_transactions = @ar_transactions.by_manufacturer(params[:manufacturer_id]) if params[:manufacturer_id].present?
         @ar_transactions = @ar_transactions.overdue if params[:overdue] == 'true'
+        # Claim date range. Blank means all time (the worklist tabs default to it).
+        if (from = parse_filter_date(params[:date_from]))
+          @ar_transactions = @ar_transactions.where('claim_date >= ?', from)
+        end
+        if (to = parse_filter_date(params[:date_to]))
+          @ar_transactions = @ar_transactions.where('claim_date <= ?', to)
+        end
         
         # Pagination
         page = (params[:page] || 1).to_i
@@ -157,6 +164,13 @@ module Api
       end
       
       private
+
+      def parse_filter_date(value)
+        return nil if value.blank?
+        Date.iso8601(value.to_s)
+      rescue ArgumentError
+        nil
+      end
       
       def set_ar_transaction
         @ar_transaction = if current_user.uses_rbac? && !current_user.effective_admin?

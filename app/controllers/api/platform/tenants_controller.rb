@@ -57,6 +57,7 @@ module Api
           
           render json: {
             tenants: serialized_tenants,
+            home_tenant_id: home_tenant_id,
             pagination: {
               page: page,
               per_page: per_page,
@@ -530,6 +531,19 @@ module Api
       end
       
       private
+
+      # Where a platform admin starts after signing in: the platform's own
+      # company (DealerTide). Not the admin's users.company_id, which for the
+      # platform team is whatever company the account was first made in
+      # (production: company 1, a suspended demo).
+      def home_tenant_id
+        saas = ::Company.where(industry: 'saas').where(status: [nil, '', 'active', 'trial'])
+        brand_name = Brand.current.name.to_s.strip.downcase
+        (saas.where('LOWER(TRIM(name)) = ?', brand_name).order(:id).first || saas.order(:id).first)&.id
+      rescue StandardError => e
+        Rails.logger.warn("home_tenant_id: #{e.message}")
+        nil
+      end
       
       def create_tenant_subscription(tenant, plan_id, billing_cycle, start_trial)
         plan = SubscriptionPlan.find(plan_id)
