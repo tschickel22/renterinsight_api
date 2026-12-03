@@ -10,39 +10,9 @@ module Api
       def index
         return unless authorize_action!('service', 'read')
         
-        @ar_transactions = if current_user.uses_rbac?
-          if current_user.effective_admin?
-            @company.manufacturer_ar_transactions.active
-          else
-            location_ids = permission_service.accessible_location_ids
-            if location_ids.any?
-              @company.manufacturer_ar_transactions.active.where(location_id: location_ids)
-            else
-              @company.manufacturer_ar_transactions.active
-            end
-          end
-        else
-          @company.manufacturer_ar_transactions.active
-        end
-        
-        # Apply location selector filter
-        if Current.location_filtered?
-          @ar_transactions = @ar_transactions.where(location_id: Current.location_id)
-        end
-        
-        @ar_transactions = @ar_transactions.includes(:manufacturer, :warranty_claim).recent
-        
-        # Apply filters
+        @ar_transactions = filtered_scope.includes(:manufacturer, :warranty_claim).recent
         @ar_transactions = @ar_transactions.by_status(params[:status]) if params[:status].present?
-        @ar_transactions = @ar_transactions.by_manufacturer(params[:manufacturer_id]) if params[:manufacturer_id].present?
         @ar_transactions = @ar_transactions.overdue if params[:overdue] == 'true'
-        # Claim date range. Blank means all time (the worklist tabs default to it).
-        if (from = parse_filter_date(params[:date_from]))
-          @ar_transactions = @ar_transactions.where('claim_date >= ?', from)
-        end
-        if (to = parse_filter_date(params[:date_to]))
-          @ar_transactions = @ar_transactions.where('claim_date <= ?', to)
-        end
         
         # Pagination
         page = (params[:page] || 1).to_i
@@ -142,12 +112,9 @@ module Api
       def stats
         return unless authorize_action!('service', 'read')
         
-        transactions = @company.manufacturer_ar_transactions.active
-        
-        # Apply location selector filter for stats
-        if Current.location_filtered?
-          transactions = transactions.where(location_id: Current.location_id)
-        end
+        # Same rows the list draws from (locations, manufacturer, claim dates),
+        # so the tiles add up to what is on screen.
+        transactions = filtered_scope
         
         stats_data = {
           total: transactions.count,
@@ -164,6 +131,26 @@ module Api
       end
       
       private
+
+      # Rows this person may see, narrowed by the page's filters: location
+      # selector, manufacturer and claim date range (blank is all time). Shared
+      # by the list and the tiles. Status is left to each caller.
+      def filtered_scope
+        scope = @company.manufacturer_ar_transactions.active
+        if current_user.uses_rbac? && !current_user.effective_admin?
+          location_ids = permission_service.accessible_location_ids
+          scope = scope.where(location_id: location_ids) if location_ids.any?
+        end
+        scope = scope.where(location_id: Current.location_id) if Current.location_filtered?
+        scope = scope.by_manufacturer(params[:manufacturer_id]) if params[:manufacturer_id].present?
+        if (from = parse_filter_date(params[:date_from]))
+          scope = scope.where('claim_date >= ?', from)
+        end
+        if (to = parse_filter_date(params[:date_to]))
+          scope = scope.where('claim_date <= ?', to)
+        end
+        scope
+      end
 
       def parse_filter_date(value)
         return nil if value.blank?
