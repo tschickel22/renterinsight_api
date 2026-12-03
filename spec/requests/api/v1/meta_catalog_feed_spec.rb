@@ -133,6 +133,64 @@ RSpec.describe 'Api::V1::MetaCatalog feed', type: :request do
       expect(ids).not_to include("unit-#{no_image.id}")
     end
 
+    # Easy Homesource, 2026-12-03: homes priced only by their base asking price
+    # (the price their website card shows) were held back as "needs price".
+    it 'sends the base asking price when there is no sale price' do
+      base_only = company.vehicles.create!(
+        year: 2026, make: 'Cavco', model: 'Paxton',
+        vin: "VIN#{SecureRandom.hex(6).upcase}",
+        photo_url: 'https://example.com/paxton.jpg',
+        status: 'available', sale_price: nil, msrp: 180_000, is_deleted: false
+      )
+
+      feed_get
+
+      row = CSV.parse(response.body, headers: true).find { |r| r['id'] == "unit-#{base_only.id}" }
+      expect(row['price']).to eq('180000.00 USD')
+      expect(row['custom_label_2']).to eq('150k_plus')
+    end
+
+    it 'never sends a rent price as the price' do
+      rent_only = company.vehicles.create!(
+        year: 2026, make: 'Cavco', model: 'Rental',
+        vin: "VIN#{SecureRandom.hex(6).upcase}",
+        photo_url: 'https://example.com/rental.jpg',
+        status: 'available', sale_price: nil, rent_price: 1_200, is_deleted: false
+      )
+
+      feed_get
+
+      ids = CSV.parse(response.body, headers: true).map { |r| r['id'] }
+      expect(ids).not_to include("unit-#{rent_only.id}")
+    end
+
+    # Meta fetches the image itself and cannot resolve a bare path.
+    it 'sends an uploaded photo saved as a path as a full URL' do
+      home.update_columns(photo_url: '/uploads/1/vehicles/a.png', images: ['https://example.com/b.jpg'])
+
+      feed_get
+
+      row = CSV.parse(response.body, headers: true).find { |r| r['id'] == "unit-#{home.id}" }
+      expect(row['image_link']).to eq('http://www.example.com/uploads/1/vehicles/a.png')
+      expect(row['additional_image_link']).to eq('https://example.com/b.jpg')
+    end
+
+    it "uses the catalog model's photos for a home with none of its own" do
+      mfr = Manufacturer.create!(name: "Mfr #{SecureRandom.hex(3)}", industry_type: 'manufactured_home')
+      factory = mfr.factories.create!(name: 'Plant', code: "PL#{SecureRandom.hex(2)}")
+      plan = CatalogPlan.create!(manufacturer: mfr, factory: factory, series: 'Aspire', name: 'Model')
+      variant = CatalogPlanVariant.create!(
+        catalog_plan: plan, manufacturer: mfr, model_number: '2856H32392',
+        media: { 'photos' => [{ 'url' => 'https://cdn.example.com/model.jpg' }] }
+      )
+      home.update_columns(photo_url: nil, images: [], catalog_plan_variant_id: variant.id)
+
+      feed_get
+
+      row = CSV.parse(response.body, headers: true).find { |r| r['id'] == "unit-#{home.id}" }
+      expect(row['image_link']).to eq('https://cdn.example.com/model.jpg')
+    end
+
     # An empty string is truthy in Ruby, so `condition || 'new'` left it blank
     # and Meta rejected the item for a missing required value.
     it 'falls back to new when condition is an empty string' do
