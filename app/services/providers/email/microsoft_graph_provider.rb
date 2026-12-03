@@ -10,7 +10,8 @@ module Providers
 
         access_token = ensure_valid_token!
         from_address = from || config[:from_email]
-        from_name = config[:from_name] || from_address
+        # A caller-chosen name (a campaign's Display name) wins over the settings one.
+        from_name = options[:from_name].presence || config[:from_name] || from_address
 
         Rails.logger.info "📧 [MicrosoftGraph] Sending email to #{to} from #{from_address}"
         Rails.logger.info "📧 [MicrosoftGraph] Reply-To: #{reply_to}" if reply_to.present?

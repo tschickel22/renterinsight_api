@@ -392,7 +392,11 @@ class Api::V1::CampaignsController < ApplicationController
 
     if email_step
       unless owner_mode
-        return render(json: { error: 'No valid email connection for this campaign' }, status: :unprocessable_entity) if @campaign.resolve_email_connection.nil?
+        # The same resolver the real send uses, so a sender with no mailbox but an
+        # address on a verified sending domain can be tested too.
+        if @campaign.resolve_email_connection_for_step.nil? && !@campaign.email_waterfall?
+          return render(json: { error: 'No valid email connection for this campaign' }, status: :unprocessable_entity)
+        end
       end
       test_address = params[:test_email].to_s.strip.presence || current_user.email
       return render(json: { error: 'Enter a test email address' }, status: :unprocessable_entity) if test_address.blank?

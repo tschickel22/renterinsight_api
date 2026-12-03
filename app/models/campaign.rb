@@ -343,6 +343,31 @@ class Campaign < ApplicationRecord
     end
   end
 
+  # The name recipients see beside the From address.
+  #
+  # The campaign's own Display name wins whenever it is set; that is what the field
+  # promises. Otherwise it is whoever the campaign sends as: the person, the location
+  # or the dealership. It used to come from the email settings instead, so every
+  # campaign sent through a verified domain showed the settings name ("DealerTide" for
+  # Easy Homesource, 2026-12-03) and the Display name did nothing.
+  def sender_display_name(recipient: nil, connection: nil)
+    chosen = from_display_name.to_s.strip
+    return chosen if chosen.present?
+
+    mailbox_name = connection.try(:display_name).to_s.strip
+    if mailbox_name.present? && !mailbox_name.casecmp?(connection.try(:email_address).to_s)
+      return mailbox_name
+    end
+
+    identity_name =
+      case from_identity_type
+      when 'User'     then person_name(identity_user)
+      when 'Owner'    then person_name(owner_user_for(recipient))
+      when 'Location' then Location.where(company_id: company_id).find_by(id: from_identity_id)&.name
+      end
+    identity_name.presence || company&.name
+  end
+
   # The user a User-identity campaign sends as.
   #
   # Normally a member of this campaign's company. A platform admin is the one
@@ -372,6 +397,12 @@ class Campaign < ApplicationRecord
     return nil unless User.platform_admins.exists?(id: from_identity_id)
 
     mailboxes.order(:id).first
+  end
+
+  def person_name(user)
+    return nil unless user
+
+    "#{user.first_name} #{user.last_name}".strip.presence || user.try(:name)
   end
 
   # Look up the recipient's owner and their active email connection. Kept

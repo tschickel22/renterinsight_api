@@ -26,8 +26,24 @@ module Messaging
         address:     loc&.full_address.presence || company_full_address,
         booking_url: @sender_user.try(:booking_url).presence,
         location_name: loc&.name.presence || @company.name,
-        signature:   @sender_user.try(:typed_signature).presence
+        signature:   @sender_user.try(:typed_signature).presence,
+        custom_signature: custom_signature
       }
+    end
+
+    # What the dealer wrote for campaigns sent as the dealership or one of its
+    # locations (Campaigns::SenderSignature). Only those sends: a person's campaign
+    # always carries that person's own card.
+    def custom_signature
+      return nil if @sender_user || @campaign.nil?
+
+      case @campaign.try(:from_identity_type).to_s
+      when 'Company'
+        Campaigns::SenderSignature.resolve(company: @company)
+      when 'Location'
+        location = Location.where(company_id: @company.id).find_by(id: @campaign.from_identity_id)
+        Campaigns::SenderSignature.resolve(company: @company, location: location)
+      end
     end
 
     private

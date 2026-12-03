@@ -8,7 +8,8 @@ module Providers
 
         # Use from parameter or fall back to config
         from_address = from || config[:from_email]
-        from_name = config[:from_name] || 'Platform DMS'
+        # A caller-chosen name (a campaign's Display name) wins over the settings one.
+        from_name = options[:from_name].presence || config[:from_name] || 'Platform DMS'
 
         Rails.logger.info "📧 Sending email via SMTP to #{to} from #{from_address}"
         Rails.logger.info "📧 Reply-To: #{reply_to}" if reply_to.present?

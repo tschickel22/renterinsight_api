@@ -115,4 +115,68 @@ RSpec.describe "Api::V1::EmailSenders", type: :request do
       expect(body["company_senders"].first["from_identity_id"]).to eq(company.id)
     end
   end
+
+  describe "senders on a verified sending domain (no mailbox)" do
+    before do
+      company.update!(email: 'info@dealer-x.example')
+      company.company_domains.create!(hostname: 'dealer-x.example', email_enabled: true,
+                                      email_verified_at: Time.current, ses_dkim_tokens: %w[a b c],
+                                      ses_mail_from_domain: 'mail.dealer-x.example')
+    end
+
+    it "offers the company, its locations and its people on the domain" do
+      teammate = User.create!(email: 'sales@dealer-x.example', first_name: 'Sales', last_name: 'Desk',
+                              password: 'Pass1234!', company_id: company.id, status: 'active')
+      User.create!(email: "elsewhere-#{SecureRandom.hex(3)}@example.com", first_name: 'Not', last_name: 'Ours',
+                   password: 'Pass1234!', company_id: company.id, status: 'active')
+      location = Location.create!(company: company, name: 'Ocala Lot', email: 'ocala@dealer-x.example')
+
+      get "/api/v1/email_senders", headers: auth_headers
+      body = JSON.parse(response.body)
+
+      users = body["user_senders"].select { |s| s["sends_via"] == "verified_domain" }
+      expect(users.map { |s| s["from_identity_id"] }).to eq([teammate.id])
+      expect(users.first["connection_id"]).to be_nil
+
+      expect(body["company_senders"].map { |s| s["email_address"] }).to eq(['info@dealer-x.example'])
+      expect(body["location_senders"].map { |s| s["from_identity_id"] }).to eq([location.id])
+    end
+
+    it "does not list a person twice when they already have a mailbox" do
+      teammate = User.create!(email: 'sales@dealer-x.example', first_name: 'Sales', last_name: 'Desk',
+                              password: 'Pass1234!', company_id: company.id, status: 'active')
+      make_user_conn(teammate, email_address: 'sales@dealer-x.example')
+
+      get "/api/v1/email_senders", headers: auth_headers
+      body = JSON.parse(response.body)
+
+      expect(body["user_senders"].count { |s| s["from_identity_id"] == teammate.id }).to eq(1)
+    end
+  end
+
+  describe "PUT /api/v1/email_senders/signature" do
+    it "saves the company signature and returns it with the company sender" do
+      company.update!(email: 'info@dealer-x.example')
+      company.company_domains.create!(hostname: 'dealer-x.example', email_enabled: true,
+                                      email_verified_at: Time.current, ses_dkim_tokens: %w[a b c],
+                                      ses_mail_from_domain: 'mail.dealer-x.example')
+
+      put "/api/v1/email_senders/signature", params: { scope: 'Company', text: "The Team\n555-0100" }.to_json,
+                                             headers: auth_headers
+      expect(response).to have_http_status(:ok)
+
+      get "/api/v1/email_senders", headers: auth_headers
+      expect(JSON.parse(response.body)["company_senders"].first["signature"]).to eq("The Team\n555-0100")
+    end
+
+    it "refuses another company's location" do
+      other = Company.create!(name: "Other-#{SecureRandom.hex(3)}")
+      foreign = Location.create!(company: other, name: 'Theirs')
+
+      put "/api/v1/email_senders/signature", params: { scope: 'Location', location_id: foreign.id, text: 'x' }.to_json,
+                                             headers: auth_headers
+      expect(response).to have_http_status(:not_found)
+      expect(Campaigns::SenderSignature.read('Location', foreign.id)).to be_nil
+    end
+  end
 end
