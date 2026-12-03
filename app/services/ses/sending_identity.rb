@@ -46,10 +46,9 @@ module Ses
     # On an SES send that would hand AwsSesProvider an OAuth config with no AWS keys and
     # no region, so the send either fails or silently leaves the verified domain.
     #
-    # user_id still carries the person, because CommunicationService stamps it into
-    # metadata['sender_user_id'] independently of this. That is what InboundEmail::
-    # ReplyNotifier reads to route a reply back to whoever actually sent the mail, so
-    # dropping it would push every campaign reply onto the entity owner instead.
+    # user_id still names the person the mail is sent as (rate limits, records).
+    # Replies to a campaign deliberately go to the record's owner, not to this
+    # person: see InboundEmail::ReplyNotifier.
     def user
       nil
     end

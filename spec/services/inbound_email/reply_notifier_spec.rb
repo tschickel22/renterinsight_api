@@ -144,4 +144,61 @@ RSpec.describe InboundEmail::ReplyNotifier do
       expect(link).to eq("/contacts/#{contact.id}?tab=communication&comm=#{comm.id}")
     end
   end
+
+  describe 'campaign replies and records nobody owns' do
+    let(:admin) do
+      User.create!(email: "admin-#{SecureRandom.hex(4)}@example.com", first_name: 'Ad', last_name: 'Min',
+                   password: 'Pass1234!', company_id: company.id, status: 'active', role: 'company_admin')
+    end
+
+    def campaign_outbound(user)
+      Communication.create!(company_id: company.id, communicable: lead, channel: 'email', direction: 'outbound',
+                            subject: 'Weekly homes', body: 'Hi', from_address: 'info@example.com', to_address: lead.email,
+                            status: 'sent', metadata: { 'source' => 'campaign', 'sender_user_id' => user.id })
+    end
+
+    it "tells the record's owner about a campaign reply, not the person it was sent as" do
+      out = campaign_outbound(sender)
+
+      described_class.notify(entity: lead, communication: inbound_comm, outbound_communication: out)
+
+      expect(reply_notifs(owner).count).to eq(1)
+      expect(reply_notifs(sender).count).to eq(0)
+    end
+
+    it 'tells the person the dealer chose when nobody owns the record' do
+      chosen = User.create!(email: "chosen-#{SecureRandom.hex(4)}@example.com", first_name: 'Cho', last_name: 'Sen',
+                            password: 'Pass1234!', company_id: company.id, status: 'active')
+      UnownedReplyRouting.new(company).save!(user_id: chosen.id)
+      lead.update_columns(owner_id: nil)
+
+      described_class.notify(entity: lead.reload, communication: inbound_comm)
+
+      expect(reply_notifs(chosen).count).to eq(1)
+    end
+
+    it "tells the company's admins when nobody owns it and nobody is chosen" do
+      admin
+      bystander = User.create!(email: "aaa-#{SecureRandom.hex(4)}@example.com", first_name: 'Aaa', last_name: 'First',
+                               password: 'Pass1234!', company_id: company.id, status: 'active')
+      lead.update_columns(owner_id: nil)
+
+      described_class.notify(entity: lead.reload, communication: inbound_comm)
+
+      expect(reply_notifs(admin).count).to eq(1)
+      expect(reply_notifs(bystander).count).to eq(0)
+    end
+
+    it 'passes over a deactivated owner' do
+      chosen = User.create!(email: "chosen-#{SecureRandom.hex(4)}@example.com", first_name: 'Cho', last_name: 'Sen',
+                            password: 'Pass1234!', company_id: company.id, status: 'active')
+      UnownedReplyRouting.new(company).save!(user_id: chosen.id)
+      owner.update_columns(status: 'inactive')
+
+      described_class.notify(entity: lead, communication: inbound_comm)
+
+      expect(reply_notifs(chosen).count).to eq(1)
+      expect(reply_notifs(owner).count).to eq(0)
+    end
+  end
 end
