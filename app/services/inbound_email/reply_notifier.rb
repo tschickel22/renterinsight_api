@@ -3,11 +3,18 @@
 module InboundEmail
   # Notifies the right person when a reply to a tracked email comes in.
   #
-  # Recipient resolution (the key behavior): the person who SENT the original email
-  # should get the reply — even if they don't own the record. We read
-  # metadata['sender_user_id'] (stamped by CommunicationService "for reply forwarding")
-  # from the originating outbound communication, falling back to the most recent outbound
-  # to that entity, then the entity owner, then any active company user.
+  # Who is told:
+  #   - A reply to a one to one email goes to the person who pressed Send (the
+  #     callers stamp metadata['sender_user_id']), even if they don't own the record.
+  #   - A reply to a CAMPAIGN goes to the record's owner, on purpose. A campaign is
+  #     often sent as a shared address (info@) or the dealership, and the rep who
+  #     owns the lead is the one who should answer. Campaign emails never carried a
+  #     sender anyway, so this was already what happened; now it is the rule.
+  #   - No owner (or a deactivated one): the person the dealer chose under Company
+  #     Settings, Communications, Email ("Email replies nobody owns",
+  #     UnownedReplyRouting). Nobody chosen: the company's admins. It used to be the
+  #     first active user, which meant whoever happened to sort first.
+  # Followers of the record are told as well.
   #
   # Fan-out matches the existing reply-tracking notifications: in-app bell, email
   # (with Reply-To = the replier so the rep can respond straight from their inbox),
@@ -27,17 +34,19 @@ module InboundEmail
     def notify
       return unless @entity && @communication
       outbound = originating_outbound
-      user = recipient_user(outbound)
-      return unless user
+      users = recipient_users(outbound)
+      return if users.empty?
 
-      create_in_app_notification(user)
-      send_email_notification(user, outbound)
-      send_sms_notification(user)
-      broadcast_toast(user)
+      users.each do |user|
+        create_in_app_notification(user)
+        send_email_notification(user, outbound)
+        send_sms_notification(user)
+        broadcast_toast(user)
+      end
 
       # Followers hear about it too (backlog E86). Their copy goes to their own
       # address, not the mailbox the original email was sent from.
-      follower_recipients(user).each do |follower|
+      follower_recipients(users).each do |follower|
         create_in_app_notification(follower)
         send_email_notification(follower, nil)
         send_sms_notification(follower)
@@ -64,9 +73,36 @@ module InboundEmail
         end
     end
 
-    # The sender of the original email → entity owner → any active company user.
-    def recipient_user(outbound)
-      sender_from(outbound) || owner_fallback
+    # See the class comment for the order.
+    def recipient_users(outbound)
+      sender = campaign_email?(outbound) ? nil : sender_from(outbound)
+      return [sender] if sender
+
+      owner = record_owner
+      return [owner] if owner && !owner.deactivated?
+
+      unowned_recipients
+    end
+
+    def campaign_email?(outbound)
+      return false unless outbound.is_a?(Communication)
+
+      outbound.try(:campaign_send_id).present? || metadata_hash(outbound)['source'].to_s == 'campaign'
+    end
+
+    def metadata_hash(comm)
+      m = comm.metadata
+      m = (JSON.parse(m) rescue {}) if m.is_a?(String)
+      m.is_a?(Hash) ? m.stringify_keys : {}
+    end
+
+    def unowned_recipients
+      return [] unless company
+
+      chosen = UnownedReplyRouting.new(company).user
+      return [chosen] if chosen
+
+      company.users.where(status: 'active').select(&:effective_admin?)
     end
 
     def sender_from(outbound)
@@ -95,16 +131,15 @@ module InboundEmail
     def follower_recipients(already)
       return [] unless @entity.respond_to?(:followers)
 
-      @entity.followers.select(&:active?).reject { |u| u.id == already.id }
+      told = Array(already).map(&:id)
+      @entity.followers.select(&:active?).reject { |u| told.include?(u.id) }
     end
 
-    def owner_fallback
-      owner = case @entity
-              when Lead, Account then @entity.try(:owner)
-              when Contact       then @entity.try(:owner) || @entity.try(:account)&.try(:owner)
-              else                    @entity.try(:owner)
-              end
-      owner || company&.users&.where(status: 'active')&.first
+    def record_owner
+      case @entity
+      when Contact then @entity.try(:owner) || @entity.try(:account)&.try(:owner)
+      else              @entity.try(:owner)
+      end
     end
 
     def company

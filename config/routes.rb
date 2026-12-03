@@ -580,6 +580,8 @@ Rails.application.routes.draw do
       # Who gets texts that answer nothing the dealer sent (ColdTextHandler).
       get 'company/unmatched_texts', to: 'unmatched_texts#show'
       put 'company/unmatched_texts', to: 'unmatched_texts#update'
+      get 'company/unowned_replies', to: 'unowned_replies#show'
+      put 'company/unowned_replies', to: 'unowned_replies#update'
       scope path: 'company', controller: 'labels' do
         get    'labels',         action: :show
         put    'labels',         action: :update
