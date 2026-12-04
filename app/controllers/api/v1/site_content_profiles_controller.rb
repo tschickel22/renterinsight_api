@@ -344,11 +344,25 @@ class Api::V1::SiteContentProfilesController < ApplicationController
       seo_teaser: seo_teaser_for(profile),
       # A demo is the first thing a prospect sees of us, so it carries the same
       # credit a built site does. From the kernel, so it moves with the brand.
-      platform_brand: platform_brand
+      platform_brand: platform_brand,
+      # Pages of the design this client does not offer (a dealer that sells no
+      # land drops Land & Home). Admin set, per demo.
+      hidden_paths: hidden_paths_for(profile)
     }
   end
 
   private
+
+  HIDDEN_PATHS_KEY = 'hidden_paths'
+
+  def hidden_paths_for(profile)
+    raw = Setting.get('SiteContentProfile', profile.id, HIDDEN_PATHS_KEY)
+    raw = JSON.parse(raw) if raw.is_a?(String)
+    Array(raw).map(&:to_s).select { |p| p.start_with?('/') && p != '/' }.uniq
+  rescue StandardError => e
+    Rails.logger.warn("[SiteContentProfiles#by_token] hidden_paths unreadable for #{profile.id}: #{e.message}")
+    []
+  end
 
   def set_profile
     @profile = SiteContentProfile.find_by(id: params[:id], company_id: @company.id)
