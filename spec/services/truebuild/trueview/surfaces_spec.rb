@@ -60,6 +60,65 @@ RSpec.describe Truebuild::Trueview::Surfaces do
       expect(kept.getpoint(50, 80).first).to eq(255)
       expect(kept.getpoint(47, 14).first).to eq(0)
     end
+
+    # KIT's Grand Manor 6013 (2026-12-04): the floor beside the sink, cut off
+    # from the rest by the island and chairs, was dropped as a patch.
+    describe 'a piece of the same floor cut off by furniture' do
+      let(:photo) do
+        img = (Vips::Image.black(200, 200, bands: 3) + [200, 200, 200]).cast(:uchar)
+        img = img.draw_rect([120, 90, 70], 0, 120, 200, 80, fill: true)   # the floor
+        img.draw_rect([60, 70, 140], 150, 20, 12, 60, fill: true).cast(:uchar) # a blue door
+      end
+      let(:floor) { Vips::Image.black(200, 200).draw_rect(255, 0, 150, 120, 50, fill: true) }
+
+      it 'keeps a flat piece of floor in the floor color' do
+        mask = floor.draw_rect(255, 140, 125, 50, 15, fill: true)
+        expect(described_class.main_parts(mask, photo).getpoint(160, 130).first).to eq(255)
+      end
+
+      it 'still drops a piece in another color, or one standing upright like a door' do
+        other = floor.draw_rect(255, 150, 30, 30, 12, fill: true) # flat, but the wall's color
+        expect(described_class.main_parts(other, photo).getpoint(160, 35).first).to eq(0)
+        door = floor.draw_rect(255, 150, 20, 12, 60, fill: true)  # the door
+        expect(described_class.main_parts(door, photo).getpoint(155, 40).first).to eq(0)
+        upright = floor.draw_rect(255, 185, 122, 8, 28, fill: true) # floor colored, but tall and narrow
+        expect(described_class.main_parts(upright, photo).getpoint(188, 130).first).to eq(0)
+      end
+    end
+  end
+
+  # A color laid on the photo covers only the outline it was laid on: cut
+  # again on a fixed outline, KIT's right wall stayed blue (2026-12-04).
+  describe '.redo!' do
+    let(:url) { 'https://x/front.jpg' }
+    let!(:mask) do
+      TruebuildSurfaceMask.create!(source_url: url, surface: 'siding', version: described_class::VERSION,
+                                   mask_url: 'https://b/old.png', coverage: 0.3, status: 'done')
+    end
+
+    def layer(model, usage)
+      TruebuildRender.create!(source_url: url, purpose: 'layer', status: 'done', selection_key: SecureRandom.hex(4), model_key: 'nb2-lite',
+                              provider: 'gemini', model: model, prompt: 'p', selection: [{ 'surface' => 'Siding', 'value' => 'Clay' }],
+                              image_url: 'https://b/drawn.png', layer_url: 'https://b/l.webp', cost_usd: 0.05, usage: usage)
+    end
+
+    it 'lays a tint again and cuts a drawing again' do
+      tint = layer('tint', 'tinted' => true, 'tint_hex' => '#8c887d', 'swatch_ids' => [7], 'check' => { 'score' => 5 }, 'mask_version' => 21)
+      drawn = layer('gemini-3.1-flash-image', 'swatch_ids' => [8], 'mask_version' => 21)
+      allow(Truebuild::Trueview).to receive(:fetch_source).and_return(bytes: 'x')
+      allow(described_class).to receive(:find!) { TruebuildSurfaceMask.create!(source_url: url, surface: 'siding', version: described_class::VERSION, mask_url: 'https://b/new.png', coverage: 0.4, status: 'done') }
+      allow(TruebuildRenderJob).to receive(:set).and_return(double(perform_later: true))
+
+      described_class.redo!(mask, 'leave out the navy panels')
+
+      expect([tint.reload.status, drawn.reload.status]).to eq(%w[superseded superseded])
+      again = TruebuildRender.find_by("usage->>'laid_again_from' = ?", tint.id.to_s)
+      expect(again.image_url).to be_nil
+      expect(again.usage).to include('swatch_ids' => [7])
+      expect(again.usage.keys).not_to include('tinted', 'tint_hex', 'check', 'recut_from')
+      recut = TruebuildRender.find_by("usage->>'recut_from' = ?", drawn.id.to_s)
+      expect(recut.image_url).to eq('https://b/drawn.png')
+    end
   end
 
   describe '.find!' do

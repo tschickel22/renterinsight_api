@@ -157,6 +157,28 @@ RSpec.describe Truebuild::Trueview::Tint do
       expect(painted.crop(10, 60, 80, 30).avg).to eq(255)    # the lap siding below tinted
     end
 
+    # KIT's Grand Manor 6013: the accent outline traced the white trim, and
+    # held back, it striped every tinted siding color (2026-12-04).
+    it 'tints right over an accent outline that is only thin lines (trim)' do
+      accent = TruebuildSurfaceMask.new(surface: 'gable cladding', status: 'done', mask_url: 'https://b/accent.png', coverage: 0.05)
+      allow(accent).to receive(:present?).and_return(true)
+      allow(Truebuild::Trueview::Surfaces).to receive(:mask_for).and_return(accent)
+      trim = (Vips::Image.black(200, 100) + 0).draw_rect(255, 20, 0, 3, 100, fill: true).draw_rect(255, 60, 0, 3, 100, fill: true).cast(:uchar)
+      allow(Truebuild::Trueview).to receive(:mask_image) { |m| m.surface == 'gable cladding' ? trim : mask }
+      painted = nil
+      allow(described_class).to receive(:paint).and_wrap_original { |orig, b, m, h| painted = m; orig.call(b, m, h) }
+
+      expect(described_class.apply!(render, ctx, '#8c887d')).to be(true)
+      expect(painted.crop(15, 0, 55, 100).avg).to eq(255) # nothing held back around the trim lines
+    end
+
+    it 'tells trim lines from a panel of cladding' do
+      lines = (Vips::Image.black(1920, 1280) + 0).draw_rect(255, 300, 100, 12, 900, fill: true).draw_rect(255, 300, 100, 600, 12, fill: true).cast(:uchar)
+      panel = (Vips::Image.black(1920, 1280) + 0).draw_rect(255, 300, 100, 160, 300, fill: true).cast(:uchar)
+      expect(described_class.lines_only?(lines)).to be(true)
+      expect(described_class.lines_only?(panel)).to be(false)
+    end
+
     it 'draws the siding instead when it could not be settled whether the photo has an accent' do
       allow(Truebuild::Trueview::Surfaces).to receive(:mask_for).and_return(TruebuildSurfaceMask.new(surface: 'gable cladding', status: 'failed'))
       expect(described_class.apply!(render, ctx, '#8c887d')).to be(false)
