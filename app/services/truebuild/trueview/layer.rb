@@ -170,7 +170,7 @@ module Truebuild
       # neighbor almost exactly (under SHIFT_MATCH) and is no change. Compared
       # straight across, the Delilah's kitchen (2026-12-04) kept dark lines down
       # every cabinet edge and the island's corner. Not a threshold of its
-      # own: gold is near a white door's color, and the Patton Creek's 3 px
+      # own: gold is near a white door's color, and the Roxy's 3 px
       # gold pulls measured only 36 from their nearest neighbor.
       SHIFT_PX = 3
       SHIFT_MATCH = 10
