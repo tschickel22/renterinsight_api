@@ -106,8 +106,8 @@ module Truebuild
          'as it is, along with the trim, fascia and gutters'],
         ['corner posts', /corner post/i,
          "the narrow vertical trim boards at the outside corners of the main house's walls. Not porch posts, columns or downspouts"],
-        # Outlined so a tinted siding color leaves it as it was (Tint), and
-        # drawn for a gable option ("Gable accent"); it claims nothing from the siding.
+        # Outlined so a siding color leaves it as it was (cut out of the
+        # siding, PRECEDENCE), and drawn for a gable option ("Gable accent").
         ['gable cladding', /gable/i,
          'wall cladding of the main house that differs from its main siding in pattern or color: shakes, scallops, board ' \
          'and batten or vertical siding, wherever it is: in the triangular gable under the roof peak, above the porch, or ' \
@@ -364,8 +364,16 @@ module Truebuild
       # counter), so every countertop left the edge in the old finish and
       # every cabinet color painted over it. Light colors side by side are
       # where the painter cannot see an edge, so the order decides, not it.
+      #
+      # The gable cladding (a second cladding: board and batten, shakes) comes
+      # before the siding. KIT's Grand Manor 6013 (2026-12-04): the siding
+      # outline took in the navy board and batten, the check passed it, and
+      # only tints held the accent back; drawn colors painted over it. Cut out
+      # of the siding, that outline matched the hand fix at 0.865 overlap
+      # (0.715 as drawn). An accent outline that is only trim lines claims
+      # nothing (Tint.lines_only?): it would leave stripes of old siding.
       PRECEDENCE = ['countertop', 'backsplash', 'refrigerator', 'appliances', 'cabinets', 'flooring', 'accent wall',
-                    'shutters', 'corner posts', 'shingles', 'siding'].freeze
+                    'shutters', 'corner posts', 'shingles', 'gable cladding', 'siding'].freeze
 
       # Staging and production write to the same bucket and outline the same
       # catalog photos. One path for both let either side overwrite the
@@ -400,11 +408,16 @@ module Truebuild
                                      .where.not(surface: [key, *SHARED[key]]).select { |o| o.present? && outranks?(o.surface, key) }
         return nil if others.empty?
 
-        others.map do |other|
+        held = others.filter_map do |other|
           o = Vips::Image.new_from_buffer(Trueview.fetch_source(other.mask_url)[:bytes], '')
           o = o.extract_band(0) if o.bands > 1
+          next if other.surface == 'gable cladding' && Tint.lines_only?(o)
+
           Layer.fit(o, width, height)
-        end.reduce { |a, b| (a > 127) | (b > 127) }.ifthenelse(255, 0).cast(:uchar)
+        end
+        return nil if held.empty?
+
+        held.reduce { |a, b| (a > 127) | (b > 127) }.ifthenelse(255, 0).cast(:uchar)
       end
 
       # What an outline may spill onto, for the check to name. Spill onto a
