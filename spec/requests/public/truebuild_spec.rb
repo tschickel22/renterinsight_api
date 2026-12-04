@@ -758,6 +758,22 @@ RSpec.describe 'Public TrueBuild', type: :request do
       expect(surfaces[gas.id.to_s]).to eq('appliances')
     end
 
+    it 'The Delilah: gives the drawing of a cabinet color with its pulls, keyed by both options' do
+      cabinets = CatalogOptionGroup.create!(manufacturer: mfr, factory: factory, key: 'cabinets', name: 'Cabinets', position: 8)
+      white = option(cabinets, 'Eastern White', kind: 'color', is_standard: true, metadata: { 'color_set' => 'Cabinets' })
+      option(cabinets, 'Canyon Creek', kind: 'color', dealer_cost: 0, metadata: { 'color_set' => 'Cabinets' })
+      gold = option(cabinets, 'Brushed Gold Bar', kind: 'color', dealer_cost: 0, metadata: { 'color_set' => 'Cabinet pulls' })
+      option(cabinets, 'Black Bar', kind: 'color', is_standard: true, metadata: { 'color_set' => 'Cabinet pulls' })
+      variant.update!(media: { 'photos' => [{ 'url' => 'https://x/kitchen.jpg', 'room' => 'kitchen' }] })
+      TruebuildRender.create!(catalog_plan_variant: variant, room: 'kitchen', source_url: 'https://x/kitchen.jpg', purpose: 'layer',
+                              selection: [{ 'surface' => 'Cabinets', 'value' => 'Eastern White' }, { 'surface' => 'Cabinet pulls', 'value' => 'Brushed Gold Bar' }],
+                              selection_key: 'combo', model_key: 'nb2-lite', provider: 'gemini', model: 'm', prompt: 'p',
+                              status: 'done', layer_url: 'https://b/white-gold.webp')
+      body = trueview
+      expect(body['surfaces'].values_at(white.id.to_s, gold.id.to_s)).to eq(%w[cabinets hardware])
+      expect(body['photos'].first['combos']).to eq("#{white.id}+#{gold.id}" => 'https://b/white-gold.webp')
+    end
+
     it 'draws a paid cabinet upgrade with its color chip, once, and gives appliance packages a layer' do
       cabinets = CatalogOptionGroup.create!(manufacturer: mfr, factory: factory, key: 'cabinets', name: 'Cabinets', position: 8)
       chip = option(cabinets, 'Destin White', kind: 'color', is_standard: true, metadata: { 'color_set' => 'Cabinets' })
