@@ -61,7 +61,28 @@ module Truebuild
           key = Surfaces.hardware?(surface) ? 'hardware' : Surfaces.category(surface)
           [p[:option_id], key == 'refrigerator' ? 'appliances' : key]
         end
-        { photos: photos, drawing: drawing, surfaces: surfaces.compact }
+        { photos: with_pull_holes(photos, surfaces), drawing: drawing, surfaces: surfaces.compact }
+      end
+
+      # With a pull picked, the designer lays pull_patch on the photo and each
+      # cabinet layer's no_pulls copy in its place, so the photo's own pulls
+      # do not show beside the new ones (PullHoles). Only copies made for the
+      # same pulls as the patch, and for the layer shown.
+      def with_pull_holes(photos, surfaces)
+        urls = photos.flat_map { |p| p[:layers].values }
+        return photos if urls.empty?
+
+        usage = TruebuildRender.where(purpose: 'layer', layer_url: urls).pluck(:layer_url, :usage).to_h
+        photos.map do |photo|
+          patch = photo[:layers].filter_map { |id, url| surfaces[id] == 'hardware' && usage.dig(url, 'pull_patch') }.first
+          next photo unless patch
+
+          no_pulls = photo[:layers].filter_map do |id, url|
+            entry = usage.dig(url, 'no_pulls')
+            [id, entry['url']] if surfaces[id] == 'cabinets' && entry && entry['for'] == url && entry['hole'] == patch['hole']
+          end.to_h
+          photo.merge(pull_patch: patch['url'], no_pulls: no_pulls)
+        end
       end
 
       # What BuyerCatalog does not offer, as option id sets, under the
