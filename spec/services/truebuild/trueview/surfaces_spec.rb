@@ -54,17 +54,22 @@ RSpec.describe Truebuild::Trueview::Surfaces do
   end
 
   describe 'siding on a two-tone house' do
-    # KIT's Grand Manor 6013: the hand-fixed siding (grey lap only) as the check scored it.
-    let(:kit_hand) do
-      { 'fit' => 2, 'spills_onto' => 'none', 'spill_size' => 'none', 'miss_size' => 'clear',
-        'misses' => 'the upper portion of the main horizontal siding walls (above the band/trim line)' }
-    end
-
-    it "judges it on spill only, since the check takes the accent for missed siding" do
-      expect(described_class.strict_fit('siding', kit_hand)).to eq(2)
-      expect(described_class.strict_fit('siding', kit_hand.merge('two_tone' => true))).to eq(described_class::MIN_FIT)
-      spilled = kit_hand.merge('two_tone' => true, 'spills_onto' => 'trim, door or window frame', 'spill_size' => 'clear')
-      expect(described_class.strict_fit('siding', spilled)).to eq(2)
+    it "shows the check the accent in cyan and says it is not siding (KIT's Grand Manor 6013)" do
+      image = Vips::Image.black(200, 100, bands: 3) + 128
+      mask = (Vips::Image.black(200, 100) + 0).draw_rect(255, 0, 60, 200, 40, fill: true).cast(:uchar)
+      accent = (Vips::Image.black(200, 100) + 0).draw_rect(255, 120, 10, 60, 40, fill: true).cast(:uchar)
+      allow(described_class).to receive(:presence).and_return({ 'present' => true, 'cost_usd' => 0 })
+      sent = nil
+      allow(Catalog::PriceBooks::ClaudeClient).to receive(:call) { |**a| sent = a; { input: { 'fit' => 4 }, input_tokens: 1, output_tokens: 1 } }
+      allow(Catalog::PriceBooks::ClaudeClient).to receive(:cost_usd).and_return(0.0)
+      shown = nil
+      allow(described_class).to receive(:look).and_wrap_original { |m, img| shown = img; m.call(img) }
+      described_class.check(image, mask, 'siding', 'the siding', accent: accent)
+      expect(sent[:content].map { |c| c[:text] }.join).to include('cyan area is a second cladding')
+      expect(shown.getpoint(150, 30)).to eq([51, 204, 204])
+      expect(shown.getpoint(20, 80)).to eq([204, 51, 204])
+      described_class.check(image, mask, 'siding', 'the siding')
+      expect(sent[:content].map { |c| c[:text] }.join).not_to include('cyan')
     end
 
     it 'is two-tone only with a real accent outline, not trim lines or none' do
