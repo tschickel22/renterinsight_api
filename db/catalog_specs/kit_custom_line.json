@@ -304,56 +304,8 @@
     "feed_key": "kitwest-226882",
     "photos": [
      {
-      "url": "https://d132mt2yijm03y.cloudfront.net/manufacturer/1949/floorplan/226882/Grand%20Manor%206013-bath-1.jpg",
-      "room": "bath"
-     },
-     {
-      "url": "https://d132mt2yijm03y.cloudfront.net/manufacturer/1949/floorplan/226882/Grand%20Manor%206013-bath-2.jpg",
-      "room": "bath"
-     },
-     {
-      "url": "https://d132mt2yijm03y.cloudfront.net/manufacturer/1949/floorplan/226882/Grand%20Manor%206013-bath-3.jpg",
-      "room": "bath"
-     },
-     {
-      "url": "https://d132mt2yijm03y.cloudfront.net/manufacturer/1949/floorplan/226882/Grand%20Manor%206013-bath-4.jpg",
-      "room": "bath"
-     },
-     {
-      "url": "https://d132mt2yijm03y.cloudfront.net/manufacturer/1949/floorplan/226882/Grand%20Manor%206013-bath-5.jpg",
-      "room": "bath"
-     },
-     {
-      "url": "https://d132mt2yijm03y.cloudfront.net/manufacturer/1949/floorplan/226882/Grand%20Manor%206013-bed-1.jpg",
-      "room": "bedroom"
-     },
-     {
-      "url": "https://d132mt2yijm03y.cloudfront.net/manufacturer/1949/floorplan/226882/Grand%20Manor%206013-bed-2.jpg",
-      "room": "bedroom"
-     },
-     {
-      "url": "https://d132mt2yijm03y.cloudfront.net/manufacturer/1949/floorplan/226882/Grand%20Manor%206013-bed-3.jpg",
-      "room": "bedroom"
-     },
-     {
-      "url": "https://d132mt2yijm03y.cloudfront.net/manufacturer/1949/floorplan/226882/Grand%20Manor%206013-int-1.jpg",
-      "room": "living"
-     },
-     {
-      "url": "https://d132mt2yijm03y.cloudfront.net/manufacturer/1949/floorplan/226882/Grand%20Manor%206013-int-2.jpg",
-      "room": "living"
-     },
-     {
-      "url": "https://d132mt2yijm03y.cloudfront.net/manufacturer/1949/floorplan/226882/Grand%20Manor%206013-int-3.jpg",
-      "room": "living"
-     },
-     {
-      "url": "https://d132mt2yijm03y.cloudfront.net/manufacturer/1949/floorplan/226882/Grand%20Manor%206013-int-4.jpg",
-      "room": "living"
-     },
-     {
-      "url": "https://d132mt2yijm03y.cloudfront.net/manufacturer/1949/floorplan/226882/Grand%20Manor%206013-int-5.jpg",
-      "room": "living"
+      "url": "https://d132mt2yijm03y.cloudfront.net/manufacturer/1949/floorplan/226882/Grand%20Manor-6013-ext-01.jpg",
+      "room": "exterior"
      },
      {
       "url": "https://d132mt2yijm03y.cloudfront.net/manufacturer/1949/floorplan/226882/Grand%20Manor%206013-kit-1.jpg",
@@ -388,6 +340,58 @@
       "room": "kitchen"
      },
      {
+      "url": "https://d132mt2yijm03y.cloudfront.net/manufacturer/1949/floorplan/226882/Grand%20Manor%206013-int-1.jpg",
+      "room": "living"
+     },
+     {
+      "url": "https://d132mt2yijm03y.cloudfront.net/manufacturer/1949/floorplan/226882/Grand%20Manor%206013-int-2.jpg",
+      "room": "living"
+     },
+     {
+      "url": "https://d132mt2yijm03y.cloudfront.net/manufacturer/1949/floorplan/226882/Grand%20Manor%206013-int-3.jpg",
+      "room": "living"
+     },
+     {
+      "url": "https://d132mt2yijm03y.cloudfront.net/manufacturer/1949/floorplan/226882/Grand%20Manor%206013-int-4.jpg",
+      "room": "living"
+     },
+     {
+      "url": "https://d132mt2yijm03y.cloudfront.net/manufacturer/1949/floorplan/226882/Grand%20Manor%206013-int-5.jpg",
+      "room": "living"
+     },
+     {
+      "url": "https://d132mt2yijm03y.cloudfront.net/manufacturer/1949/floorplan/226882/Grand%20Manor%206013-bath-1.jpg",
+      "room": "bath"
+     },
+     {
+      "url": "https://d132mt2yijm03y.cloudfront.net/manufacturer/1949/floorplan/226882/Grand%20Manor%206013-bath-2.jpg",
+      "room": "bath"
+     },
+     {
+      "url": "https://d132mt2yijm03y.cloudfront.net/manufacturer/1949/floorplan/226882/Grand%20Manor%206013-bath-3.jpg",
+      "room": "bath"
+     },
+     {
+      "url": "https://d132mt2yijm03y.cloudfront.net/manufacturer/1949/floorplan/226882/Grand%20Manor%206013-bath-4.jpg",
+      "room": "bath"
+     },
+     {
+      "url": "https://d132mt2yijm03y.cloudfront.net/manufacturer/1949/floorplan/226882/Grand%20Manor%206013-bath-5.jpg",
+      "room": "bath"
+     },
+     {
+      "url": "https://d132mt2yijm03y.cloudfront.net/manufacturer/1949/floorplan/226882/Grand%20Manor%206013-bed-1.jpg",
+      "room": "bedroom"
+     },
+     {
+      "url": "https://d132mt2yijm03y.cloudfront.net/manufacturer/1949/floorplan/226882/Grand%20Manor%206013-bed-2.jpg",
+      "room": "bedroom"
+     },
+     {
+      "url": "https://d132mt2yijm03y.cloudfront.net/manufacturer/1949/floorplan/226882/Grand%20Manor%206013-bed-3.jpg",
+      "room": "bedroom"
+     },
+     {
       "url": "https://d132mt2yijm03y.cloudfront.net/manufacturer/1949/floorplan/226882/Grand%20Manor%206013-uti-1.jpg",
       "room": "laundry"
      },
@@ -402,10 +406,6 @@
      {
       "url": "https://d132mt2yijm03y.cloudfront.net/manufacturer/1949/floorplan/226882/Grand%20Manor%206013-uti-4.jpg",
       "room": "laundry"
-     },
-     {
-      "url": "https://d132mt2yijm03y.cloudfront.net/manufacturer/1949/floorplan/226882/Grand%20Manor-6013-ext-01.jpg",
-      "room": "exterior"
      }
     ],
     "floor_plans": [
