@@ -194,6 +194,27 @@ RSpec.describe 'TrueView rendering' do
       expect(alpha.crop(150, 0, 150, 200).max).to eq(0)
     end
 
+    it "The Delilah: a pulls layer is only the pulls, so it stacks on any cabinet color" do
+      outline = (Vips::Image.black(300, 200) + 0).draw_rect(255, 0, 0, 200, 200, fill: true).cast(:uchar)
+      base = (Vips::Image.black(300, 200, bands: 3) + 40).cast(:uchar)
+      drawn = (base + 2).cast(:uchar).draw_rect([220, 180, 60], 50, 50, 6, 40, fill: true) # a gold pull, a little drift elsewhere
+      layer = Truebuild::Trueview::Layer.build(base.jpegsave_buffer, png(drawn), mask: outline, surface: 'Cabinet Hardware')
+      alpha = Vips::Image.new_from_buffer(layer[:bytes], '').extract_band(3)
+      expect(alpha.getpoint(53, 70).first).to be > 200 # the pull
+      expect(alpha.getpoint(120, 150).first).to eq(0) # the cabinet door around it
+      expect(layer[:coverage]).to be < 0.02
+      whole = Truebuild::Trueview::Layer.build(base.jpegsave_buffer, png(drawn), mask: outline, surface: 'Cabinets')
+      expect(whole[:coverage]).to be > 0.6
+    end
+
+    it "The Delilah: a cabinet's side the drawing moved is not a pull" do
+      outline = (Vips::Image.black(300, 200) + 0).draw_rect(255, 0, 0, 200, 200, fill: true).cast(:uchar)
+      base = (Vips::Image.black(300, 200, bands: 3) + 200).cast(:uchar).draw_rect([30, 30, 30], 100, 0, 4, 200, fill: true)
+      moved = (Vips::Image.black(300, 200, bands: 3) + 200).cast(:uchar).draw_rect([30, 30, 30], 102, 0, 4, 200, fill: true)
+      layer = Truebuild::Trueview::Layer.build(base.pngsave_buffer, png(moved), mask: outline, surface: 'Cabinet pulls')
+      expect(layer[:coverage]).to eq(0)
+    end
+
     it 'skips a surface the photo does not show, without paying for a finish drawing' do
       paints(photo)
       Truebuild::Trueview.perform!(render)

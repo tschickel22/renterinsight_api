@@ -54,8 +54,11 @@ module Truebuild
         # The surface each finish paints, so Compare treats the cabinet chips
         # and the cabinet upgrades (or a fridge and an appliance package) as
         # one category with one pick on each side, not two stacked layers.
+        # Pulls and knobs are their own: a pull and a cabinet color stack,
+        # the pulls on top (their layer is only the pulls, Layer.pulls).
         surfaces = plan.to_h do |p|
-          key = Surfaces.category(p[:selection].first&.dig('surface'))
+          surface = p[:selection].first&.dig('surface')
+          key = Surfaces.hardware?(surface) ? 'hardware' : Surfaces.category(surface)
           [p[:option_id], key == 'refrigerator' ? 'appliances' : key]
         end
         { photos: photos, drawing: drawing, surfaces: surfaces.compact }

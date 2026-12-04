@@ -125,6 +125,10 @@ module Truebuild
       HARDWARE_TEXT = 'the cabinet pulls and knobs: the handles on every cabinet door and drawer. The doors, drawer ' \
                       'fronts and cabinet boxes keep their own finish'
 
+      def hardware?(surface)
+        surface.to_s.match?(HARDWARE)
+      end
+
       # What a finish's surface covers in a photo, in words.
       def describe(surface)
         return HARDWARE_TEXT if surface.to_s.match?(HARDWARE)

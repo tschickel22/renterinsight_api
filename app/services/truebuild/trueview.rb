@@ -143,7 +143,8 @@ module Truebuild
         end
         break unless render.purpose == 'layer'
 
-        layer = Layer.build(source[:bytes], result[:bytes], mask: mask_image(mask), blocked: blocked_image(mask, source[:bytes]))
+        layer = Layer.build(source[:bytes], result[:bytes], mask: mask_image(mask), blocked: blocked_image(mask, source[:bytes]),
+                                                     surface: render.selection.first&.dig('surface'))
         verdict = LayerCheck.judge(source[:bytes], layer[:bytes], surface: render.selection.first&.dig('surface'),
                                                                    value: render.selection.first&.dig('value'), **check_with)
         spent += verdict['cost_usd'].to_f
@@ -257,7 +258,7 @@ module Truebuild
       end
       surface = render.selection.first&.dig('surface')
       value = render.selection.first&.dig('value')
-      layer = Layer.build(source[:bytes], drawn[:bytes], mask: mask_image(mask), blocked: blocked_image(mask, source[:bytes]))
+      layer = Layer.build(source[:bytes], drawn[:bytes], mask: mask_image(mask), blocked: blocked_image(mask, source[:bytes]), surface: surface)
       verdict = LayerCheck.judge(source[:bytes], layer[:bytes], surface: surface, value: value, **check_with)
       spent = verdict['cost_usd'].to_f
       drawn, layer, verdict, touched = Touchup.settle(source[:bytes], drawn, layer, verdict, mask, check_with, surface: surface, value: value,
