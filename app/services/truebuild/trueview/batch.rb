@@ -210,11 +210,13 @@ module Truebuild
         return SessionChecks.await!(render, kind: 'batch', layer: layer) if SessionChecks.session?(render)
 
         verdict = LayerCheck.judge(source[:bytes], layer[:bytes], surface: render.selection.first&.dig('surface'),
-                                                                   value: render.selection.first&.dig('value'), **ctx_check)
+                                                                   value: render.selection.first&.dig('value'),
+                                                                   pulls: Trueview.pulls_of(render.selection), **ctx_check)
         spent = render.cost_usd.to_f + verdict['cost_usd'].to_f
         drawn, layer, verdict, touched = Touchup.settle(source[:bytes], drawn, layer, verdict, mask, ctx_check,
                                                         surface: render.selection.first&.dig('surface'),
                                                         value: render.selection.first&.dig('value'),
+                                                        pulls: Trueview.pulls_of(render.selection),
                                                         key: render.selection_key, photo: render.source_url)
         spent += touched
         notes << verdict['note'] if verdict['note'].present?

@@ -83,6 +83,7 @@ module Truebuild
         end
       end
       scopes = TruebuildRender.normalize(selection).filter_map { |f| SURFACE_SCOPE.find { |re, _| f['surface'].match?(re) }&.last }.uniq
+      scopes = scopes.map { |s| s.sub(KEEP_PULLS, SWAP_PULLS) } if pulls_of(selection)
       place = room.present? ? "the #{room} of a manufactured home" : 'a room in a manufactured home'
       samples = if shown.positive?
                   "Image 1 is the room. The other images are flat samples of the actual finishes, cut from the factory's " \
@@ -97,6 +98,25 @@ module Truebuild
 
         Match each listed color exactly where one is given. Change only those surfaces. Keep everything else exactly as it is: the room layout, walls, ceiling, windows, doors, cabinet and appliance positions and sizes, fixtures, lighting, camera position, lens and framing. Do not add, remove or move any object. The result must look like an unedited real estate photograph of the same room.
       TEXT
+    end
+
+    # A cabinet color drawn with new pulls (Combos): the pulls are replaced,
+    # not kept. Drawn apart, the pulls never lined up with another color's.
+    KEEP_PULLS = 'Keep every knob, pull, handle and hinge exactly as it is, the same number in the same places: never add ' \
+                 'hardware (a bath door drawn with a pull on each side).'
+    SWAP_PULLS = 'Replace every knob, pull and handle on every cabinet door and drawer with the listed cabinet pulls, the ' \
+                 'same number in the same places, fully drawn: never add or remove hardware.'
+
+    # The pulls of a cabinet color drawn with its pulls (a two finish
+    # selection, one of them hardware), else nil. Such a row keeps the
+    # cabinets first, so what reads the first finish (its outline, its room,
+    # recuts) treats it as the cabinet layer it is.
+    def pulls_of(selection)
+      finishes = Array(selection)
+      return nil unless finishes.size == 2
+
+      pulls = finishes.select { |f| Surfaces.hardware?(f['surface']) }
+      pulls.size == 1 ? pulls.first['value'] : nil
     end
 
     FRAMING_TOLERANCE = 0.04 # a drawing whose shape differs more than this was reframed
@@ -147,11 +167,13 @@ module Truebuild
 
         layer = Layer.build(source[:bytes], result[:bytes], mask: mask_image(mask), blocked: blocked_image(mask, source[:bytes]))
         verdict = LayerCheck.judge(source[:bytes], layer[:bytes], surface: render.selection.first&.dig('surface'),
-                                                                   value: render.selection.first&.dig('value'), **check_with)
+                                                                   value: render.selection.first&.dig('value'),
+                                                                   pulls: pulls_of(render.selection), **check_with)
         spent += verdict['cost_usd'].to_f
         result, layer, verdict, touched = Touchup.settle(source[:bytes], result, layer, verdict, mask, check_with,
                                                          surface: render.selection.first&.dig('surface'),
                                                          value: render.selection.first&.dig('value'),
+                                                         pulls: pulls_of(render.selection),
                                                          key: render.selection_key, photo: render.source_url)
         spent += touched
         notes << verdict['note'] if verdict['note'].present?
@@ -209,13 +231,15 @@ module Truebuild
       ids = Array(render.usage['swatch_ids'])
       swatches = CatalogSwatch.where(id: ids).index_by(&:id).values_at(*ids).compact
       samples = swatches.map { |sw| fetch_source(sw.image_url) }
+      # Checked against the cabinet color's sample, not the pulls' (Combos).
+      checked = swatches.index { |sw| sw.id == render.usage['check_swatch_id'] } || 0
       prompt = render.prompt
       # A reviewer's note on what was wrong with the last drawing. Added at
       # draw time, not stored in the prompt, so buyers still find the layer.
       prompt = "#{prompt}\n\nA reviewer rejected an earlier drawing: #{render.usage['reviewer_note']} Fix that." if render.usage['reviewer_note'].present?
       # A layer changes one finish; its check compares against that sample.
       { spec: spec, source: source, mask: mask, samples: samples, prompt: prompt,
-        check_with: { sample: samples.first&.dig(:bytes), hex: swatches.first&.hex } }
+        check_with: { sample: samples[checked]&.dig(:bytes), hex: swatches[checked]&.hex } }
     end
 
     # Lite, twice, then once on the larger model with every note so far: a
@@ -260,9 +284,10 @@ module Truebuild
       surface = render.selection.first&.dig('surface')
       value = render.selection.first&.dig('value')
       layer = Layer.build(source[:bytes], drawn[:bytes], mask: mask_image(mask), blocked: blocked_image(mask, source[:bytes]))
-      verdict = LayerCheck.judge(source[:bytes], layer[:bytes], surface: surface, value: value, **check_with)
+      pulls = pulls_of(render.selection)
+      verdict = LayerCheck.judge(source[:bytes], layer[:bytes], surface: surface, value: value, pulls: pulls, **check_with)
       spent = verdict['cost_usd'].to_f
-      drawn, layer, verdict, touched = Touchup.settle(source[:bytes], drawn, layer, verdict, mask, check_with, surface: surface, value: value,
+      drawn, layer, verdict, touched = Touchup.settle(source[:bytes], drawn, layer, verdict, mask, check_with, surface: surface, value: value, pulls: pulls,
                                                                                                     key: render.selection_key, photo: render.source_url)
       spent += touched
       attrs = { status: verdict['ok'] ? 'done' : 'rejected', cost_usd: (render.cost_usd.to_f + spent).round(4), latency_ms: 0,

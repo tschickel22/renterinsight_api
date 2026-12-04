@@ -41,7 +41,7 @@ module Truebuild
       # sample: the factory's own sample of the finish (bytes), when a decor
       # sheet has one. Without it the check could only ask whether the surface
       # changed, and Destin White cabinets drawn in the wrong white passed.
-      def judge(original_bytes, layer_bytes, surface:, value:, sample: nil, hex: nil)
+      def judge(original_bytes, layer_bytes, surface:, value:, pulls: nil, sample: nil, hex: nil)
         photo = Surfaces.rgb(Vips::Image.new_from_buffer(original_bytes, ''))
         layer = Vips::Image.new_from_buffer(layer_bytes, '')
         layer = Layer.fit(layer, photo.width, photo.height) if layer.width != photo.width || layer.height != photo.height
@@ -53,19 +53,19 @@ module Truebuild
           content: [{ type: 'text', text: 'The photo as built:' }, image(photo), *sample_content(sample, value, hex),
                     { type: 'text', text: "The same photo with the #{surface} changed to #{value}. Is all of the visible " \
                                           "#{surface} in the new finish, evenly, with nothing else changed or added?" \
-                                          "#{scope(surface, value)}#{match_rule(sample, hex)}" },
+                                          "#{scope(surface, value, pulls)}#{match_rule(sample, hex)}" },
                     image(composite)]
         )
         score = result[:input]['score'].to_i
         verdict = { 'score' => score, 'note' => result[:input]['note'].to_s.strip.presence, 'ok' => score >= MIN_SCORE,
                     'cost_usd' => Catalog::PriceBooks::ClaudeClient.cost_usd(result[:input_tokens], result[:output_tokens]).round(4) }
         if score == MIN_SCORE
-          second = second_look(photo, composite, surface: surface, value: value, sample: sample, hex: hex)
+          second = second_look(photo, composite, surface: surface, value: value, pulls: pulls, sample: sample, hex: hex)
           verdict = verdict.merge('second' => second.except('cost_usd'), 'cost_usd' => (verdict['cost_usd'] + second['cost_usd']).round(4),
                                   'ok' => second['acceptable'] != false,
                                   'note' => second['acceptable'] == false ? second['defect'] : verdict['note'])
         end
-        reconsider(verdict, photo, composite, surface: surface, value: value, sample: sample, hex: hex)
+        reconsider(verdict, photo, composite, surface: surface, value: value, pulls: pulls, sample: sample, hex: hex)
       rescue Catalog::PriceBooks::ClaudeClient::OutOfCredits => e
         # Out of credits is not a blip: every check would pass unchecked.
         # Raised, so the drawing waits for credits (Credits).
@@ -80,7 +80,10 @@ module Truebuild
       # not marked down: a factory run's checks held back a brick backsplash
       # for not changing with the accent wall, and black appliance packages on
       # a kitchen whose appliances were already black.
-      def scope(surface, value = nil)
+      # pulls: drawn with new pulls too (Combos). Judged as only a cabinet
+      # color, every one of the Delilah's was held back for added hardware
+      # (2026-12-04): the pulls were replaced, as asked.
+      def scope(surface, value = nil, pulls = nil)
         described = Surfaces.describe(surface)
         text = described ? " The #{surface} here means #{described}; anything else keeping its finish is correct." : ''
         if (look = OptionLook.checked(surface, value))
@@ -88,10 +91,17 @@ module Truebuild
         end
         text += fridge_layout(OptionLook.style(value.to_s)) if OptionLook.fridge?(surface, value) && surface.to_s.match?(OptionLook::APPLIANCES)
         text += BLACK_STAINLESS if value.to_s.match?(/black\s*(stainless|ss\b)/i)
-        "#{text} If the photo already showed this finish, little or no change is correct (score 4 or 5). An appliance " \
-          'package may leave the range hood as it was. Anything added or doubled (a second pull or knob on a door, new ' \
-          'hardware, a new object) is clearly wrong: score 2.'
+        text = "#{text} If the photo already showed this finish, little or no change is correct (score 4 or 5). An appliance " \
+               'package may leave the range hood as it was.'
+        return "#{text} #{PULLS_TOO % { pulls: pulls }}" if pulls
+
+        "#{text} Anything added or doubled (a second pull or knob on a door, new hardware, a new object) is clearly wrong: score 2."
       end
+
+      PULLS_TOO = 'The cabinet pulls are changed too, to %<pulls>s: every pull, knob and handle on the cabinets must now be ' \
+                  '%<pulls>s, so pulls that look different from the photo\'s are correct. They stay one per place the photo ' \
+                  'has one: a pull where the photo has none, a doubled, missing or half drawn pull, or a pull still in the ' \
+                  'old finish is clearly wrong: score 2. Anything else added (a new object) is clearly wrong: score 2.'
 
       # French door and side-by-side are the same full-width box and Tom is
       # fine showing one for the other: the image model seldom redraws the
@@ -141,7 +151,7 @@ module Truebuild
         }
       }.freeze
 
-      def reconsider(verdict, photo, composite, surface:, value:, sample:, hex:)
+      def reconsider(verdict, photo, composite, surface:, value:, sample:, hex:, pulls: nil)
         return verdict if verdict['ok'] || !verdict['note'].to_s.match?(FALSE_ALARM)
 
         result = Catalog::PriceBooks::ClaudeClient.call(
@@ -150,7 +160,7 @@ module Truebuild
           content: [{ type: 'text', text: 'The photo as built:' }, image(photo), *sample_content(sample, value, hex),
                     { type: 'text', text: "The same photo with the #{surface} changed to #{value}. A first reviewer held it back: " \
                                           "\"#{verdict['note']}\" #{SET_ASIDE} Setting that reason aside, look again region by region." \
-                                          "#{scope(surface, value)}#{match_rule(sample, hex)}" },
+                                          "#{scope(surface, value, pulls)}#{match_rule(sample, hex)}" },
                     image(composite)]
         )
         input = result[:input]
@@ -187,22 +197,22 @@ module Truebuild
       # 'defect' =>, ..., 'cost_usd' => }; acceptable nil when it could not run,
       # which leaves the first verdict standing.
       # The second look on a cut layer, region by region (Touchup.shade_set).
-      def look_again(original_bytes, layer_bytes, surface:, value:, sample: nil, hex: nil)
+      def look_again(original_bytes, layer_bytes, surface:, value:, pulls: nil, sample: nil, hex: nil)
         photo = Surfaces.rgb(Vips::Image.new_from_buffer(original_bytes, ''))
         layer = Vips::Image.new_from_buffer(layer_bytes, '')
         layer = Layer.fit(layer, photo.width, photo.height) if layer.width != photo.width || layer.height != photo.height
         composite = photo.composite2(layer, :over).extract_band(0, n: 3).cast(:uchar).copy(interpretation: :srgb)
-        second_look(photo, composite, surface: surface, value: value, sample: sample, hex: hex)
+        second_look(photo, composite, surface: surface, value: value, pulls: pulls, sample: sample, hex: hex)
       end
 
-      def second_look(photo, composite, surface:, value:, sample:, hex:)
+      def second_look(photo, composite, surface:, value:, sample:, hex:, pulls: nil)
         result = Catalog::PriceBooks::ClaudeClient.call(
           system: 'You inspect renderings for a home configurator. Be specific and skeptical: buyers will compare this ' \
                   'against the real home.',
           tool: SECOND, max_tokens: 500, temperature: 0,
           content: [{ type: 'text', text: 'The photo as built:' }, image(photo), *sample_content(sample, value, hex),
                     { type: 'text', text: "The same photo after the #{surface} was changed to #{value}. Inspect it closely, " \
-                                          "region by region, for defects before judging.#{scope(surface, value)}" },
+                                          "region by region, for defects before judging.#{scope(surface, value, pulls)}" },
                     image(composite)]
         )
         input = result[:input]

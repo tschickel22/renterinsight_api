@@ -48,6 +48,9 @@ module Truebuild
           return 'checked'
         end
 
+        # Touching up paints the whole outline, over new pulls drawn with it.
+        return 'skipped' if Trueview.pulls_of(render.selection)
+
         touch!(render, source, mask, check_with, surface, value)
       end
 
