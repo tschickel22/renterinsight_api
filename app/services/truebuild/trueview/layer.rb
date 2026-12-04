@@ -137,8 +137,13 @@ module Truebuild
       EDGE_BAND = 4     # pixels at STRIP_PX that count as the outline's edge
       ON_EDGE = 0.5     # share of a strip's pixels on that band
       STRIP_PX = 640    # width the pieces are measured at
+      # A pull is small. The Delilah's largest, a bath bar pull, was 0.05% of
+      # the photo; the Cedar Creek's drawing (2026-12-04) also repainted the
+      # island's drawer fronts, pieces of 0.5% and more, which would lay that
+      # wood over any cabinet color.
+      PULL_AREA = 0.002 # of the photo
 
-      # 255 where a pull may be, 0 on edge strips, at the photo's size.
+      # 255 where a pull may be, 0 on edge strips and pieces too big to be a pull, at the photo's size.
       def no_edge_strips(changed, inside)
         scale = [STRIP_PX.to_f / changed.width, 1.0].min
         small = (changed.resize(scale, kernel: :linear) > 0).cast(:uchar)
@@ -159,8 +164,8 @@ module Truebuild
           xs = members.map { |k| k % w }
           ys = members.map { |k| k / w }
           long, short = [xs.max - xs.min + 1, ys.max - ys.min + 1].minmax.reverse
-          strip = long > longest && long > PULL_THIN * short
-          members.each { |k| drop[k] = true } if strip && members.count { |k| edge[k] }.to_f / members.size >= ON_EDGE
+          strip = long > longest && long > PULL_THIN * short && members.count { |k| edge[k] }.to_f / members.size >= ON_EDGE
+          members.each { |k| drop[k] = true } if strip || members.size > PULL_AREA * w * h
         end
         keep = Vips::Image.new_from_memory(drop.map { |d| d ? 0 : 255 }.pack('C*'), w, h, 1, :uchar)
         keep = keep.morph(disc(1), :erode) # a strip's edge pixels dropped too, once scaled up
