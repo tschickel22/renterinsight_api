@@ -151,8 +151,27 @@ module Truebuild
       def accent_area(source_url, bytes)
         accent = Surfaces.mask_for(source_url, bytes, ACCENT)
         return nil unless accent&.status == 'done'
+        return :none unless accent.present?
 
-        accent.present? ? Trueview.mask_image(accent) : :none
+        image = Trueview.mask_image(accent)
+        lines_only?(image) ? :none : image
+      end
+
+      # An accent outline that is only thin lines traced the trim, not a
+      # cladding: KIT's Grand Manor 6013 (2026-12-04) had its white trim
+      # outlined, and held back, grown a little, it left pale stripes down
+      # every tinted siding color. Shrunk by LINES_ERODE (at the photo's 1920
+      # width), that trim kept 18% of itself and the real navy panels 67%.
+      LINES_ERODE = 8
+      LINES_KEEP = 0.35
+
+      def lines_only?(mask)
+        on = (mask.bands > 1 ? mask.extract_band(0) : mask) > 127
+        area = on.avg
+        return false if area.zero?
+
+        radius = [(LINES_ERODE * on.width / 1920.0).round, 2].max
+        on.morph(Layer.disc(radius), :erode).avg / area < LINES_KEEP
       end
 
       def without(accent, mask, blocked, bytes)

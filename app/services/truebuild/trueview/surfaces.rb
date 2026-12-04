@@ -80,7 +80,8 @@ module Truebuild
         ['flooring', /floor|carpet/i,
          'the whole floor, every part of it that can be seen: from the bottom edge of the photo to where the floor meets ' \
          'the far walls, on both sides of the room, in front of and around an island or vanity, between cabinet runs, ' \
-         'around a toilet or tub, and under a table. Not doors, door frames, walls, rugs, furniture legs, cabinets, ' \
+         'around a toilet or tub, under a table, and between chairs or bar stools, including a piece cut off from the rest ' \
+         'by an island, a table or chairs. Not doors, door frames, walls, rugs, furniture legs, cabinets, ' \
          'appliances, a tub or shower, or baseboards'],
         # A "Gable accent" (Timber Creek's shakes) is the outside gable, not a
         # wall inside: matched as an accent wall, shakes were drawn on baths.
@@ -89,7 +90,15 @@ module Truebuild
          'ceiling. Exactly one wall. Never any part of a tub or shower surround (fiberglass, acrylic or tile) or its edge, ' \
          'trim or door frame, never tile, brick, stone or a backsplash, and not the ceiling, cabinets, windows, doors, ' \
          'mirrors, light fixtures or any other wall'],
-        ['siding', /siding|shake/i, "the main house's exterior wall siding. Not trim, windows, doors, roof, skirting, porch or neighboring houses"],
+        # Two-tone houses: KIT's Grand Manor 6013 has grey lap siding with navy
+        # board and batten panels around its windows and gables. Outlined as
+        # "the siding", the panels came in patchily and every siding color left
+        # them blotched (2026-12-04). The second cladding is the accent's.
+        ['siding', /siding|shake/i,
+         "the main house's main exterior wall siding: the cladding that covers most of its walls, on every wall in view. " \
+         'Where the walls also have a second cladding in another color or pattern (board and batten or vertical panels, ' \
+         'shakes or scallops), leave that out: it is an accent. Not trim, windows, doors, roof, skirting, porch or ' \
+         'neighboring houses'],
         ['shutters', /shutter/i, 'the window shutters on the main house'],
         ['shingles', /shingle|roof/i,
          "only the sloped roof planes of the main house that are covered in asphalt shingles, above the gutters and eaves. " \
@@ -100,8 +109,9 @@ module Truebuild
         # Outlined so a tinted siding color leaves it as it was (Tint), and
         # drawn for a gable option ("Gable accent"); it claims nothing from the siding.
         ['gable cladding', /gable/i,
-         'wall cladding of the main house that differs from its main siding: shakes, scallops, board and batten or ' \
-         'vertical siding, usually in the triangular gable under the roof peak or above the porch. Not the main lap ' \
+         'wall cladding of the main house that differs from its main siding in pattern or color: shakes, scallops, board ' \
+         'and batten or vertical siding, wherever it is: in the triangular gable under the roof peak, above the porch, or ' \
+         'as panels around and above windows. Whole panels of it, not just the trim boards around them. Not the main lap ' \
          'siding, trim, roof, windows, doors or vents']
       ].freeze
 
@@ -196,12 +206,35 @@ module Truebuild
           # claimed (Jessup run 15 left 15). inherited_usd: the drawing's own
           # cost, carried in cost_usd but already counted on the old row.
           TruebuildRender.create!(old.attributes.except('id', 'created_at', 'updated_at', 'layer_url', 'mask_coverage', 'lab_run')
-                                     .merge('status' => 'queued',
-                                            'usage' => old.usage.except('mask_version', *RECUT_DROPS)
-                                                         .merge('recut_from' => old.id, 'inherited_usd' => old.cost_usd.to_f)))
+                                     .merge(laid_on_photo?(old) ? lay_again(old) : cut_again(old)))
                          .tap { |r| TruebuildRenderJob.set(queue: :low).perform_later(r.id) }
         end
         fresh
+      end
+
+      # A color laid on the photo (Tint) or a grain moved from it (Recolor)
+      # covers only the outline it was laid on. Cut again from that image on
+      # a new outline, whatever the old outline missed stays in its old finish:
+      # the right wall of KIT's Grand Manor 6013 stayed blue in two siding
+      # colors after its outline was fixed (2026-12-04). Laid again instead,
+      # for the price of its check; a drawing by the image model covers the
+      # whole photo and is still cut again for free.
+      LAID_ON_PHOTO = %w[tinted recolored].freeze
+      LAID_DROPS = %w[tinted tint_hex tint_note recolored recolor_swatch recolor_note
+                      check outlined mask_version recut_from inherited_usd].freeze
+
+      def laid_on_photo?(render)
+        LAID_ON_PHOTO.any? { |k| render.usage[k] } || %w[tint recolor].include?(render.model)
+      end
+
+      def lay_again(old)
+        { 'status' => 'queued', 'image_url' => nil, 'error' => nil,
+          'usage' => old.usage.except(*LAID_DROPS, *RECUT_DROPS).merge('laid_again_from' => old.id) }
+      end
+
+      def cut_again(old)
+        { 'status' => 'queued',
+          'usage' => old.usage.except('mask_version', *RECUT_DROPS).merge('recut_from' => old.id, 'inherited_usd' => old.cost_usd.to_f) }
       end
 
       # A batch drawing's bookkeeping, not carried onto its re-cut.
@@ -295,7 +328,7 @@ module Truebuild
             mask = without_others(magenta(Vips::Image.new_from_buffer(result[:bytes], ''), image.width, image.height),
                                   source_url, key)
           end
-          mask = main_parts(mask) if MAIN_PARTS_ONLY.include?(key)
+          mask = main_parts(mask, image) if MAIN_PARTS_ONLY.include?(key)
           verdict = (mask.avg / 255.0).positive? ? check(image, mask, key, description) : { 'present' => false, 'fit' => 0 }
           spent += verdict['cost_usd'].to_f
           attempts << verdict.merge('by' => painter_key)
@@ -494,9 +527,21 @@ module Truebuild
       # something else. Lite painted Cahaba's back door along with the floor.
       MAIN_PARTS_ONLY = ['flooring'].freeze
       MAIN_PART_SHARE = 0.15 # of the largest part, below which a part is dropped
+      # A smaller part is kept when it is the same floor cut off by an island,
+      # a table or chairs: KIT's Grand Manor 6013 lost the strip beside its
+      # sink this way (2026-12-04). Same floor: within SAME_FLOOR_DE of the
+      # largest part's color (that strip was 4.6 away, in shade; the walnut
+      # cabinets and pantry door beside it about 8) and not standing upright:
+      # that strip, split by a chair, was 0.81 and 1.46 times as wide as tall,
+      # where a door or wall painted with the floor (Cahaba's back door) is a
+      # narrow upright shape.
+      SAME_FLOOR_DE = 6.5
+      SAME_FLOOR_ASPECT = 0.6  # width over height, below which a part stands upright
+      SAME_FLOOR_MIN = 0.004   # of the largest part: specks are still dropped
 
-      # The outline without patches much smaller than its largest part.
-      def main_parts(mask)
+      # The outline without patches much smaller than its largest part,
+      # except pieces of the same floor (image: the photo, when known).
+      def main_parts(mask, image = nil)
         on = (mask > 127).ifthenelse(255, 0).cast(:uchar)
         regions = on.labelregions
         return mask if regions.max > 65_000
@@ -506,8 +551,32 @@ module Truebuild
         largest = counts.drop(1).max.to_i
         return mask if largest.zero?
 
-        keep = counts.each_with_index.map { |c, i| i.positive? && c >= largest * MAIN_PART_SHARE ? 255 : 0 }
+        floor = image && Layer.fit(image, mask.width, mask.height).colourspace(:lab)
+        main_color = floor && mean_color(floor, labels == counts.index(largest))
+        keep = counts.each_with_index.map do |c, i|
+          next 0 unless i.positive? && c.positive?
+          next 255 if c >= largest * MAIN_PART_SHARE
+          next 0 unless main_color && c >= largest * SAME_FLOOR_MIN
+
+          same_floor?(floor, labels == i, main_color) ? 255 : 0
+        end
         labels.maplut(Vips::Image.new_from_array([keep]).cast(:uchar))
+      end
+
+      def same_floor?(lab, part, main_color)
+        cols, rows = part.project
+        across = cols.to_a.first.map(&:first)
+        down = rows.to_a.map { |row| row.first.first }
+        xs = across.each_index.select { |x| across[x].positive? }
+        ys = down.each_index.select { |y| down[y].positive? }
+        return false if xs.empty? || ys.empty? || (xs.max - xs.min + 1) < (ys.max - ys.min + 1) * SAME_FLOOR_ASPECT
+
+        Math.sqrt(mean_color(lab, part).zip(main_color).sum { |a, b| (a - b)**2 }) < SAME_FLOOR_DE
+      end
+
+      def mean_color(lab, part)
+        share = part.avg / 255.0
+        lab.bandsplit.map { |band| part.ifthenelse(band, 0).avg / share }
       end
 
       # Surfaces whose outline may leave a little out (asked in the check).
