@@ -55,11 +55,15 @@ module Truebuild
       end
 
       # [key, matches a finish's surface name, what to outline]
+      # Wording changed without a version bump (the tub panel, 2026-12-04):
+      # a bump outlines every photo's cabinets again, paid; outlines made
+      # since take the new wording, and so do the checks.
       CATEGORIES = [
         ['cabinets', /cabinet|vanit|lav|hw /i,
          'the cabinet doors, drawer fronts and cabinet boxes: every upper and lower cabinet, including the one above the ' \
          'range hood or microwave and any that rise to the ceiling, the crown molding and trim fitted on top of the ' \
-         'cabinets (finished to match them), an island base and any vanity, down to the underside of the countertop. Not ' \
+         'cabinets (finished to match them), an island base and any vanity, down to the underside of the countertop, and ' \
+         'in a bath the panel along the front of the tub where it is finished like the vanity. Not ' \
          'the crown molding where the walls meet the ceiling away from the cabinets. Not the countertop or its front edge (the band of countertop material facing the camera above ' \
          'the doors), appliances, sinks, stools, chairs or the floor'],
         # A refrigerator option on a photo with no refrigerator is skipped
