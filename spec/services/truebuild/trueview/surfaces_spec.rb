@@ -53,6 +53,35 @@ RSpec.describe Truebuild::Trueview::Surfaces do
     end
   end
 
+  describe 'siding on a two-tone house' do
+    # KIT's Grand Manor 6013: the hand-fixed siding (grey lap only) as the check scored it.
+    let(:kit_hand) do
+      { 'fit' => 2, 'spills_onto' => 'none', 'spill_size' => 'none', 'miss_size' => 'clear',
+        'misses' => 'the upper portion of the main horizontal siding walls (above the band/trim line)' }
+    end
+
+    it "judges it on spill only, since the check takes the accent for missed siding" do
+      expect(described_class.strict_fit('siding', kit_hand)).to eq(2)
+      expect(described_class.strict_fit('siding', kit_hand.merge('two_tone' => true))).to eq(described_class::MIN_FIT)
+      spilled = kit_hand.merge('two_tone' => true, 'spills_onto' => 'trim, door or window frame', 'spill_size' => 'clear')
+      expect(described_class.strict_fit('siding', spilled)).to eq(2)
+    end
+
+    it 'is two-tone only with a real accent outline, not trim lines or none' do
+      src = 'https://x/front.jpg'
+      panel = (Vips::Image.black(200, 100) + 0).draw_rect(255, 120, 10, 60, 60, fill: true).cast(:uchar)
+      trim = (Vips::Image.black(200, 100) + 0).draw_rect(255, 0, 40, 200, 2, fill: true).cast(:uchar)
+      accent = TruebuildSurfaceMask.new(surface: 'gable cladding', status: 'done', mask_url: 'https://b/a.png', coverage: 0.2)
+      allow(described_class).to receive(:mask_for).and_return(accent)
+      allow(Truebuild::Trueview).to receive(:mask_image).and_return(panel)
+      expect(described_class.two_tone?(src, 'bytes')).to be(true)
+      allow(Truebuild::Trueview).to receive(:mask_image).and_return(trim)
+      expect(described_class.two_tone?(src, 'bytes')).to be(false)
+      allow(described_class).to receive(:mask_for).and_return(TruebuildSurfaceMask.new(surface: 'gable cladding', status: 'done', coverage: 0))
+      expect(described_class.two_tone?(src, 'bytes')).to be(false)
+    end
+  end
+
   describe '.main_parts' do
     it 'drops a patch painted apart from the floor, and keeps the floor' do
       mask = Vips::Image.black(100, 100).draw_rect(255, 0, 60, 100, 40, fill: true).draw_rect(255, 45, 10, 6, 10, fill: true)
