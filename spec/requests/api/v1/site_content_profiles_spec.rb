@@ -64,6 +64,19 @@ RSpec.describe 'Api::V1::SiteContentProfiles', type: :request do
       get '/api/v1/site_content_profiles/by_token/nope'
       expect(response).to have_http_status(:not_found)
     end
+
+    # River Bend sells no land: their demo drops the design's Land & Home page.
+    it 'names the pages this demo leaves out, and only real paths' do
+      company = Company.create!(name: 'Hidden Paths Co')
+      profile = SiteContentProfile.create!(company: company, source_url: 'https://dealer.com', status: 'ready',
+                                           source_kind: 'url', preview_token: SecureRandom.urlsafe_base64(24))
+      get "/api/v1/site_content_profiles/by_token/#{profile.preview_token}"
+      expect(JSON.parse(response.body)['hidden_paths']).to eq([])
+
+      Setting.set('SiteContentProfile', profile.id, 'hidden_paths', ['/land-home', '/', 'nope', '/land-home'])
+      get "/api/v1/site_content_profiles/by_token/#{profile.preview_token}"
+      expect(JSON.parse(response.body)['hidden_paths']).to eq(['/land-home'])
+    end
   end
 
   describe 'SiteContentProfile#shareable?' do
