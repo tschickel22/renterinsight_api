@@ -39,9 +39,12 @@ module Truebuild
     # What each surface covers. Left to itself a model reads "Cabinets" as
     # the wall cabinets but not the island, and "Accent wall" as a different
     # wall each time (or every wall), which breaks layers that must line up.
+    # Cabinets: the tub's front panel changes with them, and a two tone
+    # kitchen's island keeps its own finish (Tom, 2026-12-04: the Callaway
+    # bath, and the South Fork's wood island).
     SURFACE_SCOPE = [
       [/accent/i, 'An accent wall is ONE wall only: the single largest wall section facing the camera. Every other wall keeps its current color.'],
-      [/cabinet|vanit|hw /i, 'Cabinets means every cabinet door, drawer front and cabinet box in the photo, including the island base, upper and lower cabinets, and the crown molding fitted on top of the cabinets, which matches them (not the crown molding where the walls meet the ceiling elsewhere); in a bath, the panel along the front of the tub where it matches the vanity (Tom, 2026-12-04: it changes with the cabinet color). Countertops, walls and appliances stay exactly as they are. Keep every knob, pull, handle and hinge exactly as it is, the same number in the same places: never add hardware (a bath door drawn with a pull on each side).'],
+      [/cabinet|vanit|hw /i, 'Cabinets means every cabinet door, drawer front and cabinet box in the photo, including the island base, upper and lower cabinets, and the crown molding fitted on top of the cabinets, which matches them (not the crown molding where the walls meet the ceiling elsewhere); in a bath, the panel along the front of the tub where it matches the vanity. In a two tone kitchen, where the island base is a different finish from the other cabinets, keep the island exactly as it is. Countertops, walls and appliances stay exactly as they are. Keep every knob, pull, handle and hinge exactly as it is, the same number in the same places: never add hardware (a bath door drawn with a pull on each side).'],
       # These homes use a matching 4 inch laminate lip along the wall; left
       # alone it kept the old counter's pattern under a new counter.
       [/appliance/i, 'Appliances means the refrigerator, range, range hood or microwave and dishwasher: give them the finish and style the package names (stainless, black stainless, black, French door refrigerator), keeping their positions and sizes. Cabinets and countertops stay exactly as they are.'],

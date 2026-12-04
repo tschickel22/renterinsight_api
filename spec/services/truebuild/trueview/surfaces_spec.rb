@@ -170,4 +170,11 @@ RSpec.describe Truebuild::Trueview::Surfaces do
     prompt = Truebuild::Trueview.prompt(room: 'bath', selection: [{ 'surface' => 'Cabinets', 'value' => 'Eastern White' }])
     expect(prompt).to include('the panel along the front of the tub')
   end
+
+  it 'The South Fork: a two tone kitchen keeps its island, in the outline, the drawing and the check' do
+    expect(described_class.describe('Cabinets')).to include('two tone kitchen, where it keeps its own finish')
+    prompt = Truebuild::Trueview.prompt(room: 'kitchen', selection: [{ 'surface' => 'Cabinets', 'value' => 'Eastern White' }])
+    expect(prompt).to include('In a two tone kitchen')
+    expect(Truebuild::Trueview::LayerCheck.scope('Cabinets', 'Eastern White')).to include('two tone kitchen')
+  end
 end
