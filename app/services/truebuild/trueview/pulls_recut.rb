@@ -11,7 +11,7 @@ module Truebuild
     module PullsRecut
       module_function
 
-      CUT = 2 # bump with the cut, so a browser holding the old layer gets the new one
+      CUT = 3 # bump with the cut, so a browser holding the old layer gets the new one
 
       # => { 'recut' => n, 'skipped' => n }
       # again: cut those already cut again too, after the cut itself changed.

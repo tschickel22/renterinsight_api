@@ -102,7 +102,8 @@ module Truebuild
         # is worked out again each time.
         changed = (changed & (shifted_delta(orig_lab, edit_lab) > SHIFT_MATCH)).copy_memory
         changed = (changed & (around(delta, changed) < AROUND_MAX)).copy_memory
-        changed = (changed & no_edge_strips(changed, inside)).cast(:uchar)
+        changed = (changed & no_edge_strips(changed, inside)).cast(:uchar).copy_memory
+        changed = (changed & in_pull_color(changed, edit_lab)).cast(:uchar)
         changed = changed.morph(disc(PULL_GROW), :dilate) if PULL_GROW.positive?
         held = blocked && (fit(blocked.bands > 1 ? blocked.extract_band(0) : blocked, width, height) > 127)
         changed = held.ifthenelse(0, changed) if held
@@ -125,6 +126,48 @@ module Truebuild
         away = (changed.morph(disc(2), :dilate) < 128).ifthenelse(1, 0).cast(:float)
         sum = (delta.cast(:float) * away).gaussblur(AROUND_PX)
         sum / (away.gaussblur(AROUND_PX) + 1e-3)
+      end
+
+      # A drawing's pulls are all one color. A piece far from the pieces'
+      # usual color is something else the drawing left: the Delilah's gold
+      # drawing kept a black bar beside a new gold one (L 13 against the gold
+      # pulls' 37 to 62), which showed black on any cabinet color.
+      PULL_COLOR_DE = 30
+
+      # 255 where a piece is near the pieces' usual color (their median,
+      # weighted by size), at the photo's size.
+      def in_pull_color(changed, edit_lab)
+        labels = changed.labelregions
+        count = labels.max.to_i + 1
+        return changed if count > 65_535
+
+        on = (changed > 0).ifthenelse(1, 0).cast(:uint)
+        sizes = on.hist_find_indexed(labels).to_a.flatten.map(&:to_f)
+        means = (0..2).map do |b|
+          sums = (changed > 0).ifthenelse(edit_lab.extract_band(b), 0).hist_find_indexed(labels).to_a.flatten
+          sums.each_with_index.map { |v, i| sizes[i].positive? ? v / sizes[i] : 0 }
+        end
+        pieces = (0...count).select { |i| sizes[i].positive? }
+        return changed if pieces.size < 3
+
+        usual = (0..2).map { |b| weighted_median(pieces.map { |i| [means[b][i], sizes[i]] }) }
+        keep = Array.new(count, 0)
+        pieces.each do |i|
+          de = Math.sqrt((0..2).sum { |b| (means[b][i] - usual[b])**2 })
+          keep[i] = 255 if de <= PULL_COLOR_DE
+        end
+        lut = Vips::Image.new_from_memory(keep.pack('C*'), count, 1, 1, :uchar)
+        labels.cast(:ushort).maplut(lut) > 127
+      end
+
+      def weighted_median(pairs)
+        half = pairs.sum(&:last) / 2.0
+        run = 0.0
+        pairs.sort_by(&:first).each do |value, weight|
+          run += weight
+          return value if run >= half
+        end
+        pairs.last&.first.to_f
       end
 
       # A changed piece that is long, thin and mostly along the outline's
