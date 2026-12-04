@@ -2,16 +2,17 @@
 
 module Truebuild
   module Trueview
-    # Cuts pull and knob layers drawn before they were cut to the pulls alone
-    # (Layer.pulls) again, from the drawing already paid for. Cut to the whole
-    # cabinets outline, a pulls layer put the photo's cabinets back over the
-    # buyer's cabinet color, so the designer showed one or the other. The
-    # drawing passed its check already and the new layer is part of it, so
-    # nothing is checked again: this costs nothing.
+    # Cuts pull and knob layers again from the drawing already paid for, to
+    # the whole cabinets outline, as every cabinet finish is cut. For a few
+    # hours on 2026-12-04 they were cut to the pulls alone, to stack on any
+    # cabinet color; drawn on the photo's cabinets, the pulls never lined up
+    # with another color's and the black showed round the gold. With a
+    # cabinet color picked as well, the designer now shows the cabinet color
+    # (and the photo's pulls). Nothing is drawn or checked: it costs nothing.
     module PullsRecut
       module_function
 
-      CUT = 3 # bump with the cut, so a browser holding the old layer gets the new one
+      CUT = 4 # bump with the cut, so a browser holding the old layer gets the new one
 
       # => { 'recut' => n, 'skipped' => n }
       # again: cut those already cut again too, after the cut itself changed.
@@ -19,7 +20,7 @@ module Truebuild
         tally = Hash.new(0)
         renders.where(purpose: 'layer', status: 'done').where.not(image_url: nil).find_each do |render|
           next unless Surfaces.hardware?(render.selection.first&.dig('surface'))
-          next if render.usage['pulls_cut'] && !again
+          next if render.usage['pulls_cut'] == CUT && !again
 
           tally[one(render)] += 1
         rescue StandardError => e
@@ -37,9 +38,9 @@ module Truebuild
         source = Trueview.fetch_source(render.source_url)
         drawn = Trueview.fetch_source(render.image_url)
         layer = Layer.build(source[:bytes], drawn[:bytes], mask: Trueview.mask_image(mask),
-                                                           blocked: Trueview.blocked_image(mask, source[:bytes]), surface: surface)
+                                                           blocked: Trueview.blocked_image(mask, source[:bytes]))
         render.update!(layer_url: Trueview.store(render, layer[:bytes], layer[:mime], suffix: "pulls-layer-v#{CUT}"),
-                       mask_coverage: layer[:coverage], usage: render.usage.merge('pulls_cut' => true))
+                       mask_coverage: layer[:coverage], usage: render.usage.except('pull_patch').merge('pulls_cut' => CUT))
         'recut'
       end
     end
