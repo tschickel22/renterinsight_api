@@ -205,7 +205,8 @@ module Truebuild
           return render.update!(status: 'failed', error: "The model changed the photo's framing #{tries} times")
         end
 
-        layer = Layer.build(source[:bytes], drawn[:bytes], mask: Trueview.mask_image(mask), blocked: Trueview.blocked_image(mask, source[:bytes]))
+        layer = Layer.build(source[:bytes], drawn[:bytes], mask: Trueview.mask_image(mask), blocked: Trueview.blocked_image(mask, source[:bytes]),
+                            surface: render.selection.first&.dig('surface'))
         # Checked in a Claude Code session, not through the API (SessionChecks).
         return SessionChecks.await!(render, kind: 'batch', layer: layer) if SessionChecks.session?(render)
 

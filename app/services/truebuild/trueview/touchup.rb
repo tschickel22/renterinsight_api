@@ -34,6 +34,8 @@ module Truebuild
       def settle(source_bytes, result, layer, verdict, mask, check_with, surface:, value:, key: nil, photo: nil)
         as_was = [result, layer, verdict, 0.0]
         return as_was if verdict['ok'] || !mask&.present?
+        # Filling and color matching work on the whole outline: the cabinets, not their pulls.
+        return as_was if Surfaces.hardware?(surface)
 
         outline = Trueview.mask_image(mask)
         original = Surfaces.rgb(Vips::Image.new_from_buffer(source_bytes, ''))

@@ -45,6 +45,7 @@ module Truebuild
       def candidate(selection, swatch_id)
         return nil unless selection.size == 1 && swatch_id
         return nil unless SURFACES.include?(Surfaces.category(selection.first['surface']))
+        return nil if Surfaces.hardware?(selection.first['surface']) # recolored across the cabinets' outline, not their pulls
 
         swatch = CatalogSwatch.find_by(id: swatch_id)
         swatch if swatch&.image_url.present?

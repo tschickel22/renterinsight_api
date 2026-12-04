@@ -24,6 +24,7 @@ module Truebuild
       VERSION = 21     # bump when the cut or its check changes, so old layers are re-cut (16: checked against the sample, 17: never cut without an outline, 18: edges by surface precedence, 19: outlines v13, 20: outlines v14, 21: second look at a 4, appliance looks)
       EDGE_FEATHER = 1.2
       OUTLINE_GROW = 2 # pixels at the photo's 1600 width
+      PULL_GROW = 1    # pixels a pull's changed area is grown by, to take its edge
 
       # => { bytes:, mime:, coverage: } coverage is the share of the photo kept.
       #
@@ -39,10 +40,16 @@ module Truebuild
       # change-based cut is only for surfaces without an outline.
       # blocked: what surfaces that outrank this one hold (Surfaces::PRECEDENCE),
       # never part of the layer, however the outline was grown.
-      def build(original_bytes, render_bytes, mask: nil, blocked: nil)
+      #
+      # surface: the finish's surface. Pulls and knobs are drawn inside the
+      # cabinets' outline, but their layer is only what changed in it (the
+      # pulls), so it stacks on any cabinet color: cut to the whole outline,
+      # it put the photo's cabinets back over the buyer's cabinet color.
+      def build(original_bytes, render_bytes, mask: nil, blocked: nil, surface: nil)
         orig = rgb(Vips::Image.new_from_buffer(original_bytes, ''))
         edit = rgb(Vips::Image.new_from_buffer(render_bytes, ''))
         edit = fit(edit, orig.width, orig.height)
+        return pulls(orig, edit, mask, blocked: blocked) if mask && Surfaces.hardware?(surface)
         return outlined(edit, mask, orig.width, orig.height, blocked: blocked) if mask
 
         delta = orig.gaussblur(1.5).colourspace(:lab).dE76(edit.gaussblur(1.5).colourspace(:lab))
@@ -74,6 +81,107 @@ module Truebuild
         alpha = held.ifthenelse(0, alpha).cast(:uchar) if held
         { bytes: edit.bandjoin(alpha).webpsave_buffer(Q: 82, alpha_q: 90), mime: 'image/webp',
           coverage: (mask.avg / 255.0).round(4) }
+      end
+
+      # Inside the cabinets' outline, only the pixels the drawing changed by
+      # more than its drift across the doors: the pulls and knobs. Specks of
+      # drift are opened away; what is left grows a pixel to take the pull's edge.
+      def pulls(orig, edit, mask, blocked: nil)
+        width = orig.width
+        height = orig.height
+        mask = mask.extract_band(0) if mask.bands > 1
+        inside = fit(mask, width, height) > 127
+        inside = inside.morph(disc(OUTLINE_GROW), :dilate) if OUTLINE_GROW.positive?
+        orig_lab = orig.gaussblur(0.8).colourspace(:lab)
+        edit_lab = edit.gaussblur(0.8).colourspace(:lab)
+        delta = orig_lab.dE76(edit_lab)
+        inside_avg = [inside.avg / 255.0, 1e-6].max
+        drift = (inside.ifthenelse(delta, 0).avg / inside_avg) # mean change across the cabinets
+        changed = inside & (delta > [MIN_DELTA * 2, drift + DRIFT_MARGIN * 2].max)
+        changed &= shifted_delta(orig_lab, edit_lab) > SHIFT_MATCH
+        changed &= around(delta, changed) < AROUND_MAX
+        changed = (changed & no_edge_strips(changed, inside)).cast(:uchar)
+        changed = changed.morph(disc(PULL_GROW), :dilate) if PULL_GROW.positive?
+        held = blocked && (fit(blocked.bands > 1 ? blocked.extract_band(0) : blocked, width, height) > 127)
+        changed = held.ifthenelse(0, changed) if held
+        changed = (inside & changed).cast(:uchar)
+        alpha = changed.gaussblur(EDGE_FEATHER * 0.6).cast(:uchar)
+        { bytes: edit.bandjoin(alpha).webpsave_buffer(Q: 82, alpha_q: 90), mime: 'image/webp',
+          coverage: (changed.avg / 255.0).round(4) }
+      end
+
+      # A pull sits on a door the drawing left alone, so the change just
+      # around it is the drawing's drift. A cabinet's edge or side redrawn
+      # somewhere else has more change around it. Delilah's kitchen
+      # (2026-12-04): its 17 pulls measured 2.9 to 8.5 around, the dark edge
+      # pieces down the cabinets' sides 9.1 to 14.6.
+      AROUND_MAX = 9
+      AROUND_PX = 3 # sigma of the neighborhood, past a 2 px gap
+
+      # Per pixel: the mean change nearby, leaving out the changed pieces.
+      def around(delta, changed)
+        away = (changed.morph(disc(2), :dilate) < 128).ifthenelse(1, 0).cast(:float)
+        sum = (delta.cast(:float) * away).gaussblur(AROUND_PX)
+        sum / (away.gaussblur(AROUND_PX) + 1e-3)
+      end
+
+      # A changed piece that is long, thin and mostly along the outline's
+      # edge is a cabinet's side the drawing redrew, not a pull. Delilah
+      # (2026-12-04): the kitchen's tall cabinet side ran 260 px of 1920 at
+      # 5 px wide on the outline's edge; its pulls ran 60 px, the bath's bar
+      # pulls 155 px, both well inside the doors.
+      PULL_MAX = 0.06   # of the photo's width
+      PULL_THIN = 12    # times as long as wide
+      EDGE_BAND = 4     # pixels at STRIP_PX that count as the outline's edge
+      ON_EDGE = 0.5     # share of a strip's pixels on that band
+      STRIP_PX = 640    # width the pieces are measured at
+
+      # 255 where a pull may be, 0 on edge strips, at the photo's size.
+      def no_edge_strips(changed, inside)
+        scale = [STRIP_PX.to_f / changed.width, 1.0].min
+        small = (changed.resize(scale, kernel: :linear) > 0).cast(:uchar)
+        w = small.width
+        h = small.height
+        on = small.write_to_memory.unpack('C*').map(&:positive?)
+        shape = (fit(inside.resize(scale, kernel: :linear), w, h) > 127).cast(:uchar)
+        band = (shape & (shape.morph(disc(EDGE_BAND), :erode) < 128)).cast(:uchar)
+        edge = band.write_to_memory.unpack('C*').map(&:positive?)
+        seen = Array.new(w * h, false)
+        drop = Array.new(w * h, false)
+        longest = PULL_MAX * w
+        (w * h).times do |i|
+          next if seen[i] || !on[i]
+
+          seen[i] = true
+          members = flood(i, w, h, seen) { |k| on[k] }
+          xs = members.map { |k| k % w }
+          ys = members.map { |k| k / w }
+          long, short = [xs.max - xs.min + 1, ys.max - ys.min + 1].minmax.reverse
+          strip = long > longest && long > PULL_THIN * short
+          members.each { |k| drop[k] = true } if strip && members.count { |k| edge[k] }.to_f / members.size >= ON_EDGE
+        end
+        keep = Vips::Image.new_from_memory(drop.map { |d| d ? 0 : 255 }.pack('C*'), w, h, 1, :uchar)
+        keep = keep.morph(disc(1), :erode) # a strip's edge pixels dropped too, once scaled up
+        (fit(keep.resize(1.0 / scale, kernel: :nearest), changed.width, changed.height) > 127)
+      end
+
+      # How far each drawn pixel is from the nearest photo pixel within
+      # SHIFT_PX: a cabinet edge the drawing moved a pixel or two matches a
+      # neighbor almost exactly (under SHIFT_MATCH) and is no change. Compared
+      # straight across, the Delilah's kitchen (2026-12-04) kept dark lines down
+      # every cabinet edge and the island's corner. Not a threshold of its
+      # own: gold is near a white door's color, and the Patton Creek's 3 px
+      # gold pulls measured only 36 from their nearest neighbor.
+      SHIFT_PX = 3
+      SHIFT_MATCH = 10
+
+      def shifted_delta(orig_lab, edit_lab)
+        w = orig_lab.width
+        h = orig_lab.height
+        padded = orig_lab.embed(SHIFT_PX, SHIFT_PX, w + 2 * SHIFT_PX, h + 2 * SHIFT_PX, extend: :copy)
+        (-SHIFT_PX..SHIFT_PX).to_a.product((-SHIFT_PX..SHIFT_PX).to_a)
+                             .map { |dx, dy| padded.crop(SHIFT_PX + dx, SHIFT_PX + dy, w, h).dE76(edit_lab) }
+                             .reduce { |a, b| (a < b).ifthenelse(a, b) }
       end
 
       # Hysteresis on the change map, then hole filling. A 0/255 image the

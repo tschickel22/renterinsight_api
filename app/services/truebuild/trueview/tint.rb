@@ -54,6 +54,7 @@ module Truebuild
         surface = selection.first['surface']
         category = Surfaces.category(surface)
         return nil unless SURFACES.include?(category)
+        return nil if Surfaces.hardware?(surface) # a tint covers the cabinets' outline, not their pulls
 
         swatch = CatalogSwatch.find_by(id: swatch_id)
         return nil unless swatch&.hex.present?
