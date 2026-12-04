@@ -31,11 +31,12 @@ module Truebuild
 
       # => [result, layer, verdict, cost]. The drawing as it was when nothing
       # could be touched or the touched one failed too.
-      def settle(source_bytes, result, layer, verdict, mask, check_with, surface:, value:, key: nil, photo: nil)
+      def settle(source_bytes, result, layer, verdict, mask, check_with, surface:, value:, pulls: nil, key: nil, photo: nil)
         as_was = [result, layer, verdict, 0.0]
         return as_was if verdict['ok'] || !mask&.present?
-        # Filling and color matching work on the whole outline: the cabinets, not their pulls.
-        return as_was if Surfaces.hardware?(surface)
+        # Filling and color matching work on the whole outline: the cabinets,
+        # not their pulls, and would paint over new pulls drawn with them.
+        return as_was if Surfaces.hardware?(surface) || pulls
 
         outline = Trueview.mask_image(mask)
         original = Surfaces.rgb(Vips::Image.new_from_buffer(source_bytes, ''))
