@@ -207,6 +207,14 @@ RSpec.describe 'TrueView rendering' do
       expect(whole[:coverage]).to be > 0.6
     end
 
+    it 'The Cedar Creek: drawer fronts the drawing repainted are not pulls' do
+      outline = (Vips::Image.black(300, 200) + 0).draw_rect(255, 0, 0, 200, 200, fill: true).cast(:uchar)
+      base = (Vips::Image.black(300, 200, bands: 3) + 60).cast(:uchar)
+      drawn = base.draw_rect([190, 160, 120], 20, 100, 60, 40, fill: true) # a whole drawer front, lighter
+      layer = Truebuild::Trueview::Layer.build(base.pngsave_buffer, png(drawn), mask: outline, surface: 'Cabinet pulls')
+      expect(layer[:coverage]).to eq(0)
+    end
+
     it "The Delilah: a cabinet's side the drawing moved is not a pull" do
       outline = (Vips::Image.black(300, 200) + 0).draw_rect(255, 0, 0, 200, 200, fill: true).cast(:uchar)
       base = (Vips::Image.black(300, 200, bands: 3) + 200).cast(:uchar).draw_rect([30, 30, 30], 100, 0, 4, 200, fill: true)

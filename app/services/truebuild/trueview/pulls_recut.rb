@@ -11,12 +11,15 @@ module Truebuild
     module PullsRecut
       module_function
 
+      CUT = 2 # bump with the cut, so a browser holding the old layer gets the new one
+
       # => { 'recut' => n, 'skipped' => n }
-      def call(renders = TruebuildRender.all)
+      # again: cut those already cut again too, after the cut itself changed.
+      def call(renders = TruebuildRender.all, again: false)
         tally = Hash.new(0)
         renders.where(purpose: 'layer', status: 'done').where.not(image_url: nil).find_each do |render|
           next unless Surfaces.hardware?(render.selection.first&.dig('surface'))
-          next if render.usage['pulls_cut']
+          next if render.usage['pulls_cut'] && !again
 
           tally[one(render)] += 1
         rescue StandardError => e
@@ -35,7 +38,7 @@ module Truebuild
         drawn = Trueview.fetch_source(render.image_url)
         layer = Layer.build(source[:bytes], drawn[:bytes], mask: Trueview.mask_image(mask),
                                                            blocked: Trueview.blocked_image(mask, source[:bytes]), surface: surface)
-        render.update!(layer_url: Trueview.store(render, layer[:bytes], layer[:mime], suffix: 'pulls-layer'),
+        render.update!(layer_url: Trueview.store(render, layer[:bytes], layer[:mime], suffix: "pulls-layer-v#{CUT}"),
                        mask_coverage: layer[:coverage], usage: render.usage.merge('pulls_cut' => true))
         'recut'
       end
