@@ -164,4 +164,10 @@ RSpec.describe Truebuild::Trueview::Surfaces do
         .to eq(production.delete_prefix('truebuild/trueview/masks/production/'))
     end
   end
+
+  it 'The Callaway bath: the panel along the front of the tub is the cabinets, and changes with them' do
+    expect(described_class.describe('Cabinets')).to include('the panel along the front of the tub')
+    prompt = Truebuild::Trueview.prompt(room: 'bath', selection: [{ 'surface' => 'Cabinets', 'value' => 'Eastern White' }])
+    expect(prompt).to include('the panel along the front of the tub')
+  end
 end
