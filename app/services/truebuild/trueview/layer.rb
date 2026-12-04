@@ -92,14 +92,16 @@ module Truebuild
         mask = mask.extract_band(0) if mask.bands > 1
         inside = fit(mask, width, height) > 127
         inside = inside.morph(disc(OUTLINE_GROW), :dilate) if OUTLINE_GROW.positive?
-        orig_lab = orig.gaussblur(0.8).colourspace(:lab)
-        edit_lab = edit.gaussblur(0.8).colourspace(:lab)
-        delta = orig_lab.dE76(edit_lab)
+        orig_lab = orig.gaussblur(0.8).colourspace(:lab).copy_memory
+        edit_lab = edit.gaussblur(0.8).colourspace(:lab).copy_memory
+        delta = orig_lab.dE76(edit_lab).copy_memory
         inside_avg = [inside.avg / 255.0, 1e-6].max
         drift = (inside.ifthenelse(delta, 0).avg / inside_avg) # mean change across the cabinets
         changed = inside & (delta > [MIN_DELTA * 2, drift + DRIFT_MARGIN * 2].max)
-        changed &= shifted_delta(orig_lab, edit_lab) > SHIFT_MATCH
-        changed &= around(delta, changed) < AROUND_MAX
+        # Each step is kept in memory: read again by the next, a lazy chain
+        # is worked out again each time.
+        changed = (changed & (shifted_delta(orig_lab, edit_lab) > SHIFT_MATCH)).copy_memory
+        changed = (changed & (around(delta, changed) < AROUND_MAX)).copy_memory
         changed = (changed & no_edge_strips(changed, inside)).cast(:uchar)
         changed = changed.morph(disc(PULL_GROW), :dilate) if PULL_GROW.positive?
         held = blocked && (fit(blocked.bands > 1 ? blocked.extract_band(0) : blocked, width, height) > 127)
@@ -175,13 +177,22 @@ module Truebuild
       SHIFT_PX = 3
       SHIFT_MATCH = 10
 
+      # The distance from each drawn pixel to the box of photo colors within
+      # SHIFT_PX (each Lab channel's min and max nearby): no more than the
+      # distance to the nearest neighbor, and six rank filters instead of
+      # 49 shifted comparisons, which held 3.6 GB on one photo.
       def shifted_delta(orig_lab, edit_lab)
-        w = orig_lab.width
-        h = orig_lab.height
-        padded = orig_lab.embed(SHIFT_PX, SHIFT_PX, w + 2 * SHIFT_PX, h + 2 * SHIFT_PX, extend: :copy)
-        (-SHIFT_PX..SHIFT_PX).to_a.product((-SHIFT_PX..SHIFT_PX).to_a)
-                             .map { |dx, dy| padded.crop(SHIFT_PX + dx, SHIFT_PX + dy, w, h).dE76(edit_lab) }
-                             .reduce { |a, b| (a < b).ifthenelse(a, b) }
+        size = 2 * SHIFT_PX + 1
+        bands = (0..2).map do |b|
+          o = orig_lab.extract_band(b)
+          e = edit_lab.extract_band(b)
+          lo = o.rank(size, size, 0)
+          hi = o.rank(size, size, size * size - 1)
+          below = (lo - e).then { |x| (x > 0).ifthenelse(x, 0) }
+          above = (e - hi).then { |x| (x > 0).ifthenelse(x, 0) }
+          (below + above)**2
+        end
+        (bands[0] + bands[1] + bands[2])**0.5
       end
 
       # Hysteresis on the change map, then hole filling. A 0/255 image the
