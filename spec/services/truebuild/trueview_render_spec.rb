@@ -195,14 +195,15 @@ RSpec.describe 'TrueView rendering' do
     end
 
     it "The Delilah: a pulls layer is only the pulls, so it stacks on any cabinet color" do
-      outline = (Vips::Image.black(300, 200) + 0).draw_rect(255, 0, 0, 200, 200, fill: true).cast(:uchar)
-      base = (Vips::Image.black(300, 200, bands: 3) + 40).cast(:uchar)
-      drawn = (base + 2).cast(:uchar).draw_rect([220, 180, 60], 50, 50, 6, 40, fill: true) # a gold pull, a little drift elsewhere
+      # A photo's size, so the pull is pull-sized (0.01% of it, as the Delilah's are).
+      outline = (Vips::Image.black(1200, 800) + 0).draw_rect(255, 0, 0, 800, 800, fill: true).cast(:uchar)
+      base = (Vips::Image.black(1200, 800, bands: 3) + 40).cast(:uchar)
+      drawn = (base + 2).cast(:uchar).draw_rect([220, 180, 60], 200, 200, 6, 40, fill: true) # a gold pull, a little drift elsewhere
       layer = Truebuild::Trueview::Layer.build(base.jpegsave_buffer, png(drawn), mask: outline, surface: 'Cabinet Hardware')
       alpha = Vips::Image.new_from_buffer(layer[:bytes], '').extract_band(3)
-      expect(alpha.getpoint(53, 70).first).to be > 200 # the pull
-      expect(alpha.getpoint(120, 150).first).to eq(0) # the cabinet door around it
-      expect(layer[:coverage]).to be < 0.02
+      expect(alpha.getpoint(203, 220).first).to be > 200 # the pull
+      expect(alpha.getpoint(480, 600).first).to eq(0) # the cabinet door around it
+      expect(layer[:coverage]).to be < 0.002
       whole = Truebuild::Trueview::Layer.build(base.jpegsave_buffer, png(drawn), mask: outline, surface: 'Cabinets')
       expect(whole[:coverage]).to be > 0.6
     end
