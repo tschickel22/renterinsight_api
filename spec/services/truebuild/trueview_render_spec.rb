@@ -194,53 +194,14 @@ RSpec.describe 'TrueView rendering' do
       expect(alpha.crop(150, 0, 150, 200).max).to eq(0)
     end
 
-    it "The Delilah: a pulls layer is only the pulls, so it stacks on any cabinet color" do
-      # A photo's size, so the pull is pull-sized (0.01% of it, as the Delilah's are).
-      outline = (Vips::Image.black(1200, 800) + 0).draw_rect(255, 0, 0, 800, 800, fill: true).cast(:uchar)
-      base = (Vips::Image.black(1200, 800, bands: 3) + 40).cast(:uchar)
-      drawn = (base + 2).cast(:uchar).draw_rect([220, 180, 60], 200, 200, 6, 40, fill: true) # a gold pull, a little drift elsewhere
-      layer = Truebuild::Trueview::Layer.build(base.jpegsave_buffer, png(drawn), mask: outline, surface: 'Cabinet Hardware')
-      alpha = Vips::Image.new_from_buffer(layer[:bytes], '').extract_band(3)
-      expect(alpha.getpoint(203, 220).first).to be > 200 # the pull
-      expect(alpha.getpoint(480, 600).first).to eq(0) # the cabinet door around it
-      expect(layer[:coverage]).to be < 0.002
-      whole = Truebuild::Trueview::Layer.build(base.jpegsave_buffer, png(drawn), mask: outline, surface: 'Cabinets')
-      expect(whole[:coverage]).to be > 0.6
-    end
-
-    it "The Delilah: with a pull picked, the cabinet color's own pull is filled with its door" do
-      holes = Truebuild::Trueview::PullHoles
-      white = (Vips::Image.black(400, 300, bands: 3) + 235).cast(:uchar).draw_rect([20, 20, 20], 100, 100, 6, 60, fill: true)
-      layer = white.bandjoin((Vips::Image.black(400, 300) + 255).cast(:uchar)) # the black pull it kept
-      drawn = (Vips::Image.black(400, 300) + 0).draw_rect(255, 112, 100, 5, 60, fill: true).cast(:uchar) # gold pull, 12 px over
-      near = drawn.morph(Truebuild::Trueview::Layer.disc(holes::NEAR), :dilate).cast(:uchar)
-      hole = drawn.morph(Truebuild::Trueview::Layer.disc(holes::GROW), :dilate).cast(:uchar)
-      bare = Vips::Image.new_from_buffer(holes.without(layer, hole, near), '')
-      expect(bare.getpoint(103, 130)[0]).to be > 200 # where its pull was, now door
-      expect(bare.getpoint(300, 200)[0]).to be_within(3).of(235) # the rest untouched
-    end
-
-    it 'fills a hole from the pixels around it' do
-      img = (Vips::Image.black(100, 100, bands: 3) + [200, 100, 50]).cast(:uchar).draw_rect([0, 0, 0], 40, 40, 10, 10, fill: true)
-      known = (Vips::Image.black(100, 100) + 255).cast(:uchar).draw_rect(0, 40, 40, 10, 10, fill: true)
-      filled = Truebuild::Trueview::PullHoles.fill(img, known)
-      expect(filled.getpoint(45, 45).map(&:round)).to eq([200, 100, 50])
-    end
-
-    it 'The Cedar Creek: drawer fronts the drawing repainted are not pulls' do
+    it 'The Delilah: a pulls layer is the whole cabinets as drawn, like any cabinet finish' do
+      # Cut to the pulls alone (2026-12-04) they never lined up with another
+      # color's pulls; the designer shows a cabinet color over them instead.
       outline = (Vips::Image.black(300, 200) + 0).draw_rect(255, 0, 0, 200, 200, fill: true).cast(:uchar)
-      base = (Vips::Image.black(300, 200, bands: 3) + 60).cast(:uchar)
-      drawn = base.draw_rect([190, 160, 120], 20, 100, 60, 40, fill: true) # a whole drawer front, lighter
-      layer = Truebuild::Trueview::Layer.build(base.pngsave_buffer, png(drawn), mask: outline, surface: 'Cabinet pulls')
-      expect(layer[:coverage]).to eq(0)
-    end
-
-    it "The Delilah: a cabinet's side the drawing moved is not a pull" do
-      outline = (Vips::Image.black(300, 200) + 0).draw_rect(255, 0, 0, 200, 200, fill: true).cast(:uchar)
-      base = (Vips::Image.black(300, 200, bands: 3) + 200).cast(:uchar).draw_rect([30, 30, 30], 100, 0, 4, 200, fill: true)
-      moved = (Vips::Image.black(300, 200, bands: 3) + 200).cast(:uchar).draw_rect([30, 30, 30], 102, 0, 4, 200, fill: true)
-      layer = Truebuild::Trueview::Layer.build(base.pngsave_buffer, png(moved), mask: outline, surface: 'Cabinet pulls')
-      expect(layer[:coverage]).to eq(0)
+      base = (Vips::Image.black(300, 200, bands: 3) + 40).cast(:uchar)
+      drawn = base.draw_rect([220, 180, 60], 50, 50, 6, 40, fill: true)
+      layer = Truebuild::Trueview::Layer.build(base.jpegsave_buffer, png(drawn), mask: outline)
+      expect(layer[:coverage]).to be > 0.6
     end
 
     it 'skips a surface the photo does not show, without paying for a finish drawing' do

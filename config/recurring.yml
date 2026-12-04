@@ -102,11 +102,6 @@ default: &default
     class: TruebuildFactoryRunTickJob
     queue: low
     schedule: every 5 minutes
-  # Pulls stack on any cabinet color without the photo's own pulls showing.
-  truebuild_pull_holes:
-    class: TruebuildPullHolesJob
-    queue: low
-    schedule: every 10 minutes
   champion_ims_weekly_sync:
     class: ChampionImsWeeklySyncJob
     schedule: every sunday at 2am
