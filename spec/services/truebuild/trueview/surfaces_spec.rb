@@ -149,6 +149,31 @@ RSpec.describe Truebuild::Trueview::Surfaces do
     end
   end
 
+  describe '.claimed_above' do
+    let(:src) { 'https://x/front.jpg' }
+    let(:panel) { (Vips::Image.black(200, 100) + 0).draw_rect(255, 120, 10, 60, 60, fill: true).cast(:uchar) }
+    let(:trim) { (Vips::Image.black(200, 100) + 0).draw_rect(255, 0, 40, 200, 2, fill: true).draw_rect(255, 50, 0, 2, 100, fill: true).cast(:uchar) }
+
+    def accent(img)
+      TruebuildSurfaceMask.create!(source_url: src, surface: 'gable cladding', version: described_class::VERSION,
+                                   mask_url: 'https://b/accent.png', coverage: img.avg / 255.0)
+      allow(Truebuild::Trueview).to receive(:fetch_source).and_return({ bytes: img.pngsave_buffer })
+    end
+
+    it "cuts the second cladding out of the siding (KIT's Grand Manor 6013: the navy board and batten)" do
+      accent(panel)
+      held = described_class.claimed_above(src, 'siding', 200, 100)
+      expect(held.getpoint(150, 40).first).to eq(255)
+      expect(held.getpoint(20, 40).first).to eq(0)
+      expect(described_class.claimed_above(src, 'gable cladding', 200, 100)).to be_nil
+    end
+
+    it 'leaves the siding alone when the accent outline is only trim lines' do
+      accent(trim)
+      expect(described_class.claimed_above(src, 'siding', 200, 100)).to be_nil
+    end
+  end
+
   describe '.mask_key' do
     it 'keeps staging and production outlines apart' do
       allow(ENV).to receive(:[]).and_call_original
