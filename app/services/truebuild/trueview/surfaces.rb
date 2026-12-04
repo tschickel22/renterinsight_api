@@ -315,7 +315,7 @@ module Truebuild
         description = CATEGORIES.find { |k, _, _| k == key }.last
         image = rgb(Vips::Image.new_from_buffer(source_bytes, ''))
         aspect = image.width.to_f / image.height
-        two_tone = key == 'siding' && !painter && two_tone?(source_url, source_bytes)
+        accent = key == 'siding' && !painter ? accent_outline(source_url, source_bytes) : nil
         spent = 0.0
         attempts = []
         mask = verdict = result = nil
@@ -329,7 +329,7 @@ module Truebuild
           mask = without_others(magenta(Vips::Image.new_from_buffer(result[:bytes], ''), image.width, image.height),
                                 source_url, key)
           mask = main_parts(mask, image) if MAIN_PARTS_ONLY.include?(key)
-          verdict = (mask.avg / 255.0).positive? ? check(image, mask, key, description, two_tone: two_tone) : { 'present' => false, 'fit' => 0 }
+          verdict = (mask.avg / 255.0).positive? ? check(image, mask, key, description, accent: accent) : { 'present' => false, 'fit' => 0 }
           spent += verdict['cost_usd'].to_f
           attempts << verdict
           break if !verdict['present'] || verdict['fit'].to_i >= MIN_FIT
@@ -492,26 +492,40 @@ module Truebuild
       end
 
       # A house with a second cladding (KIT's Grand Manor 6013, 2026-12-04:
-      # grey lap siding with navy board and batten). The check took the navy
-      # panels for lap siding left out and scored even the hand-fixed outline
-      # 2 ("the upper siding is missing"); told about the accent, it still did.
-      # Its retry note then had the painter take in the panels. So on such a
-      # house the accent is outlined first (it is cut out of the siding,
-      # PRECEDENCE), and the siding is judged on spill only, as floors are.
-      def two_tone?(source_url, source_bytes)
+      # grey lap siding with navy board and batten). Shown only the magenta,
+      # the check took the navy panels for lap siding left out and scored even
+      # the hand-fixed outline 2 ("the upper siding is missing"); its retry
+      # note then had the painter take in the panels. So the accent is
+      # outlined first (it is cut out of the siding, PRECEDENCE) and shown to
+      # the check in cyan: then both the hand fix and the cut trial outline
+      # scored 4, and the check named the trial's real gap (the right wall).
+      def accent_outline(source_url, source_bytes)
         accent = mask_for(source_url, source_bytes, 'gable cladding')
-        return false unless accent&.status == 'done' && accent.present?
+        return nil unless accent&.status == 'done' && accent.present?
 
-        !Tint.lines_only?(Trueview.mask_image(accent))
+        img = Trueview.mask_image(accent)
+        img = img.extract_band(0) if img.bands > 1
+        Tint.lines_only?(img) ? nil : img
       rescue Trueview::Error, Vips::Error
-        false
+        nil
       end
 
-      def check(image, mask, key, description, two_tone: false)
+      def two_tone?(source_url, source_bytes) = !accent_outline(source_url, source_bytes).nil?
+
+      ACCENT_SHOWN = ' The cyan area is a second cladding (an accent) outlined on its own: it is not siding, and ' \
+                     'leaving it out of the magenta is right. Count as missed only main siding that is neither ' \
+                     'magenta nor cyan.'
+
+      def check(image, mask, key, description, accent: nil)
         seen = presence(image, key, description)
         return seen.merge('fit' => 0) unless seen['present']
 
-        tinted = (mask > 127).ifthenelse((image * 0.4 + [153, 0, 153]).cast(:uchar), image).cast(:uchar).copy(interpretation: :srgb)
+        tinted = (mask > 127).ifthenelse((image * 0.4 + [153, 0, 153]).cast(:uchar), image).cast(:uchar)
+        if accent
+          held = (Layer.fit(accent, image.width, image.height) > 127) & (mask <= 127)
+          tinted = held.ifthenelse((image * 0.4 + [0, 153, 153]).cast(:uchar), tinted).cast(:uchar)
+        end
+        tinted = tinted.copy(interpretation: :srgb)
         result = Catalog::PriceBooks::ClaudeClient.call(
           system: 'You check outlines of home surfaces for a home configurator. A finish will be painted inside the ' \
                   'outline, so what matters is whether it would paint the right thing.',
@@ -522,12 +536,11 @@ module Truebuild
                                           'closely where light colors meet (white doors under a white counter edge, a pale wall ' \
                                           'beside a white tub surround) and at the top of the cabinets (one above the microwave ' \
                                           'or hood, ones reaching the ceiling, crown molding fitted on top of them): that is ' \
-                                          "where outlines go wrong.#{fine_overlap(key)}#{slight_miss(key)}" },
+                                          "where outlines go wrong.#{fine_overlap(key)}#{slight_miss(key)}#{ACCENT_SHOWN if accent}" },
                     { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: look(tinted) } }]
         )
         cost = Catalog::PriceBooks::ClaudeClient.cost_usd(result[:input_tokens], result[:output_tokens])
         verdict = result[:input].slice('fit', 'note', 'spills_onto', 'spill_size', 'misses', 'miss_size', 'walls')
-        verdict['two_tone'] = true if two_tone
         verdict['fit'] = strict_fit(key, verdict)
         verdict.merge('present' => true, 'cost_usd' => (cost + seen['cost_usd'].to_f).round(4))
       end
@@ -625,7 +638,7 @@ module Truebuild
       def strict_fit(key, verdict)
         fit = verdict['fit'].to_i
         onto = verdict['spills_onto'].to_s
-        return spill_only_fit(key, fit, onto, verdict['spill_size']) if MISSES_UNTRUSTED.include?(key) || verdict['two_tone']
+        return spill_only_fit(key, fit, onto, verdict['spill_size']) if MISSES_UNTRUSTED.include?(key)
 
         # Furniture standing in front of a surface (stools at an island, a chair
         # by a wall) is inside any outline of it, and the drawing leaves it as
