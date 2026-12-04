@@ -56,13 +56,41 @@ module Truebuild
         # one category with one pick on each side, not two stacked layers.
         # Pulls and knobs are their own surface, but their layer is the whole
         # cabinets as drawn: with a cabinet color picked too, the designer
-        # shows the cabinet color (with the photo's pulls).
+        # shows the drawing of that color with those pulls (combos), or the
+        # cabinet color with the photo's pulls where there is none.
         surfaces = plan.to_h do |p|
           surface = p[:selection].first&.dig('surface')
           key = Surfaces.hardware?(surface) ? 'hardware' : Surfaces.category(surface)
           [p[:option_id], key == 'refrigerator' ? 'appliances' : key]
         end
-        { photos: photos, drawing: drawing, surfaces: surfaces.compact }
+        { photos: with_combos(photos, plan, surfaces), drawing: drawing, surfaces: surfaces.compact }
+      end
+
+      # A cabinet color and pulls drawn together, per photo, as
+      # { "cabinet_option_id+pulls_option_id" => layer_url }. Drawn apart, the
+      # pulls never lined up with another color's: the Delilah's Brushed Gold
+      # Bar on Eastern White showed black round the gold (2026-12-04).
+      def with_combos(photos, plan, surfaces)
+        ids = Hash.new { |h, k| h[k] = [] }
+        plan.each do |p|
+          f = p[:selection].first or next
+          ids[[f['surface'].downcase, f['value'].downcase]] << p[:option_id]
+        end
+        sources = plan.map { |p| p[:photo] }.uniq # the photos' order in call
+        rows = TruebuildRender.done.where(purpose: 'layer', source_url: sources).where.not(layer_url: nil)
+                              .where('jsonb_array_length(selection) = 2').order(:id)
+        by_photo = Hash.new { |h, k| h[k] = {} }
+        rows.each do |r|
+          options = r.selection.map { |f| ids[[f['surface'].to_s.downcase, f['value'].to_s.downcase]].uniq }
+          cabs, pulls = options.partition { |list| list.any? { |id| surfaces[id] == 'cabinets' } }
+          next unless cabs.size == 1 && pulls.size == 1 && pulls.first.any? { |id| surfaces[id] == 'hardware' }
+
+          cabs.first.product(pulls.first).each { |c, h| by_photo[r.source_url]["#{c}+#{h}"] = r.layer_url }
+        end
+        photos.zip(sources).map do |photo, source|
+          combos = by_photo[source]
+          combos.empty? ? photo : photo.merge(combos: combos)
+        end
       end
 
       # What BuyerCatalog does not offer, as option id sets, under the
