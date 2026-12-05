@@ -122,7 +122,7 @@ RSpec.describe Truebuild::Trueview::Surfaces do
   end
 
   describe '.find!' do
-    it 'paints a floor with Lite on every try' do
+    it 'paints a floor with Lite, once' do
       photo = Vips::Image.black(40, 30, bands: 3).copy(interpretation: :srgb).jpegsave_buffer
       magenta = (Vips::Image.black(40, 30, bands: 3) + [255, 0, 255]).cast(:uchar).copy(interpretation: :srgb).pngsave_buffer
       painted = []
@@ -133,7 +133,7 @@ RSpec.describe Truebuild::Trueview::Surfaces do
       allow(described_class).to receive(:check).and_return('present' => true, 'fit' => 2) # turned down each time
       allow(Truebuild::Trueview).to receive(:store_bytes).and_return('https://b/m.png')
       described_class.find!('https://x/kitchen.jpg', photo, 'flooring')
-      expect(painted).to eq([Truebuild::Trueview::MODELS.fetch('nb2-lite')] * 3)
+      expect(painted).to eq([Truebuild::Trueview::MODELS.fetch('nb2-lite')])
     end
   end
 
@@ -176,6 +176,8 @@ RSpec.describe Truebuild::Trueview::Surfaces do
     prompt = Truebuild::Trueview.prompt(room: 'kitchen', selection: [{ 'surface' => 'Cabinets', 'value' => 'Eastern White' }])
     expect(prompt).to include('In a two tone kitchen')
     expect(Truebuild::Trueview::LayerCheck.scope('Cabinets', 'Eastern White')).to include('two tone kitchen')
+    expect(Truebuild::Trueview::LayerCheck.scope('Cabinets', 'Eastern White')).to include('correctly keeps its own finish')
+    expect(Truebuild::Trueview::LayerCheck.scope('Countertops', 'Calacatta')).not_to include('two tone')
   end
 
   it 'The South Fork: knows an outline a person made or accepted, so the automatic redo leaves it alone' do

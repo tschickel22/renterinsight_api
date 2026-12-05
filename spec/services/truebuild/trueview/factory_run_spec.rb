@@ -243,26 +243,16 @@ RSpec.describe Truebuild::Trueview::FactoryRun do
       expect(run.renders.where(status: 'rejected').count).to eq(1)
     end
 
-    it 'marks a turned-down outline due, for the drawing jobs to outline again in parallel' do
+    # Outlined once, then a person looks (OutlineReview): retries made the
+    # South Fork kitchen's outline worse, and cost each time (2026-12-04).
+    it 'leaves a turned-down outline for review rather than outlining it again' do
       mask = TruebuildSurfaceMask.create!(source_url: front, surface: 'shutters', version: Truebuild::Trueview::Surfaces::VERSION,
                                           status: 'done', coverage: 0, mask_url: 'https://b/m.png', error: 'It took in the windows.',
                                           usage: { 'attempts' => [{ 'present' => true, 'fit' => 2 }] })
       expect(Truebuild::Trueview::Surfaces).not_to receive(:find!)
-      expect(Truebuild::Trueview::Surfaces.retry_due?(mask)).to be(false)
       described_class.repair!(run.reload)
-      expect(Truebuild::Trueview::Surfaces.retry_due?(mask.reload)).to be(true)
-    end
-
-    it 'outlines again only what the budget leaves room for' do
-      masks = 2.times.map do |i|
-        TruebuildSurfaceMask.create!(source_url: front, surface: %w[shutters siding][i], version: Truebuild::Trueview::Surfaces::VERSION,
-                                     status: 'done', coverage: 0, mask_url: 'https://b/m.png', error: 'Took the windows.',
-                                     usage: { 'attempts' => [{ 'present' => true, 'fit' => 2 }], 'cost_usd' => 0.3 })
-      end
-      outline = described_class.rates(batch: run.batch?)[:outline]
-      run.update!(budget_usd: run.spent_usd + outline * 1.5)
-      described_class.repair!(run.reload)
-      expect(masks.count { |m| Truebuild::Trueview::Surfaces.retry_due?(m.reload) }).to eq(1)
+      expect(Truebuild::Trueview::Surfaces.retry_due?(mask.reload)).to be(false)
+      expect(Truebuild::Trueview::OutlineReview.waiting).to include(mask)
     end
 
     it 'does not finish while an outline is being redone for it' do

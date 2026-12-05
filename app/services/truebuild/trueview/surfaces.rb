@@ -172,6 +172,11 @@ module Truebuild
       # Lite's painting and Claude's judging both vary run to run: Bay Port's
       # backsplash scored 4 once and 2 twice. A third try costs about 5 cents.
       OUTLINE_ATTEMPTS = 3
+      # One try, then a person looks (OutlineReview). The check turned good
+      # outlines down and its own retries made them worse: the South Fork
+      # kitchen's took the dining chairs and the two tone island (2026-12-04,
+      # Tom: try once, then review; cleaner and cheaper).
+      AUTO_ATTEMPTS = 1
 
       # Paints, measures and checks the outline; a rejected outline of a
       # surface that is there is painted once more with Claude's note on what
@@ -249,7 +254,7 @@ module Truebuild
       # A batch drawing's bookkeeping, not carried onto its re-cut.
       RECUT_DROPS = %w[batch batch_claim batch_name batch_box batch_model batch_drawn awaiting_check job_id inherited_usd].freeze
 
-      OUTLINE_TRIES = 3 # outlines Claude rejects before a surface is left undrawn on a photo
+      OUTLINE_TRIES = 1 # outlined once; a turned down outline waits for review (OutlineReview), not another try
 
       # The surface is in the photo, but every attempt at its outline was
       # turned down: stored as no outline, so every color was skipped as "not
@@ -313,7 +318,7 @@ module Truebuild
         spent = 0.0
         attempts = []
         mask = verdict = result = nil
-        (painter ? [painter] * OUTLINE_ATTEMPTS : PAINT_ORDER_BY_SURFACE.fetch(key, PAINT_ORDER)).each do |painter_key|
+        (painter ? [painter] * OUTLINE_ATTEMPTS : PAINT_ORDER_BY_SURFACE.fetch(key, PAINT_ORDER).first(AUTO_ATTEMPTS)).each do |painter_key|
           spec = MODELS.fetch(painter_key)
           result = Providers::Gemini.edit(spec, { bytes: source_bytes, mime: 'image/jpeg' },
                                           paint_prompt(description, attempts.last&.dig('note') || correction), aspect: aspect)
