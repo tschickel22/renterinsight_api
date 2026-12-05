@@ -84,7 +84,10 @@ module Truebuild
                     { type: 'text', text: "Why each color was rejected:\n#{complaints.join("\n")}" }]
         )
         input = result[:input]
-        action = if input['cause'] == 'outline' && input['outline_note'].present?
+        # An outline a person made or accepted is not outlined again on a
+        # guess: the South Fork kitchen's accepted one was replaced, island
+        # and all, and every try after was turned down (2026-12-04).
+        action = if input['cause'] == 'outline' && input['outline_note'].present? && !Surfaces.by_hand?(mask)
                    redo!(mask, input['outline_note'], held.first&.usage&.dig('factory_run_id'))
                    'outlined again; its drawings are cut again'
                  else

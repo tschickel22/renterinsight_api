@@ -236,4 +236,10 @@ RSpec.describe Truebuild::Trueview::Surfaces do
     expect(prompt).to include('In a two tone kitchen')
     expect(Truebuild::Trueview::LayerCheck.scope('Cabinets', 'Eastern White')).to include('two tone kitchen')
   end
+
+  it 'The South Fork: knows an outline a person made or accepted, so the automatic redo leaves it alone' do
+    mask = TruebuildSurfaceMask.new(usage: { 'hand_made' => '2026-12-04' })
+    expect(described_class.by_hand?(mask)).to be(true)
+    expect(described_class.by_hand?(TruebuildSurfaceMask.new(usage: { 'tries' => 2 }))).to be(false)
+  end
 end

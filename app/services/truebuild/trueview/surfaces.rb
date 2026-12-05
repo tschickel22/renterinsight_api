@@ -268,6 +268,12 @@ module Truebuild
         rejected?(mask) && mask.usage['tries'].to_i + 1 < OUTLINE_TRIES
       end
 
+      # Made or accepted by a person (hand_made, hand_accepted in usage):
+      # left alone by the automatic redo (Patterns).
+      def by_hand?(mask)
+        mask.usage['hand_made'].present? || mask.usage['hand_accepted'].present?
+      end
+
       # Due for another outline now, whenever it was turned down.
       def make_due!(mask)
         mask.update_columns(updated_at: (RETRY_FAILED_AFTER + 1.minute).ago)
