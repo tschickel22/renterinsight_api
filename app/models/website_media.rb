@@ -26,10 +26,21 @@ class WebsiteMedia < ApplicationRecord
     'image' => 25.megabytes,
     'video' => 200.megabytes,
     'document' => 50.megabytes,
+    'tour' => 15.megabytes,
     'other' => 50.megabytes
   }.freeze
 
-  def self.kind_for(mime_type)
+  # A 3D home tour: one self-contained HTML file the dealer made elsewhere
+  # (Keystead's High Plains tours, written with Claude, are about 1 MB each)
+  # and shows with the site's 3D Home Tours block, which frames it sandboxed to
+  # scripts only. Recognised by extension as well as type, because browsers
+  # disagree on what they call an .html file.
+  def self.tour_upload?(filename, mime_type)
+    mime_type.to_s.start_with?('text/html') || filename.to_s.match?(/\.html?\z/i)
+  end
+
+  def self.kind_for(mime_type, filename = nil)
+    return 'tour' if tour_upload?(filename, mime_type)
     return 'image' if mime_type&.start_with?('image/')
     return 'video' if mime_type&.start_with?('video/')
     return 'document' if mime_type&.start_with?('application/pdf')
@@ -37,8 +48,8 @@ class WebsiteMedia < ApplicationRecord
     'other'
   end
 
-  def self.max_upload_bytes(mime_type)
-    MAX_UPLOAD_BYTES.fetch(kind_for(mime_type), MAX_UPLOAD_BYTES['other'])
+  def self.max_upload_bytes(mime_type, filename = nil)
+    MAX_UPLOAD_BYTES.fetch(kind_for(mime_type, filename), MAX_UPLOAD_BYTES['other'])
   end
 
   # Scopes

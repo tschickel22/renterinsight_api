@@ -68,11 +68,11 @@ class Api::V1::WebsiteMediaController < ApplicationController
     # Refused before a byte goes to S3. Without this the request buffered the
     # whole file, uploaded it, and only then hit whatever failed next , which on
     # a large video is a long wait for an error that says nothing useful.
-    limit = WebsiteMedia.max_upload_bytes(file.try(:content_type))
+    limit = WebsiteMedia.max_upload_bytes(file.try(:content_type), file.try(:original_filename))
     if file.respond_to?(:size) && file.size.to_i > limit
       return render json: {
         error: "That file is #{ActiveSupport::NumberHelper.number_to_human_size(file.size)}. " \
-               "The limit for #{WebsiteMedia.kind_for(file.try(:content_type))} files is " \
+               "The limit for #{WebsiteMedia.kind_for(file.try(:content_type), file.try(:original_filename))} files is " \
                "#{ActiveSupport::NumberHelper.number_to_human_size(limit)}."
       }, status: :payload_too_large
     end
@@ -80,7 +80,13 @@ class Api::V1::WebsiteMediaController < ApplicationController
     # Upload to S3
     begin
       s3_service = S3UploadService.new
-      s3_result = s3_service.upload(file, folder: "websites/#{@website.id}/media")
+      # A tour file is served to an iframe, so it must arrive as text/html
+      # whatever the browser labelled it; kept in its own folder so tours are
+      # easy to find in the bucket.
+      tour = WebsiteMedia.tour_upload?(file.try(:original_filename), file.try(:content_type))
+      file.content_type = 'text/html; charset=utf-8' if tour && file.respond_to?(:content_type=)
+      folder = tour ? "websites/#{@website.id}/tours" : "websites/#{@website.id}/media"
+      s3_result = s3_service.upload(file, folder: folder)
 
       # CRITICAL: Scoped to both @company AND @website
       media = @website.website_media.build(
