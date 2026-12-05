@@ -57,13 +57,13 @@ RSpec.describe 'TrueView rendering' do
       expect(Truebuild::Trueview::Surfaces.mask_for('https://x/k.jpg', photo.jpegsave_buffer, 'Kitchen cabinets')).to eq(mask)
     end
 
-    it 'paints outlines on the larger model twice, then on Lite' do
+    it 'paints an outline once, on the larger model, and leaves a turned-down one for review' do
       paints(painted)
       allow(Catalog::PriceBooks::ClaudeClient).to receive(:call) do |tool:, **|
         { input: tool[:name] == 'judge_presence' ? { 'present' => true } : { 'present' => true, 'fit' => 2 }, input_tokens: 2000, output_tokens: 50 }
       end
       Truebuild::Trueview::Surfaces.mask_for('https://x/k.jpg', photo.jpegsave_buffer, 'Cabinets')
-      expect(painters).to eq(%w[gemini-3.1-flash-image gemini-3.1-flash-image gemini-3.1-flash-lite-image])
+      expect(painters).to eq(%w[gemini-3.1-flash-image])
     end
 
     it 'drops an outline Claude judges wrong, so the surface gets no layer rather than a wrong one' do
@@ -76,20 +76,20 @@ RSpec.describe 'TrueView rendering' do
       expect(mask.present?).to be(false)
     end
 
-    it "paints a rejected outline again with Claude's note, and keeps the second if it passes" do
+    it "paints an outline again, when a review asks, with the note on what was wrong" do
       prompts = []
       allow(Truebuild::Trueview::Providers::Gemini).to receive(:edit) do |_spec, _src, prompt, **|
         prompts << prompt
         { bytes: png(painted), mime: 'image/png', model: 'lite', usage: { 'prompt_tokens' => 0, 'output_tokens' => 1000 } }
       end
-      verdicts = [{ 'present' => true, 'fit' => 2, 'note' => 'It included the microwave.' }, { 'present' => true, 'fit' => 5 }]
+      allow(Truebuild::Trueview).to receive(:store_bytes).and_return('https://b/m.png')
       allow(Catalog::PriceBooks::ClaudeClient).to receive(:call) do |tool:, **|
-        { input: tool[:name] == 'judge_presence' ? { 'present' => true } : verdicts.shift, input_tokens: 2000, output_tokens: 50 }
+        { input: tool[:name] == 'judge_presence' ? { 'present' => true } : { 'present' => true, 'fit' => 5 }, input_tokens: 2000, output_tokens: 50 }
       end
-      mask = Truebuild::Trueview::Surfaces.mask_for('https://x/k.jpg', photo.jpegsave_buffer, 'Backsplash')
+      mask = Truebuild::Trueview::Surfaces.find!('https://x/k.jpg', photo.jpegsave_buffer, 'backsplash', correction: 'It included the microwave.')
       expect(prompts.last).to include('A previous attempt was wrong: It included the microwave.')
       expect(mask.coverage.to_f).to be > 0
-      expect(mask.usage['attempts'].map { |a| a['fit'] }).to eq([2, 5])
+      expect(mask.usage['attempts'].map { |a| a['fit'] }).to eq([5])
     end
 
     it 'keeps an accepted outline across a version bump when its description has not changed' do
@@ -149,21 +149,14 @@ RSpec.describe 'TrueView rendering' do
       expect(fit.call('cabinets', 'fit' => 3, 'spills_onto' => 'furniture or decor', 'spill_size' => 'clear', 'misses' => 'none')).to eq(4)
     end
 
-    it 'outlines again, told why, a surface whose outline Claude turned down, a few times' do
+    it 'leaves a surface whose outline Claude turned down for review, not another paid try' do
       turned_down = TruebuildSurfaceMask.create!(source_url: 'https://x/k.jpg', surface: 'cabinets', version: Truebuild::Trueview::Surfaces::VERSION,
                                                  status: 'done', coverage: 0, mask_url: 'https://b/m.png', error: 'It took the counter edge.',
-                                                 usage: { 'attempts' => [{ 'present' => true, 'fit' => 3 }] })
-      expect(Truebuild::Trueview::Surfaces.retry_due?(turned_down)).to be(false) # too soon
-      turned_down.update_columns(updated_at: 1.hour.ago)
-      expect(Truebuild::Trueview::Surfaces.retry_due?(turned_down)).to be(true)
-      expect(Truebuild::Trueview::Surfaces).to receive(:find!)
-        .with('https://x/k.jpg', 'bytes', 'cabinets', correction: 'It took the counter edge.', tries: 1).and_return(:fresh)
-      expect(Truebuild::Trueview::Surfaces.mask_for('https://x/k.jpg', 'bytes', 'Cabinets')).to eq(:fresh)
-
-      last_try = TruebuildSurfaceMask.create!(source_url: 'https://x/k2.jpg', surface: 'cabinets', version: Truebuild::Trueview::Surfaces::VERSION,
-                                              status: 'done', coverage: 0, mask_url: 'https://b/m.png', updated_at: 1.hour.ago,
-                                              usage: { 'attempts' => [{ 'present' => true, 'fit' => 3 }], 'tries' => 2 })
-      expect(Truebuild::Trueview::Surfaces.retry_due?(last_try)).to be(false)
+                                                 updated_at: 1.hour.ago, usage: { 'attempts' => [{ 'present' => true, 'fit' => 3 }] })
+      expect(Truebuild::Trueview::Surfaces.retry_due?(turned_down)).to be(false)
+      expect(Truebuild::Trueview::Surfaces).not_to receive(:find!)
+      expect(Truebuild::Trueview::Surfaces.mask_for('https://x/k.jpg', 'bytes', 'Cabinets')).to eq(turned_down)
+      expect(Truebuild::Trueview::OutlineReview.waiting).to eq([turned_down])
     end
 
     it 'lets one job outline a surface again while the others skip it' do

@@ -91,6 +91,7 @@ module Truebuild
         end
         text += fridge_layout(OptionLook.style(value.to_s)) if OptionLook.fridge?(surface, value) && surface.to_s.match?(OptionLook::APPLIANCES)
         text += BLACK_STAINLESS if value.to_s.match?(/black\s*(stainless|ss\b)/i)
+        text += TWO_TONE if Surfaces.category(surface) == 'cabinets'
         text = "#{text} If the photo already showed this finish, little or no change is correct (score 4 or 5). An appliance " \
                'package may leave the range hood as it was.'
         return "#{text} #{PULLS_TOO % { pulls: pulls }}" if pulls
@@ -102,6 +103,11 @@ module Truebuild
                   '%<pulls>s, so pulls that look different from the photo\'s are correct. They stay one per place the photo ' \
                   'has one: a pull where the photo has none, a doubled, missing or half drawn pull, or a pull still in the ' \
                   'old finish is clearly wrong: score 2. Anything else added (a new object) is clearly wrong: score 2.'
+
+      # The South Fork's kitchen (2026-12-04): painted cabinets round a wood
+      # island, which keeps its wood. The check held every color back for it.
+      TWO_TONE = ' In a two tone kitchen, an island base in a different finish from the other cabinets (wood under ' \
+                 'painted cabinets) correctly keeps its own finish: that is not a flaw.'
 
       # French door and side-by-side are the same full-width box and Tom is
       # fine showing one for the other: the image model seldom redraws the
