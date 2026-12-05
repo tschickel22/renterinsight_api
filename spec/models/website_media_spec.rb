@@ -114,5 +114,14 @@ RSpec.describe WebsiteMedia, type: :model do
     it 'falls back for a type it does not know' do
       expect(described_class.max_upload_bytes(nil)).to eq(50.megabytes)
     end
+
+    # Keystead at Wheatland, 2026-12-05: their High Plains 3D tours are single
+    # HTML files of about 1 MB, uploaded for the 3D Home Tours block.
+    it 'treats an html file as a tour, however the browser labelled it' do
+      expect(described_class.kind_for('text/html', 'high-plains-2049-3d-tour.html')).to eq('tour')
+      expect(described_class.kind_for('application/octet-stream', 'high-plains-2049-3d-tour.html')).to eq('tour')
+      expect(described_class.max_upload_bytes('text/html', 'tour.html')).to eq(15.megabytes)
+      expect(described_class.kind_for('image/png', 'photo.png')).to eq('image')
+    end
   end
 end
