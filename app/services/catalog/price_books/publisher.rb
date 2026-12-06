@@ -38,6 +38,8 @@ module Catalog
           counts['plants_labelled'] = Plants.label_series(@book).size
           # A series a platform admin retired stays retired through a new book.
           counts['retired_kept'] = Catalog::RetiredSeries.apply!(@book.factory)
+          # So does a model an admin took out of TrueBuild (Truebuild::CatalogReviews).
+          counts['removed_kept'] = Truebuild::CatalogReviews.apply_removed!
           Truebuild::PriceBookNotifier.hold_for_review(@book)
           link_inventory
         end

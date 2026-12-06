@@ -19,6 +19,11 @@ module Truebuild
       since = last_digest_at || now - 1.day
       report = collect(since, now).merge(factories: FactoryReadiness.stage_changes!)
       notify!(report, since) if report[:homes].any? || report[:models].any? || report[:factories].any?
+      begin
+        CatalogReviews.sweep!(since, now) # the questions: build it, take it out (emailed)
+      rescue StandardError => e
+        Rails.logger.warn("CatalogReviews sweep: #{e.message}")
+      end
       Setting.set('platform', nil, MARK, now.iso8601(6))
       report
     end

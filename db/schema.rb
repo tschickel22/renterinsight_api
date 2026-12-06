@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.0].define(version: 2026_12_01_120000) do
+ActiveRecord::Schema[8.0].define(version: 2026_12_06_200000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
   enable_extension "vector"
@@ -8390,6 +8390,26 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_01_120000) do
     t.index ["company_id", "source_type", "source_id"], name: "idx_on_company_id_source_type_source_id_ac014cffc1", unique: true
     t.index ["company_id"], name: "index_truebuild_addons_on_company_id"
     t.index ["manufacturer_id"], name: "index_truebuild_addons_on_manufacturer_id"
+  end
+
+  create_table "truebuild_catalog_reviews", force: :cascade do |t|
+    t.string "kind", null: false
+    t.string "subject_key", null: false
+    t.bigint "catalog_plan_variant_id"
+    t.bigint "catalog_source_id"
+    t.string "name", null: false
+    t.jsonb "company_ids", default: [], null: false
+    t.jsonb "vehicle_ids", default: [], null: false
+    t.jsonb "details", default: {}, null: false
+    t.string "status", default: "pending", null: false
+    t.bigint "decided_by_id"
+    t.datetime "decided_at"
+    t.bigint "factory_run_id"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["catalog_plan_variant_id"], name: "index_truebuild_catalog_reviews_on_catalog_plan_variant_id"
+    t.index ["status", "kind"], name: "index_truebuild_catalog_reviews_on_status_and_kind"
+    t.index ["subject_key"], name: "index_truebuild_catalog_reviews_on_subject_key"
   end
 
   create_table "truebuild_designs", force: :cascade do |t|

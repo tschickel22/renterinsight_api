@@ -70,6 +70,8 @@ class NotificationPreference < ApplicationRecord
     # every one of them is exactly the spam we are trying to avoid.
     broadcast_message: { in_app: true, email: false, sms: false, push: false },
     system_alert: { in_app: true, email: true, sms: false, push: true },
+    # Catalog feed changes for TrueBuild wait for a platform admin's answer (Truebuild::CatalogReviews).
+    truebuild_catalog_review: { in_app: true, email: true, sms: false },
 
     # Communications notifications
     sms_reply_received: { in_app: true, email: true, sms: false, push: true },
