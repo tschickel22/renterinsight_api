@@ -79,6 +79,28 @@ class User < ApplicationRecord
   scope :platform_admins,  -> { where(role: %w[platform_admin super_admin]) }
   
   # Virtual attribute for full name (backward compatibility with 'name' field)
+  # How the lead, contact, account and deal lists open after this person
+  # signs in to a company: 'mine', 'all', or nil (each list as they left it).
+  # Kept with their saved list filters (Api::V1::ListFiltersController).
+  LISTS_OPEN_ON = %w[mine all].freeze
+
+  def lists_open_on(company_id)
+    v = list_filter_preferences.to_h.dig(company_id.to_s, 'general', 'lists_open_on')
+    LISTS_OPEN_ON.include?(v) ? v : nil
+  end
+
+  def set_lists_open_on!(company_id, value)
+    value = value.presence
+    raise ArgumentError, 'Lists open on must be mine, all or blank' if value && !LISTS_OPEN_ON.include?(value)
+
+    with_lock do
+      all = list_filter_preferences.to_h.deep_dup
+      mine = (all[company_id.to_s] ||= {})
+      mine['general'] = value ? { 'lists_open_on' => value } : {}
+      update_columns(list_filter_preferences: all, updated_at: Time.current)
+    end
+  end
+
   def name
     if first_name.present? && last_name.present?
       "#{first_name} #{last_name}"
