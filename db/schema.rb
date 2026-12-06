@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.0].define(version: 2026_12_06_200000) do
+ActiveRecord::Schema[8.0].define(version: 2026_12_06_210500) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
   enable_extension "vector"
@@ -1601,6 +1601,8 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_06_200000) do
     t.datetime "updated_at", null: false
     t.bigint "deal_id"
     t.bigint "project_id"
+    t.datetime "receipt_emailed_at"
+    t.string "receipt_emailed_to"
     t.index ["account_id"], name: "index_cash_receipts_on_account_id"
     t.index ["bank_account_id"], name: "index_cash_receipts_on_bank_account_id"
     t.index ["company_id", "receipt_number"], name: "index_cash_receipts_on_company_id_and_receipt_number", unique: true, where: "(receipt_number IS NOT NULL)"

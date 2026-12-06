@@ -13,10 +13,17 @@ module Api
     #
     # Impersonating: reads work, saves are skipped, so looking at a rep's screen
     # never rewrites their filters.
+    #
+    # The 'general' list holds the person's own setting for how every list
+    # opens after a login (My Settings, "Lists open on"):
+    #   lists_open_on: 'mine' | 'all' | absent (each list as it was left)
+    # Small dealers give admin rights to reps who sell, so the default stays
+    # each list's own; an owner who wants to see everything sets 'all'.
     class ListFiltersController < ApplicationController
       before_action :set_company_scope
 
-      LISTS = %w[leads contacts accounts deals].freeze
+      LISTS = %w[leads contacts accounts deals general].freeze
+      LISTS_OPEN_ON = %w[mine all].freeze
       MAX_KEYS = 40
       MAX_VALUE = 1000
 
@@ -30,6 +37,10 @@ module Api
         return render(json: { ok: true, saved: false }) if impersonating?
 
         values = sanitize(params[:values])
+        if list == 'general'
+          values = values.slice('lists_open_on')
+          values.delete('lists_open_on') unless LISTS_OPEN_ON.include?(values['lists_open_on'])
+        end
         user = current_user
         user.with_lock do
           all = (user.list_filter_preferences || {}).deep_dup

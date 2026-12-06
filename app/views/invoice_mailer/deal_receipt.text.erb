@@ -1,0 +1,23 @@
+<%= @company.name %>
+
+PAYMENT RECEIVED
+
+<% if @contact&.first_name.present? %>Hi <%= @contact.first_name %>,<% else %>Hello,<% end %>
+
+Thank you. We received your payment of <%= number_to_currency(@receipt.amount) %>.<% if @deposit %> It is held as a deposit toward your home purchase.<% end %>
+
+Receipt number: <%= @receipt.receipt_number %>
+Date received: <%= @receipt.receipt_date&.strftime('%B %-d, %Y') %>
+Payment method: <%= @receipt.payment_method.to_s.humanize %>
+<% if @receipt.reference_number.present? %>Reference: <%= @receipt.reference_number %>
+<% end %>Amount: <%= number_to_currency(@receipt.amount) %>
+Total received to date: <%= number_to_currency(@total_received) %>
+<% if @invoice %>Remaining balance: <%= number_to_currency(@invoice.amount_due) %>
+<% end %>
+
+If you have any questions about this payment, please contact us.
+
+<%= @company.name %>
+<% if @location.present? && @location.try(:phone).present? %>Phone: <%= @location.phone %>
+<% end %><% if @location.present? && @location.try(:email).present? %>Email: <%= @location.email %>
+<% end %>
