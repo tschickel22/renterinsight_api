@@ -88,9 +88,41 @@ class DealPaymentService
       receipt.amount_applied = applied
       receipt.amount_unapplied = entry.amount - applied
       receipt.save!
+      carry_to_deal_terms!(receipt) unless invoice
     end
     DealInvoiceService.refresh_draws!(invoice.reload) if invoice
     receipt
+  end
+
+  # Everything received on the deal: deposits and payments, posted.
+  def received_total
+    @company.cash_receipts.posted.not_deleted.where(deal_id: @deal.id).sum(:amount).to_d
+  end
+
+  # A deposit taken before there is a Deal Sheet becomes the contract's down
+  # payment, so the sheet starts from the money already in hand instead of
+  # $0. Weekly deposits keep raising it. It is written only while the down
+  # payment is blank or still the figure deposits put there (remembered in
+  # sale_details 'down_payment_from_deposits'): a figure a rep typed is theirs.
+  # Once a Deal Sheet exists it is never written here: the sheet is the
+  # contract, and it shows the deposits beside its down payment instead.
+  # The first deposit's date fills Sale Details "Deposit received on".
+  def carry_to_deal_terms!(receipt)
+    @deal.reload
+    details = @deal.sale_details.to_h.dup
+    updates = {}
+    unless @deal.home_builds.exists?
+      current = @deal.contract_down_payment.to_d
+      auto = details['down_payment_from_deposits']
+      if current.zero? || (auto && current == auto.to_d)
+        total = received_total
+        updates[:contract_down_payment] = total
+        details['down_payment_from_deposits'] = total.to_s('F')
+      end
+    end
+    details['deposit_received_on'] ||= receipt.receipt_date.iso8601
+    updates[:sale_details] = details if details != @deal.sale_details.to_h
+    @deal.update_columns(updates.merge(updated_at: Time.current)) if updates.any?
   end
 
   # The deal's invoice, made now if the deal is approved but never got one.

@@ -79,4 +79,40 @@ RSpec.describe 'Deal payment receipts', type: :request do
     expect(text).to include('$250.00', 'Total received to date: $350.00', 'held as a deposit')
     expect(mail.html_part.body.to_s).not_to match(/[–—]/)
   end
+
+  describe 'deposits and the deal sheet' do
+    it 'fills the down payment from deposits while there is no Deal Sheet, and keeps raising it' do
+      take(100, Date.current - 7)
+      expect(deal.reload.contract_down_payment.to_d).to eq(100)
+      expect(deal.sale_details['deposit_received_on']).to eq((Date.current - 7).iso8601)
+      take(100, Date.current)
+      expect(deal.reload.contract_down_payment.to_d).to eq(200)
+      expect(deal.sale_details['deposit_received_on']).to eq((Date.current - 7).iso8601)
+    end
+
+    it 'never overwrites a down payment a rep typed' do
+      deal.update!(contract_down_payment: 5000)
+      take(100, Date.current)
+      expect(deal.reload.contract_down_payment.to_d).to eq(5000)
+    end
+
+    it 'stops following deposits once a rep changes the figure' do
+      take(100, Date.current)
+      deal.update!(contract_down_payment: 2500)
+      take(100, Date.current)
+      expect(deal.reload.contract_down_payment.to_d).to eq(2500)
+    end
+
+    it 'shows what is owed: the down payment still due and the balance on the deal' do
+      deal.update!(contract_down_payment: 5000)
+      take(300, Date.current)
+      get "/api/v1/deals/#{deal.id}/funding", headers: headers
+      owed = body['owed']
+      expect(owed['basis']).to eq('deal')
+      expect(owed['down_payment']).to eq(5000.0)
+      expect(owed['down_payment_due']).to eq(4700.0)
+      expect(owed['outstanding']).to eq(99_700.0)
+    end
+  end
 end
+
