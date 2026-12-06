@@ -206,6 +206,11 @@ module Truebuild
       # A factory run's repair draws on a larger model; the row stays keyed
       # to the buyer's model so buyers find the layer.
       spec = MODELS.fetch(render.usage['draw_with'].presence || render.model_key)
+      # This photo's surface keeps failing (Screening): not paid for again.
+      if Screening.skip?(render)
+        render.update!(status: 'skipped', error: 'Not drawn: this photo keeps failing for this surface', cost_usd: 0)
+        return nil
+      end
       source = fetch_source(render.source_url)
       mask = nil
       if render.purpose == 'layer'
