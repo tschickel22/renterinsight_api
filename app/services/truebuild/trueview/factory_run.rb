@@ -371,6 +371,9 @@ module Truebuild
         unpicked = PhotoChoice.needs_pick?(variant)
         missing = unpicked ? [] : buyer.missing(plan)
         fresh = unpicked ? plan.uniq { |p| [p[:photo], p[:key]] } : missing.reject { |_, old| old }.map(&:first)
+        # Photos that keep failing for a surface are skipped unpaid (Screening), so not counted.
+        failing = Screening.failing(photos.map(&:last))
+        fresh = fresh.reject { |p| failing.include?([p[:photo], p[:selection].first['surface']]) } if failing.any?
         # Drawn under an older cut: cut again on the current outline, paying only for its check.
         recut_ids = missing.select { |_, old| old }.map { |p, _| [p[:photo], p[:key], p[:prompt]] }.reject { |id| seen.include?(id) }
         seen.merge(recut_ids)
