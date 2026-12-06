@@ -106,6 +106,9 @@ articles:
 
       Who is buying is set on the deal, not here. See [People on a deal](deal-people).
 
+      ### Copying an address to deals and contacts
+      When an address is added or changed on an account, click **Copy to deals & contacts** in the address section. Pick billing, shipping or both, untick any record that should keep its own address, and click **Update**. Only open deals are offered. See [How it works: accounts](how-it-works-accounts).
+
       ### Related records
       Each account shows:
       - **Deals**: every open and closed deal
@@ -126,6 +129,9 @@ articles:
 
       ### Searching and filtering
       Search the account list by name, email or phone. Filters narrow it by type, status, owner and followers.
+
+      ### My or All
+      The list's **My** and **All** switch shows the accounts you own or follow, or everyone's. Pick which one it opens on under **My Settings**, **Lists open on**.
 
       ### Duplicates
       On an account, click **Find & Merge Duplicates** to find accounts that look like the same customer and merge them, keeping their history.
@@ -176,6 +182,12 @@ articles:
 
       ### Editing in place
       On the contact's page, click any field to change it. Changes save as you go and are logged in the history.
+
+      ### Copying an address to deals and contacts
+      When an address is added or changed, click **Copy to deals & contacts** in the address section. It lists the person's open deals, their account and the account's other contacts. Pick billing, delivery or both (or say the home goes to the billing address), untick any record that should keep its own, and click **Update**. See [How it works: contacts](how-it-works-contacts).
+
+      ### My or All
+      The list's **My** and **All** switch shows the contacts you own or follow, or everyone's. Pick which one it opens on under **My Settings**, **Lists open on**.
 
       ### Tags and custom fields
       Tags group contacts loosely; filter and segment by them. Custom fields (set up in **Company Settings > Custom Fields**) add structured details such as referral source or birthday.

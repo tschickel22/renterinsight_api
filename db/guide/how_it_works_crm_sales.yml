@@ -37,6 +37,16 @@ articles:
 
       You are told when someone else assigns you a lead. A status change notifies the owner and followers, except whoever made it.
 
+      ## Which list opens
+
+      The **Leads**, **Contacts**, **Accounts** and **Deals** lists each have a **My** and **All** switch. **My** is the records you own or follow. How the lists open after you sign in is your own setting, under your profile (**My Settings**), **Lists open on**:
+
+      - **The way I left them**: each list remembers My or All from last time. Deals start on My.
+      - **My records**: every list opens on yours.
+      - **All records**: every list opens on everyone's records you can see.
+
+      An admin can set it for someone in **Company Settings > Users**, **Edit User**. It is not tied to the role, so a rep with admin rights can still open on their own records. You can switch between My and All on any list at any time.
+
       ## Statuses
 
       Each company keeps its own list on the **Lead Statuses** tab. A status marked **Dead-end** is left out of **All Active**. Deleting a status that leads still use only hides it from new choices.
@@ -83,6 +93,24 @@ articles:
 
       Admins see every account. Someone limited to certain locations sees accounts at those locations, accounts with no location, and any account they follow. The location picker at the top narrows the list further.
 
+      ## Copying an address
+
+      An address is copied from a lead once, when it converts. One added or corrected later stays where it was typed until you copy it. In the address section, **Copy to deals & contacts** opens a window that lists the account's open deals, with the address each one has now:
+
+      - Tick **Billing**, **Shipping (homesite)** or both. Tick **The home goes to the billing address** when the buyer lives where the home is going; the billing address then goes into the delivery fields too.
+      - Untick any record that should keep its own address. Records that already match are greyed out.
+      - **Update** changes only the records you picked. Closed deals are never offered, since their address is on signed paperwork.
+
+      ## Which list opens
+
+      The **Leads**, **Contacts**, **Accounts** and **Deals** lists each have a **My** and **All** switch. **My** is the records you own or follow. How the lists open after you sign in is your own setting, under your profile (**My Settings**), **Lists open on**:
+
+      - **The way I left them**: each list remembers My or All from last time. Deals start on My.
+      - **My records**: every list opens on yours.
+      - **All records**: every list opens on everyone's records you can see.
+
+      An admin can set it for someone in **Company Settings > Users**, **Edit User**. It is not tied to the role, so a rep with admin rights can still open on their own records. You can switch between My and All on any list at any time.
+
       ## Deleting
 
       Deleting an account takes it out of your lists. Its contacts and deals are not deleted with it.
@@ -125,6 +153,24 @@ articles:
 
       Admins see everyone. Someone limited to certain locations sees contacts at those locations and contacts they follow in the list. They can also open a contact that has no location. One account's **Contacts** tab shows all of that account's people.
 
+      ## Copying an address
+
+      An address is copied from a lead once, when it converts. One added or corrected later stays where it was typed until you copy it. In the address section, **Copy to deals & contacts** opens a window that lists the open deals, the account and the account's other contacts, with the address each one has now:
+
+      - Tick **Billing**, **Delivery (homesite)** or both. Tick **The home goes to the billing address** when the buyer lives where the home is going; the billing address then goes into the delivery fields too.
+      - Untick any record that should keep its own address. Records that already match are greyed out.
+      - **Update** changes only the records you picked. Closed deals are never offered, since their address is on signed paperwork.
+
+      ## Which list opens
+
+      The **Leads**, **Contacts**, **Accounts** and **Deals** lists each have a **My** and **All** switch. **My** is the records you own or follow. How the lists open after you sign in is your own setting, under your profile (**My Settings**), **Lists open on**:
+
+      - **The way I left them**: each list remembers My or All from last time. Deals start on My.
+      - **My records**: every list opens on yours.
+      - **All records**: every list opens on everyone's records you can see.
+
+      An admin can set it for someone in **Company Settings > Users**, **Edit User**. It is not tied to the role, so a rep with admin rights can still open on their own records. You can switch between My and All on any list at any time.
+
       ## On deals
 
       The person's role belongs to each deal, not to the contact. Their name, email and phone are read from the contact, so fix them on the contact and the deal, the Deal Sheet and agreements follow. See [People on a deal](deal-people).
@@ -165,6 +211,14 @@ articles:
 
       The **Buyers** card holds the Buyer, Co-Buyers, Co-Signers and Guarantors. A Co-Buyer must be a contact on the deal's account, and cannot be the Buyer too. See [People on a deal](deal-people).
 
+      ## Deposits and payments
+
+      **Record Deposit** at the top of the deal takes money before approval; after approval it reads **Record Payment**. Every one is listed, with its date and receipt, on the **Payments Received** card on the deal's **Overview**. See [How it works: customer deposits and down payments on a deal](how-it-works-customer-deposits).
+
+      ## Addresses
+
+      A deal has its own billing and delivery address, copied from the lead when it converts. When the customer's address changes later, copy it from the contact or account with **Copy to deals & contacts** (see [How it works: contacts](how-it-works-contacts)).
+
       ## When a deal closes won
 
       Moving a deal to a won stage, any way (board, **Edit Deal**, the API), does this:
@@ -188,6 +242,16 @@ articles:
       ## Signed paperwork
 
       Once the Deal Sheet is signed or out for signature, the trade and payment figures cannot be changed on the deal. Unlock the sheet first.
+
+      ## Which list opens
+
+      The **Leads**, **Contacts**, **Accounts** and **Deals** lists each have a **My** and **All** switch. **My** is the records you own or follow. How the lists open after you sign in is your own setting, under your profile (**My Settings**), **Lists open on**:
+
+      - **The way I left them**: each list remembers My or All from last time. Deals start on My.
+      - **My records**: every list opens on yours.
+      - **All records**: every list opens on everyone's records you can see.
+
+      An admin can set it for someone in **Company Settings > Users**, **Edit User**. It is not tied to the role, so a rep with admin rights can still open on their own records. You can switch between My and All on any list at any time.
 
       ## Deleting
 
