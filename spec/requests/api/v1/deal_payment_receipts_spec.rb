@@ -114,5 +114,25 @@ RSpec.describe 'Deal payment receipts', type: :request do
       expect(owed['outstanding']).to eq(99_700.0)
     end
   end
+
+  # Coastal Breeze, 2026-12-06: the deposit window refused a bank account only
+  # after it was picked. The list now says which accounts can take customer money.
+  it 'says which bank accounts can take a deposit' do
+    ar = company.chart_of_accounts.create!(account_number: '1199', name: 'AR clearing', account_type: 'asset',
+                                           sub_type: 'accounts_receivable', is_header: false)
+    good = bank
+    unlinked = company.bank_accounts.create!(bank_name: 'Unlinked', account_type: 'checking', account_purpose: 'sync_only')
+    on_ar = company.bank_accounts.create!(bank_name: 'Wrong', account_type: 'checking', account_purpose: 'sync_only', chart_of_account: ar)
+    card = company.bank_accounts.create!(bank_name: 'Visa', account_type: 'credit_card', account_purpose: 'sync_only', chart_of_account: bank_gl)
+
+    get '/api/v1/bank_accounts', headers: headers
+    expect(response).to have_http_status(:ok), response.body
+    problems = body['bank_accounts'].to_h { |b| [b['id'], b['deposit_problem']] }
+    expect(problems[good.id]).to be_nil
+    expect(problems[unlinked.id]).to include("isn't linked")
+    expect(problems[on_ar.id]).to include('receivables')
+    expect(problems[card.id]).to include('credit card')
+  end
+
 end
 

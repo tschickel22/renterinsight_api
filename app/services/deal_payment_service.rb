@@ -50,9 +50,18 @@ class DealPaymentService
   # Why money can't be deposited to this bank account, or nil. One linked to
   # receivables (staging's Summit Park "Chase" points at 1110) would post
   # Dr AR / Cr AR: the customer's payment would never show as received.
+  #
+  # Only an account that holds cash takes customer money: a credit card, or
+  # one linked to a liability (production had 2 cards on 2100-style accounts),
+  # would book the deposit as less owed on the card.
   def self.bank_problem(company, bank)
+    return "#{bank.bank_name} is a credit card. Customer money goes into a checking or savings account." if bank.account_type == 'credit_card'
+
     gl = bank.chart_of_account
-    return "#{bank.bank_name} isn't linked to a ledger account. Link it under Accounting > Bank Accounts." unless gl
+    return "#{bank.bank_name} isn't linked to a ledger account. Link it from its menu under Accounting > Bank Transactions." unless gl
+    unless gl.account_type == 'asset'
+      return "#{bank.bank_name} is linked to #{gl.account_number} #{gl.name}, which is not a cash account. Link it to its cash account from its menu under Accounting > Bank Transactions."
+    end
 
     ar_id = AccountingSettings.for_company(company).default_ar_account_id
     if gl.sub_type == 'accounts_receivable' || gl.id == ar_id
