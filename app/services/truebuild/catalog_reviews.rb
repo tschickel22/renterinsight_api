@@ -20,16 +20,16 @@ module Truebuild
     module_function
 
     FEEDS = NewHomes::FEEDS.keys
+    IN_STOCK = (Vehicle::ON_LOT_STATUSES - ['sold']).freeze # a built home on a lot, not one to order
     REMOVED_KEY = 'truebuild_removed_models' # platform Setting: variant ids an admin took out of TrueBuild
 
-    # From the daily digest's window. Returns the reviews it opened.
+    # From the daily digest's window. Returns the reviews it opened; the
+    # digest's one email carries them (NewHomes.notify!).
     def sweep!(since, now)
       customers = customer_factories
       return [] if customers.empty?
 
-      opened = new_homes(since, now, customers) + removed_homes(since, now, customers)
-      notify!(opened) if opened.any?
-      opened
+      new_homes(since, now, customers) + removed_homes(since, now, customers)
     end
 
     # { company_id => [factory ids given to it] } for every dealer with TrueBuild.
@@ -68,8 +68,9 @@ module Truebuild
       gone = gone.select { |h| counts?(h, customers) && h.catalog_plan_variant.status == 'active' }
       gone.group_by(&:catalog_plan_variant).filter_map do |variant, list|
         key = "variant:#{variant.id}"
-        # Still on some TrueBuild dealer's lot from a feed: nothing to ask.
+        # Still on some TrueBuild dealer's lot from a feed, or one is in stock somewhere: nothing to ask.
         next if Vehicle.where(source: FEEDS, is_deleted: false, catalog_plan_variant_id: variant.id, company_id: customers.keys).exists?
+        next if in_stock?(variant)
         next if last_asked(key)&.kind == 'removed'
 
         TruebuildCatalogReview.create!(
@@ -168,6 +169,32 @@ module Truebuild
       review.update!(status: 'pending', decided_by: nil, decided_at: nil)
     end
 
+    # A home of the model built and on some dealer's lot: it stays in
+    # TrueBuild and on price books whatever the feeds and books say.
+    def in_stock?(variant)
+      Vehicle.where(catalog_plan_variant_id: variant.id, is_deleted: false, status: IN_STOCK).exists?
+    end
+
+    # A price book dropped a model: TrueBuild and the lots follow it, so a
+    # model that cannot be ordered is not offered to order anywhere. Its
+    # to-order homes from the feeds leave the dealers' lots (not one a dealer
+    # worked on: priced, on a deal, given a status). A home of it in stock
+    # keeps the model in TrueBuild. Returns :kept_in_stock or :discontinued.
+    def book_removed!(variant)
+      orderable = Vehicle.where(catalog_plan_variant_id: variant.id, is_deleted: false, source: FEEDS, status: 'available_to_order')
+      orderable.find_each do |home|
+        next if home.has_dealer_activity? || home.sale_price.to_f.positive?
+
+        home.update_columns(is_deleted: true, deleted_at: Time.current)
+      end
+      TruebuildCatalogReview.pending.where(subject_key: "variant:#{variant.id}")
+                            .update_all(status: 'resolved', decided_at: Time.current, updated_at: Time.current)
+      return :kept_in_stock if in_stock?(variant)
+
+      variant.update!(status: 'discontinued')
+      :discontinued
+    end
+
     # After a price book publish, which makes every model it prices active
     # again: a model an admin removed stays removed.
     def apply_removed!
@@ -177,26 +204,27 @@ module Truebuild
       CatalogPlanVariant.where(id: ids, status: 'active').update_all(status: 'discontinued', updated_at: Time.current)
     end
 
-    def notify!(reviews)
+    # For the digest's email.
+    def title_part(reviews)
       added = reviews.count { |r| r.kind == 'new' }
       gone = reviews.size - added
       parts = []
-      parts << "#{added} new #{'model'.pluralize(added)} to build or skip" if added.positive?
-      parts << "#{gone} #{'model'.pluralize(gone)} the feeds removed" if gone.positive?
-      needed = reviews.count { |r| r.kind == 'new' && r.details['finishes'] == 'needed' }
-      lines = ["The catalog feeds changed what TrueBuild dealers carry: #{parts.join(' and ')}."]
-      lines << "#{needed} #{needed == 1 ? 'needs' : 'need'} the factory's finishes from you (no decor sheet loaded)." if needed.positive?
-      lines << "Names: #{NewHomes.listed(reviews.map(&:name))}."
-      lines << 'Nothing is built or removed until you answer.'
-      User.where(role: %w[platform_admin super_admin], deleted_at: nil).find_each do |user|
-        NotificationService.create(
-          recipient: user, notification_type: :truebuild_catalog_review, title: "Catalog changes to review: #{parts.join(', ')}",
-          message: lines.join(' '), action_url: '/settings?tab=catalog-changes', action_text: 'Review catalog changes',
-          company_id: user.company_id, deliver_now: true, metadata: { 'review_ids' => reviews.map(&:id) }
-        )
-      rescue StandardError => e
-        Rails.logger.warn("CatalogReviews notice to user #{user.id}: #{e.message}")
-      end
+      parts << "#{added} #{'model'.pluralize(added)} to build or skip" if added.positive?
+      parts << "#{gone} #{'model'.pluralize(gone)} to remove or keep" if gone.positive?
+      parts.join(' and ')
+    end
+
+    def lines(reviews)
+      return [] if reviews.empty?
+
+      added = reviews.select { |r| r.kind == 'new' }
+      gone = reviews.select { |r| r.kind == 'removed' }
+      out = ['To answer under Settings, Integrations, Catalog Changes (nothing is built or removed until you do):']
+      out << "Build or skip: #{NewHomes.listed(added.map(&:name))}." if added.any?
+      needed = added.count { |r| r.details['finishes'] == 'needed' }
+      out << "#{needed} #{needed == 1 ? 'needs' : 'need'} the factory's finishes from you (no decor sheet loaded)." if needed.positive?
+      out << "The feeds removed, so remove from TrueBuild or keep: #{NewHomes.listed(gone.map(&:name))}." if gone.any?
+      out
     end
   end
 end

@@ -24,7 +24,7 @@ RSpec.describe Truebuild::NewHomes do
     CatalogPlanVariant.create!(catalog_plan: plan, manufacturer: mfr, model_number: '1676H11111', width_ft: 16, length_ft: 76)
     home(source: 'champion_ims_clone') # a dealer's own copy, not a feed arrival
 
-    expect { described_class.digest! }.to change { Notification.where(recipient: admin, notification_type: 'new_homes_digest').count }.by(1)
+    expect { described_class.digest! }.to change { Notification.where(recipient: admin, notification_type: 'truebuild_catalog_review').count }.by(1)
     note = Notification.where(recipient: admin).last
     expect(note.title).to eq('2 new homes and 2 new models from the feeds')
     expect(note.message).to include('1 from the Champion feed', '1 from the factory sites',
