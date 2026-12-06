@@ -948,6 +948,9 @@ class Api::V1::DealHomeBuildsController < ApplicationController
                     site_county: DealSaleDetails.new(@deal).site_county },
       books: { base: build.price_book&.name, cost: build.cost_book&.name, options: build.options_book&.name, cost_id: build.cost_book_id },
       totals: build.totals,
+      # Money taken on the deal so far (Record Deposit), shown beside the
+      # sheet's down payment so the rep can use it.
+      deposits_received: @company.cash_receipts.posted.not_deleted.where(deal_id: build.deal_id).sum(:amount).to_f,
       discounts: build.discounts,
       freight_miles_set: build.freight_miles_set,
       # The dealer's document fee setting, nil until set. Line 6 is read only only on a sheet that took it.

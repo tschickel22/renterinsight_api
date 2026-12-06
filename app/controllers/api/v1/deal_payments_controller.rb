@@ -91,6 +91,7 @@ class Api::V1::DealPaymentsController < ApplicationController
       approved: @deal.gl_posted_at.present?,
       buyer_email: @deal.contact&.email.presence,
       total_received: receipts.sum(&:amount).to_f,
+      owed: owed_json(invoice, receipts.sum(&:amount).to_d),
       deposits_account: service.deposits_account&.slice(:id, :account_number, :name),
       deposits_held: service.held_deposits.sum(:amount_unapplied).to_f,
       receipts: receipts.map { |r| receipt_json(r) },
@@ -174,6 +175,31 @@ class Api::V1::DealPaymentsController < ApplicationController
       amount_unapplied: r.amount_unapplied.to_f, payment_method: r.payment_method, reference_number: r.reference_number,
       memo: r.memo, created_at: r.created_at, created_by_name: r.created_by&.try(:full_name).presence || r.created_by&.email,
       receipt_emailed_at: r.receipt_emailed_at, receipt_emailed_to: r.receipt_emailed_to
+    }
+  end
+
+  # What the buyer owes against what they have paid, for the deal header.
+  # After approval it is the deal invoice. Before, it is the Deal Sheet's
+  # contract total (else the deal's total), and the down payment on its own,
+  # since a financed buyer pays only that to the dealer.
+  def owed_json(invoice, received)
+    if invoice
+      return { basis: 'invoice', total: invoice.total.to_f, outstanding: invoice.amount_due.to_f }
+    end
+
+    live = @deal.home_builds.find_by(live: true)
+    total = live&.totals.to_h['contract_total']
+    total ||= @deal.total_amount.to_d.positive? ? @deal.total_amount.to_d : @deal.selling_price
+    down = @deal.contract_down_payment.to_d.positive? ? @deal.contract_down_payment.to_d : @deal.down_payment.to_d
+    {
+      basis: live ? 'deal_sheet' : 'deal',
+      total: total&.to_f,
+      outstanding: total && [total.to_d - received, 0].max.to_f,
+      down_payment: down.positive? ? down.to_f : nil,
+      # A down payment filled from the deposits always matches them, so nothing is "still due".
+      down_payment_from_deposits: @deal.sale_details.to_h['down_payment_from_deposits'].present? &&
+        @deal.sale_details.to_h['down_payment_from_deposits'].to_d == @deal.contract_down_payment.to_d,
+      down_payment_due: down.positive? ? [down - received, 0].max.to_f : nil
     }
   end
 
