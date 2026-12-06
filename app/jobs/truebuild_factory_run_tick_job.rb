@@ -28,7 +28,9 @@ class TruebuildFactoryRunTickJob < ApplicationJob
     # queued drawings unsent.
     TruebuildFactoryRun.where(status: %w[running stopped budget_reached], mode: 'batch').find_each do |run|
       batch = Truebuild::Trueview::Batch
-      next unless sends?(run) || run.renders.where(status: 'running').where("usage ? 'batch_name'").exists?
+      # Running batch drawings are at Google, or were cut off before they
+      # were sent (recover! puts those back): either way, still looked after.
+      next unless sends?(run) || run.renders.where(status: 'running').where("usage->>'batch' = 'true'").exists?
 
       batch.after_credits!(run) if run.status == 'running'
       batch.recover!(run)

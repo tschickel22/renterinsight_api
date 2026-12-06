@@ -162,6 +162,16 @@ RSpec.describe Truebuild::Trueview::Batch do
     TruebuildFactoryRunTickJob.perform_now
   end
 
+  it 'puts back and sends what a budget-reached run had cut off before sending' do
+    run = run_api.start!([home], budget_usd: 5, scope: { manufacturer_id: mfr.id }, by: admin, batch: true)
+    TruebuildFactoryRunJob.perform_now(run.id)
+    run.reload.update!(status: 'budget_reached', stopped_at: Time.current)
+    run.renders.each { |r| r.update_columns(status: 'running', updated_at: 1.hour.ago) } # claimed, never sent
+    expect(described_class).to receive(:submit!).with(run).once.and_return(0)
+    TruebuildFactoryRunTickJob.perform_now
+    expect(run.renders.pluck(:status).uniq).to eq(['queued'])
+  end
+
   it 'recovers drawings a deploy left halfway: prepared but not sent, or returned but not checked' do
     run = run_api.start!([home], budget_usd: 5, scope: { manufacturer_id: mfr.id }, by: admin, batch: true)
     TruebuildFactoryRunJob.perform_now(run.id)
