@@ -90,6 +90,7 @@ class Notification < ApplicationRecord
     truebuild_price_request: { category: 'sales', priority: 'normal', title: 'Price Book Correction' },
     truebuild_factory_run: { category: 'system', priority: 'normal', title: 'TrueView Factory Run' },
     new_homes_digest: { category: 'system', priority: 'normal', title: 'New Homes From the Feeds' },
+    truebuild_catalog_review: { category: 'system', priority: 'high', title: 'Catalog Changes to Review' },
     onboarding_update: { category: 'system', priority: 'normal', title: 'Onboarding Checklist' },
     # A dealer's own texting registration needs DealerTide (E96 phase 4).
     texting_registration: { category: 'system', priority: 'high', title: 'Texting Registration' },
