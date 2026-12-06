@@ -114,6 +114,10 @@ articles:
       - An email that already signs in to another company on {{brand}} gets your company added to that same login.
       - No locations are picked for them, so they reach every location until you edit them.
 
+      ## How their lists open
+
+      **Edit User** has **Lists open on**: whether this person's Leads, Contacts, Accounts and Deals lists open on **My records**, **All records**, or **The way I left them**. Use **All records** for someone who should see the same lists as the owner, for example an office manager. They can still switch between My and All on any list, and change it under their own **My Settings**.
+
       ## Who can give which role
 
       - You can only give a role below your own level. A Company Administrator can also make another Company Administrator. See [How it works: roles and permissions](how-it-works-roles-permissions).

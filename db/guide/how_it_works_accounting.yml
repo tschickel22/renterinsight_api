@@ -157,6 +157,20 @@ articles:
 
       A bank account linked to a receivables account is refused, since the money would never show as received. Link it to its cash account first.
 
+      ## Many deposits on one deal
+
+      A buyer can pay a little at a time, for example $100 every week. Record each one with **Record Deposit** at the top of the deal, or on the **Payments Received** card on the deal's **Overview**. Each is its own row on that card: the amount, the day it was received, how it was paid, the receipt number, when it was recorded and by whom, and the total to date.
+
+      Under the **Record Deposit** button a short line shows what has been paid and what is next, for example **Paid $300.00 · $300.00 down due**. Point at it to see the figures, click it to go to the card. In **Edit Deal**, the **Deposit** field shows what has been received, with **See payments**.
+
+      ## Receipts
+
+      The record window has **Email the buyer a receipt**, ticked and filled with the buyer's email when there is one. Change the address or untick it. On the card each deposit shows **Receipt sent** with the date, or **Email receipt** to send one later. Click **Receipt sent** to send it again, to the same or another address.
+
+      ## Deposits and the down payment
+
+      Until the deal has a Deal Sheet, the deposits received fill the deal's **Down Payment**, and it goes up with each new deposit. A figure you typed yourself is left alone. Once there is a Deal Sheet, **Less down payment** shows the deposits received and **Use $X as the down payment** puts them there. The deposits are money taken; the down payment is the agreed figure that prints on the purchase agreement.
+
       ## At approval
 
       When the deal is approved, its invoice is made and the deposits held on the deal are applied to it, oldest first, up to what the invoice owes. Each one posts an entry dated the day it is applied:
