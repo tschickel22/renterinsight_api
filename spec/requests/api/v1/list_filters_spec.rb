@@ -39,4 +39,12 @@ RSpec.describe 'Api::V1 list filters', type: :request do
     put '/api/v1/me/list-filters', params: { list: 'invoices', values: {} }.to_json, headers: headers
     expect(response).to have_http_status(:bad_request)
   end
+
+  it 'keeps the Lists open on setting and only the values it allows' do
+    put '/api/v1/me/list-filters', params: { list: 'general', values: { lists_open_on: 'all', other: 'x' } }.to_json, headers: headers
+    expect(user.reload.list_filter_preferences[company.id.to_s]['general']).to eq('lists_open_on' => 'all')
+
+    put '/api/v1/me/list-filters', params: { list: 'general', values: { lists_open_on: 'everything' } }.to_json, headers: headers
+    expect(user.reload.list_filter_preferences[company.id.to_s]['general']).to eq({})
+  end
 end

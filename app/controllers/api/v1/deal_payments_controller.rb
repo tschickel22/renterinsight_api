@@ -21,9 +21,15 @@ class Api::V1::DealPaymentsController < ApplicationController
 
     cr = service.record!(entry, invoice: invoice)
     invoice&.reload
+    receipt_error = nil
+    if ActiveModel::Type::Boolean.new.cast(params[:send_receipt])
+      receipt_error = email_receipt(cr, params[:receipt_email])
+    end
     render json: {
       success: true,
       deposit: invoice.nil?,
+      receipt_emailed_to: cr.receipt_emailed_to,
+      receipt_error: receipt_error,
       cash_receipt: {
         id: cr.id,
         receipt_number: cr.receipt_number,
@@ -31,7 +37,8 @@ class Api::V1::DealPaymentsController < ApplicationController
         receipt_date: cr.receipt_date,
         payment_method: cr.payment_method,
         reference_number: cr.reference_number,
-        journal_entry_id: cr.journal_entry_id
+        journal_entry_id: cr.journal_entry_id,
+        created_at: cr.created_at
       },
       invoice: invoice && {
         id: invoice.id,
@@ -57,16 +64,33 @@ class Api::V1::DealPaymentsController < ApplicationController
     render json: { deals: DealPaymentService.open_deals_for(@company, contact_id: params[:contact_id], project_id: params[:project_id]) }
   end
 
+  # POST /api/v1/deals/:id/email_receipt  { cash_receipt_id, email }
+  # Emails (or re-emails) the buyer a receipt for one payment on this deal.
+  def email_receipt_action
+    return unless authorize_action!('accounting', 'create')
+
+    receipt = @company.cash_receipts.posted.not_deleted.find_by(id: params[:cash_receipt_id], deal_id: @deal.id)
+    return render(json: { error: 'Payment not found' }, status: :not_found) unless receipt
+
+    error = email_receipt(receipt, params[:email])
+    return render(json: { error: error }, status: :unprocessable_entity) if error
+
+    render json: { success: true, receipt: receipt_json(receipt.reload) }
+  end
+
   # GET /api/v1/deals/:id/funding
-  # What the deal has received: deposits still held, and its invoice.
+  # What the deal has received: every payment with when it was taken and by
+  # whom, deposits still held, and its invoice.
   def funding
     return unless authorize_action!('accounting', 'read')
 
     service = DealPaymentService.new(@deal, user: current_user)
     invoice = @company.invoices.find_by(id: @deal.deal_invoice_id) if @deal.deal_invoice_id
-    receipts = @company.cash_receipts.posted.not_deleted.where(deal_id: @deal.id).order(:receipt_date, :id)
+    receipts = @company.cash_receipts.posted.not_deleted.where(deal_id: @deal.id).includes(:created_by).order(:receipt_date, :id)
     render json: {
       approved: @deal.gl_posted_at.present?,
+      buyer_email: @deal.contact&.email.presence,
+      total_received: receipts.sum(&:amount).to_f,
       deposits_account: service.deposits_account&.slice(:id, :account_number, :name),
       deposits_held: service.held_deposits.sum(:amount_unapplied).to_f,
       receipts: receipts.map { |r| receipt_json(r) },
@@ -147,7 +171,21 @@ class Api::V1::DealPaymentsController < ApplicationController
   def receipt_json(r)
     {
       id: r.id, receipt_number: r.receipt_number, receipt_date: r.receipt_date, amount: r.amount.to_f,
-      amount_unapplied: r.amount_unapplied.to_f, payment_method: r.payment_method, reference_number: r.reference_number
+      amount_unapplied: r.amount_unapplied.to_f, payment_method: r.payment_method, reference_number: r.reference_number,
+      memo: r.memo, created_at: r.created_at, created_by_name: r.created_by&.try(:full_name).presence || r.created_by&.email,
+      receipt_emailed_at: r.receipt_emailed_at, receipt_emailed_to: r.receipt_emailed_to
     }
+  end
+
+  # Sends the buyer a receipt for one payment. Returns an error message, or nil
+  # when it was queued. The payment itself is already saved either way.
+  def email_receipt(receipt, email)
+    to = email.to_s.strip.presence || @deal.contact&.email.presence
+    return 'The buyer has no email address. Add one to send a receipt.' unless to
+    return "#{to} is not a valid email address" unless to.match?(URI::MailTo::EMAIL_REGEXP)
+
+    InvoiceMailer.deal_receipt(receipt, to: to).deliver_later
+    receipt.update_columns(receipt_emailed_at: Time.current, receipt_emailed_to: to)
+    nil
   end
 end

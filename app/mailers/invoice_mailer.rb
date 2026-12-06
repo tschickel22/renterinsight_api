@@ -17,6 +17,25 @@ class InvoiceMailer < ApplicationMailer
     )
   end
 
+  # A payment staff recorded on a deal (Record Deposit / Record Payment), sent
+  # when they tick "Email the buyer a receipt". Works before the deal has an
+  # invoice: then the money is a deposit toward the home.
+  def deal_receipt(cash_receipt, to:)
+    @receipt = cash_receipt
+    @deal = cash_receipt.deal
+    @company = cash_receipt.company
+    @location = @deal&.location || cash_receipt.try(:location)
+    @contact = @deal&.contact
+    @invoice = @company.invoices.find_by(id: @deal.deal_invoice_id) if @deal&.deal_invoice_id
+    @total_received = @company.cash_receipts.posted.not_deleted.where(deal_id: @deal&.id).sum(:amount)
+    @deposit = @invoice.nil?
+
+    deliver_with_resolved_config(
+      to: to,
+      subject: "Payment received, #{@company.name}"
+    )
+  end
+
   def invoice_email(invoice)
     @invoice = invoice
     @company = invoice.company
