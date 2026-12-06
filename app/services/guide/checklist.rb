@@ -120,6 +120,9 @@ module Guide
         end,
         item('inventory', 'Add your inventory', '/inventory', feature: 'page:/inventory') { @company.vehicles.exists? },
         item('leads', 'Get your first lead in', '/crm', feature: 'page:/crm') { @company.leads.exists? },
+        # Deposits and payments on deals need somewhere to go: a checking or
+        # savings account linked to the books (Coastal Breeze had none, 2026-12-06).
+        (item('bank', 'Add your bank account', '/accounting/bank-transactions', feature: 'page:/accounting/bank-transactions') { bank_ready? } if module?('finance.accounting')),
         (item('quickbooks', 'Connect QuickBooks', '/settings?tab=integrations', feature: 'setting:integrations') { QuickbooksConnection.where(company_id: @company.id).any?(&:connected?) } if module?('finance.accounting')),
         (item('website', 'Publish your website', '/company/settings/website', feature: 'page:/company/settings/website') { @company.websites.where(status: 'published').exists? } if module?('marketing.website'))
       ].compact
@@ -129,6 +132,12 @@ module Guide
       modules.has_module?(key)
     rescue StandardError
       false
+    end
+
+    def bank_ready?
+      @company.bank_accounts.where(is_deleted: [false, nil], is_active: [true, nil])
+              .where.not(account_type: 'credit_card').includes(:chart_of_account)
+              .any? { |b| DealPaymentService.bank_problem(@company, b).nil? }
     end
 
     def logo?

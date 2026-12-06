@@ -85,4 +85,26 @@ RSpec.describe 'Getting started checklist', type: :request do
     body = JSON.parse(response.body)
     expect(body).to include('selected_path' => 'manager', 'dismissed' => true)
   end
+
+  # Coastal Breeze, 2026-12-06: no bank account, so Record Deposit had nowhere
+  # to put the money. Done only once a checking or savings account is linked
+  # to the books; a credit card or an unlinked one does not count.
+  it 'asks admins with accounting to add a bank account linked to the books' do
+    admin = user(role: 'admin')
+    allow_any_instance_of(ModuleAccessService).to receive(:has_module?).and_call_original
+    allow_any_instance_of(ModuleAccessService).to receive(:has_module?).with('finance.accounting').and_return(true)
+    bank = -> { JSON.parse(response.body)['setup'].find { |i| i['key'] == 'bank' } }
+    cash = company.chart_of_accounts.where(account_type: 'asset', is_header: [false, nil]).where.not(sub_type: 'accounts_receivable').first ||
+           company.chart_of_accounts.create!(account_number: '1015', name: 'Checking', account_type: 'asset', sub_type: 'bank', is_header: false)
+
+    company.bank_accounts.create!(bank_name: 'Visa', account_type: 'credit_card', account_purpose: 'sync_only', chart_of_account: cash)
+    company.bank_accounts.create!(bank_name: 'Unlinked', account_type: 'checking', account_purpose: 'sync_only')
+    get '/api/v1/guide/checklist', headers: headers_for(admin)
+    expect(bank.call).to include('done' => false, 'route' => '/accounting/bank-transactions', 'label' => 'Add your bank account')
+
+    company.bank_accounts.create!(bank_name: 'Operating', account_type: 'checking', account_purpose: 'sync_only', chart_of_account: cash)
+    get '/api/v1/guide/checklist', headers: headers_for(admin)
+    expect(bank.call['done']).to eq(true)
+  end
+
 end

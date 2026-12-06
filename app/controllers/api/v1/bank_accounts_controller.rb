@@ -314,6 +314,9 @@ class Api::V1::BankAccountsController < ApplicationController
       # Why customer money (a deal deposit or payment) can't go into this
       # account, or nil: the deposit window lists only accounts without one.
       deposit_problem: DealPaymentService.bank_problem(@company, ba),
+      # For one not linked to the books yet: the ledger account it most likely
+      # belongs to, so Link to your books opens with it picked.
+      suggested_chart_of_account_id: ba.chart_of_account_id ? nil : Accounting::BankLedgerSuggestion.new(@company).for(ba)&.id,
       stripe_fc_status: ba.stripe_fc_status,
       stripe_connected: ba.stripe_connected?,
       stripe_last_sync_at: ba.try(:stripe_fc_last_synced_at),
