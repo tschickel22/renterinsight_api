@@ -239,9 +239,17 @@ module Api
           }, status: :forbidden
         end
         
+        # "Lists open on" (My or All records after signing in). An admin sets it
+        # for the people who should see everything; each person can also set
+        # their own in My Settings.
+        if params.key?(:lists_open_on) && !::User::LISTS_OPEN_ON.include?(params[:lists_open_on].to_s) && params[:lists_open_on].present?
+          return render json: { success: false, error: 'Lists open on must be My records, All records or as left.' }, status: :unprocessable_entity
+        end
+
         saved = ::User.transaction do
           @user.update(user_params).tap do |ok|
             sync_locations(Array(params[:location_ids]), params[:location_role]) if ok && change_locations
+            @user.set_lists_open_on!(@company.id, params[:lists_open_on].to_s) if ok && params.key?(:lists_open_on)
           end
         end
 
@@ -660,6 +668,7 @@ module Api
           phone: user.phone,
           role: user.role || 'user',
           status: user.status || 'pending',
+          listsOpenOn: user.lists_open_on(@company.id),
           title: user.title,
           department: user.department,
           
