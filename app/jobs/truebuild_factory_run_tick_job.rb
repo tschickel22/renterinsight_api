@@ -21,20 +21,32 @@ class TruebuildFactoryRunTickJob < ApplicationJob
       Rails.logger.warn("TruebuildFactoryRunTickJob resume run #{run.id}: #{e.message}")
     end
     # A stopped or budget-reached batch run still has its batches at Google
-    # collected: those drawings are paid for. Only a running one sends more.
+    # collected: those drawings are paid for. A running one sends more, and
+    # so does one that reached its budget while queuing models, until it has
+    # spent it: the models it queued fit the budget (FactoryRun.queue! stops
+    # at the first that would not). Before this, two Champion runs left 244
+    # queued drawings unsent.
     TruebuildFactoryRun.where(status: %w[running stopped budget_reached], mode: 'batch').find_each do |run|
       batch = Truebuild::Trueview::Batch
-      next unless run.status == 'running' || run.renders.where(status: 'running').where("usage ? 'batch_name'").exists?
+      next unless sends?(run) || run.renders.where(status: 'running').where("usage ? 'batch_name'").exists?
 
       batch.after_credits!(run) if run.status == 'running'
       batch.recover!(run)
       batch.poll!(run)
-      next unless run.reload.status == 'running'
+      next unless sends?(run.reload)
 
       batch.submit!(run)
       Truebuild::Trueview::FactoryRun.drawing_finished!(run.reload)
     rescue StandardError => e
       Rails.logger.warn("TruebuildFactoryRunTickJob run #{run.id}: #{e.message}")
     end
+  end
+
+  private
+
+  def sends?(run)
+    return true if run.status == 'running'
+
+    run.status == 'budget_reached' && Truebuild::Trueview::Batch.waiting(run).exists? && run.spent_usd < run.budget_usd.to_f
   end
 end

@@ -150,6 +150,18 @@ RSpec.describe Truebuild::Trueview::Batch do
     expect { TruebuildFactoryRunTickJob.perform_now }.to have_enqueued_job(TruebuildBatchDrawingJob).twice
   end
 
+  it 'sends what a run queued before it reached its budget, and nothing past it' do
+    run = run_api.start!([home], budget_usd: 5, scope: { manufacturer_id: mfr.id }, by: admin, batch: true)
+    TruebuildFactoryRunJob.perform_now(run.id)
+    run.reload.update!(status: 'budget_reached', stopped_at: Time.current) # the next model did not fit
+    expect(described_class).to receive(:submit!).with(run).once.and_return(0)
+    TruebuildFactoryRunTickJob.perform_now
+
+    run.renders.first.update_columns(cost_usd: 5) # spent: nothing more is sent
+    expect(described_class).not_to receive(:submit!)
+    TruebuildFactoryRunTickJob.perform_now
+  end
+
   it 'recovers drawings a deploy left halfway: prepared but not sent, or returned but not checked' do
     run = run_api.start!([home], budget_usd: 5, scope: { manufacturer_id: mfr.id }, by: admin, batch: true)
     TruebuildFactoryRunJob.perform_now(run.id)
