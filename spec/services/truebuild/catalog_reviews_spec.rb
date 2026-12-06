@@ -26,20 +26,23 @@ RSpec.describe Truebuild::CatalogReviews do
 
   def home(company = dealer, **attrs)
     company.vehicles.create!({ make: 'Champion', model: 'Belvidere', year: 2026, bedrooms: 3, bathrooms: 2, serial_number: SecureRandom.hex(4),
-                               listing_type: 'manufactured_home', source: 'catalog_import', catalog_plan_variant_id: variant.id }.merge(attrs))
+                               listing_type: 'manufactured_home', source: 'catalog_import', status: 'available_to_order', catalog_plan_variant_id: variant.id }.merge(attrs))
   end
 
-  it "asks about a new undrawn model on a TrueBuild dealer's lot, says the finishes are needed, and emails the admins" do
+  it "asks about a new undrawn model on a TrueBuild dealer's lot, says the finishes are needed, all in the digest's one email" do
     home
     home(other_dealer) # not a TrueBuild dealer: not asked about
-    reviews = nil
-    expect { reviews = described_class.sweep!(since, Time.current) }
-      .to change { Notification.where(recipient: admin, notification_type: 'truebuild_catalog_review').count }.by(1)
+    expect { Truebuild::NewHomes.digest! }
+      .to change { Notification.where(recipient: admin).count }.by(1) # one email, not two
 
+    reviews = TruebuildCatalogReview.all.to_a
     expect(reviews.size).to eq(1)
     expect(reviews.first).to have_attributes(kind: 'new', status: 'pending', catalog_plan_variant_id: variant.id, company_ids: [dealer.id])
     expect(reviews.first.details).to include('priced' => true, 'drawn' => false, 'finishes' => 'needed', 'factory' => 'Topeka')
-    expect(Notification.where(recipient: admin).last.message).to include('1 needs the factory\'s finishes from you', 'Nothing is built or removed')
+    note = Notification.where(recipient: admin).last
+    expect(note).to have_attributes(notification_type: 'truebuild_catalog_review', action_url: '/settings?tab=catalog-changes')
+    expect(note.title).to include('2 new homes', '1 model to build or skip to review')
+    expect(note.message).to include('Needs a factory run', "1 needs the factory's finishes from you", 'nothing is built or removed')
     expect(NotificationPreference.get_or_create_for(admin, :truebuild_catalog_review).email_enabled).to be(true)
 
     home # another home of the same model, the next day: asked once
@@ -100,6 +103,31 @@ RSpec.describe Truebuild::CatalogReviews do
     home # back on the lot
     described_class.sweep!(since, Time.current)
     expect(review.reload.status).to eq('resolved')
+  end
+
+  it 'does not ask to remove a model while a home of it is in stock' do
+    gone = home(created_at: 2.days.ago)
+    gone.update_columns(is_deleted: true, deleted_at: 10.minutes.ago)
+    other_dealer.vehicles.create!(make: 'Champion', model: 'Belvidere', year: 2026, bedrooms: 3, bathrooms: 2, serial_number: SecureRandom.hex(4),
+                                  listing_type: 'manufactured_home', source: 'manual', status: 'available', catalog_plan_variant_id: variant.id,
+                                  created_at: 2.days.ago)
+    expect(described_class.sweep!(since, Time.current)).to be_empty
+  end
+
+  it 'follows a price book that drops a model: off TrueBuild and off the lots to order, unless one is in stock' do
+    to_order = home(created_at: 2.days.ago)
+    worked = home(created_at: 2.days.ago, sale_price: 95_000) # a dealer priced it: theirs
+    expect(described_class.book_removed!(variant)).to eq(:discontinued)
+    expect(variant.reload.status).to eq('discontinued')
+    expect(to_order.reload.is_deleted).to be(true)
+    expect(worked.reload.is_deleted).to be(false)
+
+    variant.update!(status: 'active')
+    another = home(created_at: 2.days.ago)
+    home(created_at: 2.days.ago, status: 'available', source: 'manual') # in stock
+    expect(described_class.book_removed!(variant)).to eq(:kept_in_stock)
+    expect(variant.reload.status).to eq('active')
+    expect(another.reload.is_deleted).to be(true) # cannot be ordered any more
   end
 
   it 'builds a priced model with a batch factory run at its estimate' do

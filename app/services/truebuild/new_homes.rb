@@ -18,12 +18,14 @@ module Truebuild
     def digest!(now: Time.current)
       since = last_digest_at || now - 1.day
       report = collect(since, now).merge(factories: FactoryReadiness.stage_changes!)
-      notify!(report, since) if report[:homes].any? || report[:models].any? || report[:factories].any?
-      begin
-        CatalogReviews.sweep!(since, now) # the questions: build it, take it out (emailed)
+      reviews = begin
+        CatalogReviews.sweep!(since, now) # the questions: build it, take it out
       rescue StandardError => e
         Rails.logger.warn("CatalogReviews sweep: #{e.message}")
+        []
       end
+      # One email: what came in, and what waits for an answer.
+      notify!(report, since, reviews) if report[:homes].any? || report[:models].any? || report[:factories].any? || reviews.any?
       Setting.set('platform', nil, MARK, now.iso8601(6))
       report
     end
@@ -58,13 +60,19 @@ module Truebuild
       [variant.manufacturer&.name, plan&.series, plan&.name, variant.model_number].compact_blank.uniq.join(' ')
     end
 
-    def notify!(report, since)
-      text = message(report, since)
+    # Emailed: the type's email is on unless an admin turned it off (the
+    # older new_homes_digest type's was off, so nobody got this).
+    def notify!(report, since, reviews = [])
+      text = ([message(report, since).presence] + CatalogReviews.lines(reviews)).compact.join(' ')
+      review_title = CatalogReviews.title_part(reviews)
+      heading = [title(report).presence, review_title.presence && "#{review_title} to review"].compact.join('; ')
       User.where(role: %w[platform_admin super_admin], deleted_at: nil).find_each do |user|
         NotificationService.create(
-          recipient: user, notification_type: :new_homes_digest, title: title(report), message: text,
-          action_url: '/settings?tab=integrations', action_text: 'Open TrueView', company_id: user.company_id,
-          deliver_now: true, metadata: { 'since' => since.iso8601, 'report' => report.deep_stringify_keys }
+          recipient: user, notification_type: :truebuild_catalog_review, title: heading, message: text,
+          action_url: reviews.any? ? '/settings?tab=catalog-changes' : '/settings?tab=integrations',
+          action_text: reviews.any? ? 'Review catalog changes' : 'Open TrueView', company_id: user.company_id,
+          deliver_now: true, metadata: { 'since' => since.iso8601, 'report' => report.deep_stringify_keys,
+                                         'review_ids' => reviews.map(&:id) }
         )
       rescue StandardError => e
         Rails.logger.warn("NewHomes digest to user #{user.id}: #{e.message}")
@@ -76,6 +84,7 @@ module Truebuild
       parts << "#{report[:homes].size} new #{'home'.pluralize(report[:homes].size)}" if report[:homes].any?
       parts << "#{report[:models].size} new #{'model'.pluralize(report[:models].size)}" if report[:models].any?
       return "#{parts.join(' and ')} from the feeds" if parts.any?
+      return '' if report[:factories].empty?
 
       "#{report[:factories].size} #{'factory'.pluralize(report[:factories].size)} changed stage"
     end

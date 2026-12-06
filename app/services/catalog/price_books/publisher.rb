@@ -97,8 +97,9 @@ module Catalog
         variant = item.change_type == 'removed' && item.matched.is_a?(CatalogPlanVariant) ? item.matched :
                     CatalogPlanVariant.find_by(manufacturer_id: @mfr, series: series, model_number: p['model_number'])
         if item.change_type == 'removed'
-          variant&.update!(status: 'discontinued')
-          counts['variants_discontinued'] += 1
+          # TrueBuild and the lots follow the book, unless a home of it is in stock.
+          kept = variant && Truebuild::CatalogReviews.book_removed!(variant) == :kept_in_stock
+          counts[kept ? 'variants_kept_in_stock' : 'variants_discontinued'] += 1
           return
         end
 
