@@ -311,6 +311,9 @@ class Api::V1::BankAccountsController < ApplicationController
         account_number: ba.chart_of_account.account_number,
         name: ba.chart_of_account.name
       } : nil,
+      # Why customer money (a deal deposit or payment) can't go into this
+      # account, or nil: the deposit window lists only accounts without one.
+      deposit_problem: DealPaymentService.bank_problem(@company, ba),
       stripe_fc_status: ba.stripe_fc_status,
       stripe_connected: ba.stripe_connected?,
       stripe_last_sync_at: ba.try(:stripe_fc_last_synced_at),
