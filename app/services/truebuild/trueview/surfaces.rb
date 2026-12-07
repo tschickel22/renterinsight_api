@@ -206,8 +206,21 @@ module Truebuild
       def redo!(mask, note)
         source = Trueview.fetch_source(mask.source_url)
         once = mask.usage.slice('pattern_redo', 'coverage_redo')
+        # The new outline is saved where this one is: kept to put back.
+        kept = mask.attributes.except('id', 'created_at', 'updated_at')
+        old_png = mask.present? ? Trueview.fetch_source(mask.mask_url)[:bytes] : nil
         mask.destroy!
         fresh = find!(mask.source_url, source[:bytes], mask.surface, correction: note)
+        # A working outline is replaced only by one that passes its check.
+        # Run 38 (2026-12-06) redid seven kitchens' cabinet outlines, all
+        # seven new ones were turned down, and every cabinet drawing there
+        # was cut again to nothing: the old outline stays, and its drawings.
+        if old_png && !(fresh.persisted? && fresh.present?)
+          fresh.destroy! if fresh.persisted?
+          Trueview.store_bytes(old_png, 'image/png', mask_key(mask.source_url, mask.surface))
+          return TruebuildSurfaceMask.create!(kept.merge('usage' => kept['usage'].except('redo_pending')
+                                                                      .merge(once).merge('redo_turned_down' => Time.current.iso8601)))
+        end
         # Redone for a pattern (Patterns) or a missed part (Touchup): never
         # again for the same reason, or it could loop.
         fresh.update_columns(usage: fresh.usage.merge(once)) if once.any? && fresh.persisted?

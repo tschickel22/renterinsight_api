@@ -153,6 +153,22 @@ RSpec.describe Truebuild::Trueview::Surfaces do
       recut = TruebuildRender.find_by("usage->>'recut_from' = ?", drawn.id.to_s)
       expect(recut.image_url).to eq('https://b/drawn.png')
     end
+
+    it 'keeps the old outline, and its drawings, when the new one is turned down' do
+      drawn = layer('gemini-3.1-flash-image', 'swatch_ids' => [8], 'mask_version' => 21)
+      mask.update_columns(usage: { 'pattern_redo' => true, 'redo_pending' => true })
+      allow(Truebuild::Trueview).to receive(:fetch_source).and_return(bytes: 'x')
+      allow(described_class).to receive(:find!) { TruebuildSurfaceMask.create!(source_url: url, surface: 'siding', version: described_class::VERSION, mask_url: 'https://b/old.png', coverage: 0, status: 'done') }
+      expect(Truebuild::Trueview).to receive(:store_bytes).with('x', 'image/png', anything) # the old outline's file put back
+
+      kept = described_class.redo!(mask, 'leave out the navy panels')
+
+      expect(kept).to have_attributes(coverage: 0.3, mask_url: 'https://b/old.png')
+      expect(kept.usage).to include('pattern_redo' => true, 'redo_turned_down' => be_present)
+      expect(kept.usage).not_to have_key('redo_pending')
+      expect(TruebuildSurfaceMask.where(source_url: url).count).to eq(1)
+      expect(drawn.reload.status).to eq('done')
+    end
   end
 
   describe '.find!' do
