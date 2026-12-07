@@ -143,6 +143,8 @@ module Truebuild
         return unless run.status == 'running' && run.models_queued >= run.variant_ids.size
         return if run.renders.where(status: %w[queued running]).exists?
         return if redos_pending?(run)
+        # The singles are drawn: now each cabinet color with each pull (Combos), in this run.
+        return if Combos.queue_for_run!(run).positive?
 
         run.with_lock do
           round = run.progress['repair_rounds'].to_i

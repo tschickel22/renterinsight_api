@@ -36,29 +36,52 @@ module Truebuild
         end
       end
 
-      # Queues the missing drawings (limit: at most this many). => how many.
+      # Queues the missing drawings (limit: at most this many), drawn now. => how many.
       def queue!(variant_ids = nil, limit: nil)
         return 0 if Credits.out? # each would fail at once
 
         todo = missing(variant_ids)
         todo = todo.first(limit) if limit
+        create_rows(todo).each { |row| TruebuildRenderJob.set(queue: :low, priority: 0).perform_later(row.id) }
+        todo.size
+      end
+
+      # A factory run draws its models' combinations once their single
+      # finishes are drawn, in the run's own mode: a batch run at Google's
+      # batch price (run 38 drew Timber Creek's 202 this way, 2026-12-06),
+      # within what is left of its budget. Once per run. => how many.
+      def queue_for_run!(run)
+        return 0 if run.progress['combos_queued'] || Credits.out?
+
+        todo = missing(run.variant_ids)
+        rate = FactoryRun.rates(batch: run.batch?)[:layer].to_f
+        left = run.budget_usd.to_f - [run.committed_usd, run.spent_usd].max
+        todo = todo.first(rate.positive? ? [(left / rate).floor, 0].max : todo.size)
+        run.reload.update!(progress: run.progress.merge('combos_queued' => todo.size,
+                                                        'committed_usd' => (run.committed_usd + todo.size * rate).round(2)))
+        rows = create_rows(todo, usage: { 'factory_run_id' => run.id }.merge(run.batch? ? { 'batch' => true } : {}),
+                                 status: run.batch? ? 'queued' : nil)
+        rows.each { |row| TruebuildRenderJob.set(queue: :low).perform_later(row.id) } unless run.batch? # a batch run's tick sends them
+        rows.size
+      end
+
+      def create_rows(todo, usage: {}, status: nil)
         spec = MODELS.fetch(Buyer::MODEL)
         variants = CatalogPlanVariant.where(id: todo.map { |c| c[:variant_id] }.uniq).index_by(&:id)
-        todo.each do |c|
+        todo.map do |c|
           variant = variants[c[:variant_id]]
           finishes = [c[:cabinets], c[:pulls]].map { |f| { 'surface' => f['surface'], 'value' => f['value'] } }
           normalized = TruebuildRender.normalize(finishes)
           swatches = Trueview.swatches_for(variant, normalized)
           cabinet_swatch = swatches[normalized.index { |f| !Surfaces.hardware?(f['surface']) }]
-          row = TruebuildRender.create!(
-            catalog_plan_variant_id: variant.id, room: c[:room], source_url: c[:photo], selection: finishes,
-            selection_key: TruebuildRender.key_for(finishes), model_key: Buyer::MODEL, provider: spec[:provider],
-            model: spec[:model], purpose: 'layer', prompt: Trueview.prompt(room: c[:room], selection: normalized, swatches: swatches),
-            usage: { 'swatch_ids' => swatches.compact.map(&:id), 'check_swatch_id' => cabinet_swatch&.id, 'combo' => true }.compact
+          TruebuildRender.create!(
+            { catalog_plan_variant_id: variant.id, room: c[:room], source_url: c[:photo], selection: finishes,
+              selection_key: TruebuildRender.key_for(finishes), model_key: Buyer::MODEL, provider: spec[:provider],
+              model: spec[:model], purpose: 'layer', prompt: Trueview.prompt(room: c[:room], selection: normalized, swatches: swatches),
+              usage: { 'swatch_ids' => swatches.compact.map(&:id), 'check_swatch_id' => cabinet_swatch&.id, 'combo' => true }
+                       .compact.merge(usage) }.merge(status ? { status: status } : {})
           )
-          TruebuildRenderJob.set(queue: :low, priority: 0).perform_later(row.id)
         end
-        todo.size
       end
     end
   end
