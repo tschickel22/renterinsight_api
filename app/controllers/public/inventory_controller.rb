@@ -43,6 +43,8 @@ class Public::InventoryController < ApplicationController
   # - search: Search across inventory_id, make, model, description
   # - sort_by: Field to sort by (default: created_at)
   # - sort_order: 'asc' or 'desc' (default: desc)
+  # - in_stock_first: 'true' puts In Stock homes (status available) ahead of
+  #   every other status, whatever sort_by the visitor picks
   # - page: Page number (default: 1)
   # - per_page: Items per page (default: company.items_per_page or 12, max: 50)
   def index
@@ -175,7 +177,7 @@ class Public::InventoryController < ApplicationController
     allowed_sort_fields = %w[created_at sale_price year make model mileage square_feet bedrooms bathrooms sections]
     sort_by = 'created_at' unless allowed_sort_fields.include?(sort_by)
     
-    @vehicles = @vehicles.order(sort_by => sort_order)
+    @vehicles = @vehicles.order(*public_sort_order(sort_by, sort_order))
     
     # Pagination
     page = (params[:page] || 1).to_i
@@ -428,6 +430,31 @@ class Public::InventoryController < ApplicationController
   end
   
   private
+
+  # The ORDER BY for the public listing.
+  #
+  # in_stock_first: a dealer's lot is a few homes on the ground among many to
+  # order (Coastal Breeze, 2026-12-07: 7 In Stock among 199 to order), and the
+  # ones a buyer can move into now belong at the top whatever the visitor sorts
+  # by. "In stock" is the available status; its label is the dealer's to rename.
+  #
+  # NULLS LAST: Postgres puts NULL first in a descending sort, so "Largest
+  # first" opened with the 11 homes nobody had measured.
+  #
+  # The id tiebreak keeps pages stable: without it, homes sharing a size can
+  # swap between page 1 and page 2 and one is shown twice, another never.
+  #
+  # sort_by is checked against allowed_sort_fields before it reaches here.
+  def public_sort_order(sort_by, sort_order)
+    direction = sort_order == :asc ? 'ASC' : 'DESC'
+    order = []
+    if ActiveModel::Type::Boolean.new.cast(params[:in_stock_first])
+      order << Arel.sql("CASE WHEN vehicles.status = 'available' THEN 0 ELSE 1 END")
+    end
+    order << Arel.sql("vehicles.#{sort_by} #{direction} NULLS LAST")
+    order << Arel.sql('vehicles.id ASC')
+    order
+  end
 
   CONDITION_VALUES = {
     'new' => %w[new],

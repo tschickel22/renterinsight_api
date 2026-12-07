@@ -42,8 +42,14 @@ module Websites
         # Empty means "whatever the embed defaults to" rather than "show none",
         # so an unset value must not be sent as an empty allowlist.
         statuses: statuses
-      }
+      }.merge(sort_settings)
     end
+
+    # The order homes first appear in, chosen once in Share & Embed and used by
+    # the embed and every site's inventory block alike. A visitor can still
+    # re-sort; in_stock_first keeps In Stock homes on top whatever they pick.
+    # Sent only when chosen, so a block falls back to its own default.
+    SORT_KEYS = %w[newest oldest price_low price_high sqft_high sqft_low year_new beds_high].freeze
 
     private
 
@@ -63,6 +69,24 @@ module Websites
       return DEFAULT_PER_PAGE unless value.positive?
 
       [value, MAX_PER_PAGE].min
+    end
+
+    def sort_settings
+      saved = embed_config
+      out = {}
+      sort = saved['defaultSort'].to_s
+      out[:defaultSort] = sort if SORT_KEYS.include?(sort)
+      out[:inStockFirst] = true if ActiveModel::Type::Boolean.new.cast(saved['inStockFirst'])
+      out
+    end
+
+    # Share & Embed's saved choices (Setting embed_inventory_config).
+    def embed_config
+      id = @company.try(:id)
+      return {} if id.blank?
+
+      saved = Setting.get('Company', id, 'embed_inventory_config')
+      saved.is_a?(Hash) ? saved : {}
     end
 
     def statuses

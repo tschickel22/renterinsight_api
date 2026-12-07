@@ -6,7 +6,7 @@ RSpec.describe Websites::InventoryCardSettings do
   def company(**overrides)
     defaults = {
       default_layout: nil, items_per_page: nil, show_pricing: nil, show_filters: nil,
-      show_contact_button: nil, contact_button_text: nil, public_statuses: nil
+      show_contact_button: nil, contact_button_text: nil, public_statuses: nil, id: nil
     }
     instance_double(Company, **defaults.merge(overrides))
   end
@@ -76,6 +76,38 @@ RSpec.describe Websites::InventoryCardSettings do
     it 'ignores a zero or negative page size' do
       expect(described_class.for(company(items_per_page: 0))[:perPage]).to eq(12)
       expect(described_class.for(company(items_per_page: -5))[:perPage]).to eq(12)
+    end
+  end
+
+  # Coastal Breeze, 2026-12-07: In Stock homes first, then largest first, on
+  # the website as well as the embed. Chosen once in Share & Embed.
+  describe 'sort chosen in Share & Embed' do
+    let(:real_company) { create(:company) }
+
+    def save_embed(config)
+      Setting.set('Company', real_company.id, 'embed_inventory_config', config)
+    end
+
+    it 'carries the default sort and in stock first' do
+      save_embed('defaultSort' => 'sqft_high', 'inStockFirst' => true)
+
+      expect(described_class.for(real_company)).to include(defaultSort: 'sqft_high', inStockFirst: true)
+    end
+
+    it 'sends nothing when no sort was chosen, so each block keeps its own' do
+      save_embed('layout' => 'grid')
+
+      card = described_class.for(real_company)
+      expect(card).not_to have_key(:defaultSort)
+      expect(card).not_to have_key(:inStockFirst)
+    end
+
+    it 'drops a sort the listing does not offer' do
+      save_embed('defaultSort' => 'vehicles.id; drop table', 'inStockFirst' => 'false')
+
+      card = described_class.for(real_company)
+      expect(card).not_to have_key(:defaultSort)
+      expect(card).not_to have_key(:inStockFirst)
     end
   end
 end
