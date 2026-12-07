@@ -209,9 +209,15 @@ module Truebuild
         # Checked in a Claude Code session, not through the API (SessionChecks).
         return SessionChecks.await!(render, kind: 'batch', layer: layer) if SessionChecks.session?(render)
 
+        # The first check through Anthropic's batch at half price
+        # (ClaudeCheckBatch); back here with its verdict to finish.
+        first = render.usage['first_check']
+        return if first.nil? && render.usage.dig('awaiting_check', 'via') == 'claude_batch' # already waiting on it
+        return ClaudeCheckBatch.await!(render, source[:bytes], layer, **ctx_check) if first.nil? && ClaudeCheckBatch.on?(render)
+
         verdict = LayerCheck.judge(source[:bytes], layer[:bytes], surface: render.selection.first&.dig('surface'),
                                                                    value: render.selection.first&.dig('value'),
-                                                                   pulls: Trueview.pulls_of(render.selection), **ctx_check)
+                                                                   pulls: Trueview.pulls_of(render.selection), first: first, **ctx_check)
         spent = render.cost_usd.to_f + verdict['cost_usd'].to_f
         drawn, layer, verdict, touched = Touchup.settle(source[:bytes], drawn, layer, verdict, mask, ctx_check,
                                                         surface: render.selection.first&.dig('surface'),
@@ -224,7 +230,7 @@ module Truebuild
 
         attrs = { status: 'done', cost_usd: spent.round(4), layer_url: Trueview.store(render, layer[:bytes], layer[:mime], suffix: 'layer'),
                   mask_coverage: layer[:coverage],
-                  usage: render.usage.except('batch_drawn').merge('mask_version' => Layer::VERSION, 'check' => verdict.except('cost_usd'),
+                  usage: render.usage.except('batch_drawn', *CHECK_STATE).merge('mask_version' => Layer::VERSION, 'check' => verdict.except('cost_usd'),
                                                                   'outlined' => mask.present?, 'tries' => tries, 'notes' => notes) }
         attrs[:usage]['escalated'] = true if render.usage['batch_model'] == ESCALATE_TO
         attrs[:image_url] = Trueview.store(render, drawn[:bytes], drawn[:mime], suffix: 'touched') if verdict['touched']
@@ -253,9 +259,13 @@ module Truebuild
         "#{prompt}\n\nA check of the last drawing found: #{notes.last} Fix that."
       end
 
+      # A drawing's own check in progress (ClaudeCheckBatch): never carried to
+      # its next drawing, whose check starts again.
+      CHECK_STATE = %w[first_check check_by awaiting_check check_batch].freeze
+
       def again(render, tries, notes, spent)
         render.update!(status: 'queued', cost_usd: (spent || render.cost_usd).to_f.round(4),
-                       usage: render.usage.except('batch_drawn', 'batch_name').merge('tries' => tries, 'notes' => notes))
+                       usage: render.usage.except('batch_drawn', 'batch_name', *CHECK_STATE).merge('tries' => tries, 'notes' => notes))
       end
 
       # Not sent, or not returned: waits for the next batch, a few times.

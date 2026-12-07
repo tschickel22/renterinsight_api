@@ -35,6 +35,7 @@ module Truebuild
       def waiting(run = nil)
         rows = run ? run.renders : TruebuildRender.where(purpose: 'layer')
         rows.where(status: 'running').where("usage ? 'awaiting_check'")
+            .where("usage->'awaiting_check'->>'via' IS DISTINCT FROM 'claude_batch'") # Anthropic's batch has those (ClaudeCheckBatch)
       end
 
       # What a session needs to judge each one: the photo, the layer to lay
