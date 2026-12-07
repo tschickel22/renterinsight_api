@@ -159,7 +159,7 @@ RSpec.describe Truebuild::Trueview::Surfaces do
       mask.update_columns(usage: { 'pattern_redo' => true, 'redo_pending' => true })
       allow(Truebuild::Trueview).to receive(:fetch_source).and_return(bytes: 'x')
       allow(described_class).to receive(:find!) { TruebuildSurfaceMask.create!(source_url: url, surface: 'siding', version: described_class::VERSION, mask_url: 'https://b/old.png', coverage: 0, status: 'done') }
-      expect(Truebuild::Trueview).to receive(:store_bytes).with('x', 'image/png', anything) # the old outline's file put back
+      expect(Truebuild::Trueview).to receive(:store_bytes).with('x', 'image/png', anything) # written over: the old file put back
 
       kept = described_class.redo!(mask, 'leave out the navy panels')
 
