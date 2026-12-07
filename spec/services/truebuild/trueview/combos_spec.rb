@@ -59,4 +59,16 @@ RSpec.describe Truebuild::Trueview::Combos do
     expect(Truebuild::Trueview::Touchup.settle('photo', :drawn, :layer, { 'ok' => false }, mask, {},
                                                surface: 'Cabinets', value: 'Eastern White', pulls: 'Brushed Gold Bar')).to eq(as_was)
   end
+
+  it "draws a run's combinations in its batch once its singles are done, within its budget, once" do
+    run = TruebuildFactoryRun.create!(manufacturer: mfr, budget_usd: 1, variant_ids: [variant.id], mode: 'batch', status: 'running',
+                                      progress: { 'models_queued' => 1, 'committed_usd' => 0.5 })
+    allow(Truebuild::Trueview::FactoryRun).to receive(:rates).and_return(layer: 0.2)
+    expect { expect(described_class.queue_for_run!(run)).to eq(2) }.not_to have_enqueued_job(TruebuildRenderJob) # 0.5 left: two fit
+    rows = run.renders.where('jsonb_array_length(selection) = 2')
+    expect(rows.pluck(:status).uniq).to eq(['queued'])
+    expect(rows.first.usage).to include('batch' => true, 'combo' => true)
+    expect(run.reload.progress).to include('combos_queued' => 2, 'committed_usd' => 0.9)
+    expect(described_class.queue_for_run!(run)).to eq(0) # once per run
+  end
 end
