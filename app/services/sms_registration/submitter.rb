@@ -88,7 +88,7 @@ class SmsRegistration
     # Service, as their TwilioAccount. It sends like a dealer's own account
     # (TwilioAccount#own_account?): their login and their Messaging Service.
     def number!
-      return registration.company.twilio_accounts.active.first if registration.phone_number.present?
+      return registration.company.twilio_accounts.sending.order(:id).first if registration.phone_number.present?
 
       area = registration.preferred_area_code.presence || registration.contact['phone'].to_s.gsub(/\D/, '').last(10)[0, 3]
       available = client.available_phone_numbers('US').local.list(area_code: area, sms_enabled: true, limit: 1).first

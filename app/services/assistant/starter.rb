@@ -96,7 +96,7 @@ module Assistant
     private
 
     def own_number
-      accounts = TwilioAccount.active.where(company_id: lead.company_id)
+      accounts = TwilioAccount.sending.where(company_id: lead.company_id).order(:id)
       account = accounts.find_by(location_id: lead.location_id) if lead.location_id
       account ||= accounts.find_by(location_id: nil) || accounts.first
       account && { number: Conversation.normalize_phone(account.phone_number), pool: false, messaging_service_sid: nil }

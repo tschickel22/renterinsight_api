@@ -220,11 +220,11 @@ class Campaign < ApplicationRecord
     return nil unless sms_channel?
 
     if location_id.present?
-      loc_match = TwilioAccount.where(company_id: company_id, location_id: location_id, status: 'active').first
+      loc_match = TwilioAccount.sending.where(company_id: company_id, location_id: location_id).order(:id).first
       return loc_match if loc_match
     end
 
-    twilio_acct = TwilioAccount.where(company_id: company_id, location_id: nil, status: 'active').first
+    twilio_acct = TwilioAccount.sending.where(company_id: company_id, location_id: nil).order(:id).first
     return twilio_acct if twilio_acct
 
     sms_cfg = CommunicationSettingsService.for_company(Company.find(company_id)).sms_config
@@ -441,11 +441,11 @@ class Campaign < ApplicationRecord
   # enforced by enforce_sms_identity_constraints). NEVER falls back to master account.
   def resolve_sms_sender_for_step
     if location_id.present?
-      loc_match = TwilioAccount.where(company_id: company_id, location_id: location_id, status: 'active').first
+      loc_match = TwilioAccount.sending.where(company_id: company_id, location_id: location_id).order(:id).first
       return loc_match if loc_match
     end
 
-    twilio_acct = TwilioAccount.where(company_id: company_id, location_id: nil, status: 'active').first
+    twilio_acct = TwilioAccount.sending.where(company_id: company_id, location_id: nil).order(:id).first
     return twilio_acct if twilio_acct
 
     sms_cfg = CommunicationSettingsService.for_company(Company.find(company_id)).sms_config

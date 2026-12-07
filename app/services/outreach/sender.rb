@@ -33,7 +33,7 @@ module Outreach
       return @target.conversation if @target.conversation
 
       phone = @lead.phone.presence && Conversation.normalize_phone(@lead.phone)
-      number = TwilioAccount.active.where(company_id: @company.id).order(:id).first&.phone_number
+      number = TwilioAccount.sending.where(company_id: @company.id).order(:id).first&.phone_number
       conversation = Conversation.create!(
         company_id: @company.id, location_id: @lead.location_id, conversable: @lead,
         channel: phone && number ? 'sms' : 'email', assigned_user_id: @settings.sender&.id,
