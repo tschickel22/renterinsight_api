@@ -9,7 +9,7 @@ jobs:
     # to 26.04 means bumping .ruby-version (and production) first.
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
 
       # System packages many Rails gems need during native builds
       - name: Install system deps
