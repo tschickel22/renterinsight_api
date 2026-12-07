@@ -19,9 +19,44 @@ module Catalog
       def self.cost_usd(input_tokens, output_tokens)
         ((input_tokens.to_i * INPUT_USD_PER_MTOK) + (output_tokens.to_i * OUTPUT_USD_PER_MTOK)) / 1_000_000.0
       end
+
+      # Prompt caching: input_tokens counts only what was not cached. A cache
+      # write is billed at 1.25x input (2x when kept an hour), a read at 0.1x.
+      CACHE_WRITE_5M = 1.25
+      CACHE_WRITE_1H = 2.0
+      CACHE_READ = 0.1
+
+      # Dollars for one call's result (call's return, or a batch's usage read
+      # the same way by usage_of), cached tokens priced as billed.
+      def self.cost_of(result)
+        write_1h = result[:cache_write_1h_tokens].to_i
+        write_5m = [result[:cache_write_tokens].to_i - write_1h, 0].max
+        cached = (write_5m * CACHE_WRITE_5M) + (write_1h * CACHE_WRITE_1H) + (result[:cache_read_tokens].to_i * CACHE_READ)
+        cost_usd(result[:input_tokens], result[:output_tokens]) + (cached * INPUT_USD_PER_MTOK / 1_000_000.0)
+      end
+
+      # The token counts of a response's "usage", as call returns them.
+      def self.usage_of(usage)
+        usage ||= {}
+        { input_tokens: usage['input_tokens'].to_i, output_tokens: usage['output_tokens'].to_i,
+          cache_write_tokens: usage['cache_creation_input_tokens'].to_i,
+          cache_write_1h_tokens: usage.dig('cache_creation', 'ephemeral_1h_input_tokens').to_i,
+          cache_read_tokens: usage['cache_read_input_tokens'].to_i }
+      end
+
+      # The request body call sends, without the model's answer.
+      def self.params(content:, tool:, system:, max_tokens:, temperature: nil, model: nil)
+        { model: model || AiModel.for(:vision), max_tokens: max_tokens, system: system,
+          tools: [tool], tool_choice: { type: 'tool', name: tool[:name] },
+          messages: [{ role: 'user', content: content }] }.merge(temperature ? { temperature: temperature } : {})
+      end
+
+      def self.api_key
+        ENV['ANTHROPIC_API_KEY'].presence || Rails.application.credentials.dig(:anthropic, :api_key)
+      end
       RETRYABLE = [429, 500, 502, 503, 529].freeze
 
-      # @return [Hash] { input:, stop_reason:, input_tokens:, output_tokens: }
+      # @return [Hash] { input:, stop_reason:, input_tokens:, output_tokens:, cache_write_tokens:, cache_write_1h_tokens:, cache_read_tokens: }
       # model: defaults to the extraction model; other callers (the help
       # drafter) pass their own AiModel role's model.
       def self.call(content:, tool:, system:, max_tokens: 32_000, temperature: nil, model: nil)
@@ -30,12 +65,11 @@ module Catalog
 
       # temperature: 0 for readings that should come out the same every time.
       def call(content:, tool:, system:, max_tokens:, temperature: nil, model: nil)
-        api_key = ENV['ANTHROPIC_API_KEY'].presence || Rails.application.credentials.dig(:anthropic, :api_key)
+        api_key = self.class.api_key
         raise Error, 'Anthropic API key not configured' if api_key.blank?
 
-        body = { model: model || AiModel.for(:vision), max_tokens: max_tokens, system: system,
-                 tools: [tool], tool_choice: { type: 'tool', name: tool[:name] },
-                 messages: [{ role: 'user', content: content }] }.merge(temperature ? { temperature: temperature } : {}).to_json
+        body = self.class.params(content: content, tool: tool, system: system, max_tokens: max_tokens,
+                                 temperature: temperature, model: model).to_json
 
         5.times do |attempt|
           response = post(api_key, body)
@@ -43,9 +77,7 @@ module Catalog
           if code == 200
             json = JSON.parse(response.body)
             tool_use = Array(json['content']).find { |c| c['type'] == 'tool_use' }
-            return { input: tool_use&.dig('input') || {}, stop_reason: json['stop_reason'],
-                     input_tokens: json.dig('usage', 'input_tokens').to_i,
-                     output_tokens: json.dig('usage', 'output_tokens').to_i }
+            return { input: tool_use&.dig('input') || {}, stop_reason: json['stop_reason'] }.merge(self.class.usage_of(json['usage']))
           end
           unless RETRYABLE.include?(code)
             message = readable_error(code, response.body)

@@ -35,6 +35,9 @@ class TruebuildFactoryRunTickJob < ApplicationJob
       batch.after_credits!(run) if run.status == 'running'
       batch.recover!(run)
       batch.poll!(run)
+      # First checks waiting on Anthropic's batch (ClaudeCheckBatch).
+      Truebuild::Trueview::ClaudeCheckBatch.poll!(run)
+      Truebuild::Trueview::ClaudeCheckBatch.submit!(run)
       next unless sends?(run.reload)
 
       batch.submit!(run)

@@ -41,25 +41,15 @@ module Truebuild
       # sample: the factory's own sample of the finish (bytes), when a decor
       # sheet has one. Without it the check could only ask whether the surface
       # changed, and Destin White cabinets drawn in the wrong white passed.
-      def judge(original_bytes, layer_bytes, surface:, value:, pulls: nil, sample: nil, hex: nil)
-        photo = Surfaces.rgb(Vips::Image.new_from_buffer(original_bytes, ''))
-        layer = Vips::Image.new_from_buffer(layer_bytes, '')
-        layer = Layer.fit(layer, photo.width, photo.height) if layer.width != photo.width || layer.height != photo.height
-        composite = photo.composite2(layer, :over).extract_band(0, n: 3).cast(:uchar).copy(interpretation: :srgb)
-        result = Catalog::PriceBooks::ClaudeClient.call(
-          system: 'You check renderings for a home configurator before buyers see them. Judge only what a buyer would ' \
-                  'notice looking at the last image.',
-          tool: TOOL, max_tokens: 300, temperature: 0,
-          content: [{ type: 'text', text: 'The photo as built:' }, image(photo), *sample_content(sample, value, hex),
-                    { type: 'text', text: "The same photo with the #{surface} changed to #{value}. Is all of the visible " \
-                                          "#{surface} in the new finish, evenly, with nothing else changed or added?" \
-                                          "#{scope(surface, value, pulls)}#{match_rule(sample, hex)}" },
-                    image(composite)]
-        )
-        score = result[:input]['score'].to_i
-        verdict = { 'score' => score, 'note' => result[:input]['note'].to_s.strip.presence, 'ok' => score >= MIN_SCORE,
-                    'cost_usd' => Catalog::PriceBooks::ClaudeClient.cost_usd(result[:input_tokens], result[:output_tokens]).round(4) }
-        if score == MIN_SCORE
+      def judge(original_bytes, layer_bytes, surface:, value:, pulls: nil, sample: nil, hex: nil, first: nil)
+        photo, composite = composed(original_bytes, layer_bytes)
+        # first: the verdict a batch already gave (ClaudeCheckBatch); the
+        # follow-up looks below still run here.
+        verdict = first ? first.slice('score', 'note', 'ok', 'cost_usd', 'by') : first_verdict(Catalog::PriceBooks::ClaudeClient.call(
+          **request(image(photo, cache: true), image(composite), sample && image(Surfaces.rgb(Vips::Image.new_from_buffer(sample, ''))),
+                    surface: surface, value: value, pulls: pulls, hex: hex)
+        ))
+        if verdict['score'] == MIN_SCORE
           second = second_look(photo, composite, surface: surface, value: value, pulls: pulls, sample: sample, hex: hex)
           verdict = verdict.merge('second' => second.except('cost_usd'), 'cost_usd' => (verdict['cost_usd'] + second['cost_usd']).round(4),
                                   'ok' => second['acceptable'] != false,
@@ -74,6 +64,39 @@ module Truebuild
         # The check could not run: show the layer rather than hide good work,
         # and say so in review.
         { 'score' => nil, 'note' => "Not checked: #{e.message.first(120)}", 'ok' => true, 'cost_usd' => 0 }
+      end
+
+      # [photo, photo with the layer laid over it], both Vips images.
+      def composed(original_bytes, layer_bytes)
+        photo = Surfaces.rgb(Vips::Image.new_from_buffer(original_bytes, ''))
+        layer = Vips::Image.new_from_buffer(layer_bytes, '')
+        layer = Layer.fit(layer, photo.width, photo.height) if layer.width != photo.width || layer.height != photo.height
+        [photo, photo.composite2(layer, :over).extract_band(0, n: 3).cast(:uchar).copy(interpretation: :srgb)]
+      end
+
+      # The first check's request, given its image blocks (base64 here, links
+      # in a batch). The photo comes first after the fixed instructions and is
+      # marked for caching: every finish drawn on one photo shares that much,
+      # about 1,250 tokens, read back at a tenth of the price.
+      def request(photo_block, composite_block, sample_block, surface:, value:, pulls: nil, hex: nil)
+        sample_part = sample_block ? [{ type: 'text', text: "The factory's own sample of #{value}#{" (measured color #{hex})" if hex}:" }, sample_block] : []
+        { system: SYSTEM, tool: TOOL, max_tokens: 300, temperature: 0,
+          content: [{ type: 'text', text: 'The photo as built:' }, photo_block, *sample_part,
+                    { type: 'text', text: "The same photo with the #{surface} changed to #{value}. Is all of the visible " \
+                                          "#{surface} in the new finish, evenly, with nothing else changed or added?" \
+                                          "#{scope(surface, value, pulls)}#{match_rule(sample_block, hex)}" },
+                    composite_block] }
+      end
+
+      SYSTEM = 'You check renderings for a home configurator before buyers see them. Judge only what a buyer would ' \
+               'notice looking at the last image.'
+
+      # => { 'score' =>, 'note' =>, 'ok' =>, 'cost_usd' => } from a call's result.
+      # discount: 0.5 for a batch's answer.
+      def first_verdict(result, discount: 1.0)
+        score = result[:input]['score'].to_i
+        { 'score' => score, 'note' => result[:input]['note'].to_s.strip.presence, 'ok' => score >= MIN_SCORE,
+          'cost_usd' => (Catalog::PriceBooks::ClaudeClient.cost_of(result) * discount).round(4) }
       end
 
       # What counts as the surface, so other surfaces keeping their finish are
@@ -163,14 +186,14 @@ module Truebuild
         result = Catalog::PriceBooks::ClaudeClient.call(
           system: 'You check renderings for a home configurator before buyers see them. Be specific and skeptical.',
           tool: RECONSIDER, max_tokens: 400, temperature: 0,
-          content: [{ type: 'text', text: 'The photo as built:' }, image(photo), *sample_content(sample, value, hex),
+          content: [{ type: 'text', text: 'The photo as built:' }, image(photo, cache: true), *sample_content(sample, value, hex),
                     { type: 'text', text: "The same photo with the #{surface} changed to #{value}. A first reviewer held it back: " \
                                           "\"#{verdict['note']}\" #{SET_ASIDE} Setting that reason aside, look again region by region." \
                                           "#{scope(surface, value, pulls)}#{match_rule(sample, hex)}" },
                     image(composite)]
         )
         input = result[:input]
-        cost = Catalog::PriceBooks::ClaudeClient.cost_usd(result[:input_tokens], result[:output_tokens])
+        cost = Catalog::PriceBooks::ClaudeClient.cost_of(result)
         other = input['other_defect'].to_s.strip
         passed = input['acceptable'] == true
         verdict.merge('ok' => passed, 'reconsidered' => { 'acceptable' => passed, 'other_defect' => other.first(300) },
@@ -204,10 +227,7 @@ module Truebuild
       # which leaves the first verdict standing.
       # The second look on a cut layer, region by region (Touchup.shade_set).
       def look_again(original_bytes, layer_bytes, surface:, value:, pulls: nil, sample: nil, hex: nil)
-        photo = Surfaces.rgb(Vips::Image.new_from_buffer(original_bytes, ''))
-        layer = Vips::Image.new_from_buffer(layer_bytes, '')
-        layer = Layer.fit(layer, photo.width, photo.height) if layer.width != photo.width || layer.height != photo.height
-        composite = photo.composite2(layer, :over).extract_band(0, n: 3).cast(:uchar).copy(interpretation: :srgb)
+        photo, composite = composed(original_bytes, layer_bytes)
         second_look(photo, composite, surface: surface, value: value, pulls: pulls, sample: sample, hex: hex)
       end
 
@@ -216,7 +236,7 @@ module Truebuild
           system: 'You inspect renderings for a home configurator. Be specific and skeptical: buyers will compare this ' \
                   'against the real home.',
           tool: SECOND, max_tokens: 500, temperature: 0,
-          content: [{ type: 'text', text: 'The photo as built:' }, image(photo), *sample_content(sample, value, hex),
+          content: [{ type: 'text', text: 'The photo as built:' }, image(photo, cache: true), *sample_content(sample, value, hex),
                     { type: 'text', text: "The same photo after the #{surface} was changed to #{value}. Inspect it closely, " \
                                           "region by region, for defects before judging.#{scope(surface, value, pulls)}" },
                     image(composite)]
@@ -227,7 +247,7 @@ module Truebuild
                                                                                                 .find { |t| t.present? && !t.match?(/\Anone\b/i) }
         input.slice('old_finish_left', 'spilled_onto', 'added_or_changed', 'color_matches_sample', 'acceptable')
              .merge('defect' => defect&.first(300),
-                    'cost_usd' => Catalog::PriceBooks::ClaudeClient.cost_usd(result[:input_tokens], result[:output_tokens]).round(4))
+                    'cost_usd' => Catalog::PriceBooks::ClaudeClient.cost_of(result).round(4))
       rescue Catalog::PriceBooks::ClaudeClient::OutOfCredits => e
         Credits.claude_out!(e)
       rescue Catalog::PriceBooks::ClaudeClient::Error => e
@@ -251,9 +271,16 @@ module Truebuild
           'light, a different hue) is clearly wrong: score 2.'
       end
 
-      def image(img)
-        { type: 'image', source: { type: 'base64', media_type: 'image/jpeg',
-                                   data: Base64.strict_encode64(img.thumbnail_image(1000).jpegsave_buffer(Q: 80)) } }
+      # cache: marks the block as the end of the part every check of this
+      # photo shares (prompt caching; ignored below the 1,024 token minimum).
+      def image(img, cache: false)
+        block = { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: Base64.strict_encode64(jpeg(img)) } }
+        cache ? block.merge(cache_control: { type: 'ephemeral' }) : block
+      end
+
+      # What every check is shown: 1,000 pixels wide, JPEG quality 80.
+      def jpeg(img)
+        img.thumbnail_image(1000).jpegsave_buffer(Q: 80)
       end
     end
   end
