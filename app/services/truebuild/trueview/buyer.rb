@@ -37,7 +37,8 @@ module Truebuild
         hidden = hidden_layers(plan)
         done = older_layers(plan).except(*hidden, *failed_now(plan)).merge(done_layers(plan))
         skipped = skipped_layers(plan)
-        untraced = untraced_layers(plan) & skipped
+        # Not outlined, or not drawn on purpose (Screening): "Not available", not "not in this photo".
+        untraced = (untraced_layers(plan) & skipped) | screened_layers(plan)
         requeue_stale(plan)
         drawing = rows(plan).where(status: %w[queued running]).count
         photos = plan.group_by { |p| p[:photo] }.map do |photo, items|
@@ -325,6 +326,13 @@ module Truebuild
         rows(plan).where(status: 'skipped').select { |r| r.usage['mask_version'].to_i >= Layer::VERSION }
                   .reject { |r| due.include?([r.source_url, Surfaces.category(r.selection.first&.dig('surface'))]) }
                   .to_set { |r| plan_key(r, prompts) }
+      end
+
+      # Skipped before drawing (Screening): a finish the model cannot draw, or
+      # a photo whose surface keeps failing. The surface is in the photo.
+      def screened_layers(plan)
+        prompts = planned_prompts(plan)
+        rows(plan).where(status: 'skipped').where("error LIKE 'Not drawn:%'").to_set { |r| plan_key(r, prompts) }
       end
 
       # Skipped because every outline of a surface the photo does show was

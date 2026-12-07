@@ -14,6 +14,21 @@ module Truebuild
 
       FAILS = 2
 
+      # Finishes the drawing model cannot do on any photo: buyers see the
+      # sample instead. Champion, December 2026: Elkata New Sheer failed 13
+      # of 18 accent walls and Cool Cedar 10 of 17, the pattern or the wood
+      # grain wrong on almost every photo. A platform Setting can add more.
+      UNDRAWN = { 'accent wall' => ['Elkata New Sheer', 'Cool Cedar'] }.freeze
+
+      def undrawn
+        extra = Setting.get('platform', nil, 'trueview_undrawn_finishes', {}).to_h
+        UNDRAWN.merge(extra) { |_, a, b| (Array(a) + Array(b)).uniq }
+      end
+
+      def undrawn_finish?(surface, value, list = undrawn)
+        Array(list[Surfaces.category(surface).to_s]).any? { |v| v.casecmp?(value.to_s.strip) }
+      end
+
       # [photo, surface] pairs among these photos that keep failing.
       def failing(photo_urls)
         urls = Array(photo_urls).compact.uniq
@@ -30,6 +45,14 @@ module Truebuild
           tally[[url, surface]][status == 'done' ? :ok : :bad] += 1
         end
         tally.select { |_, t| t[:ok].zero? && t[:bad] >= FAILS }.keys.to_set
+      end
+
+      # Why this drawing is not sent, or nil.
+      def skip_reason(render)
+        return unless render.purpose == 'layer'
+        return 'Not drawn: the drawing model cannot do this finish' if
+          render.selection.any? { |f| undrawn_finish?(f['surface'], f['value']) }
+        return 'Not drawn: this photo keeps failing for this surface' if skip?(render)
       end
 
       def skip?(render)
