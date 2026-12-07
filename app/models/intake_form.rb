@@ -66,6 +66,21 @@ class IntakeForm < ApplicationRecord
   # keep one place in line rather than two.
   belongs_to :round_robin_list, class_name: 'RoundRobinAssignmentList', optional: true
   has_many :intake_submissions, dependent: :destroy
+  # A form that opens a credit application once the buyer sends name, phone and
+  # email (CreditApplications::StartFromForm). Its agreement is texted a code
+  # before it shows any answers.
+  belongs_to :credit_application_template, class_name: 'AgreementTemplate', optional: true
+  validate :credit_application_template_available
+
+  def starts_credit_application? = credit_application_template_id.present?
+
+  # A form that starts a credit application always asks for the captcha (where
+  # this server can check one): each start makes a lead and an agreement and
+  # sends a text and an email, which a bot could otherwise run up on the
+  # dealer's number.
+  def captcha_required?
+    super || (starts_credit_application? && TurnstileVerifier.configured?)
+  end
 
   ASSIGNMENT_MODES = %w[notified_user round_robin].freeze
 
@@ -160,6 +175,8 @@ class IntakeForm < ApplicationRecord
     json['autoCreateActivity'] = json['auto_create_activity']
     json['fieldMappings'] = json['field_mappings']
     json['captchaRequired'] = json['captcha_required']
+    json['creditApplicationTemplateId'] = credit_application_template_id
+    json['creditApplicationTemplateSensitive'] = credit_application_template&.sensitive
     # The builder reads redirectUrl. Missing, the box opened empty and the next
     # Save sent null, wiping the address (EHS's Cascade link, 2026-11-10).
     json['redirectUrl'] = json['redirect_url']
@@ -236,8 +253,17 @@ class IntakeForm < ApplicationRecord
         'enabled' => sms_consent?,
         'text' => resolved_sms_consent_text,
         'version' => sms_consent_version
-      }.merge(consent_policy_links)
+      }.merge(consent_policy_links),
+      # The page sends the buyer on to the application rather than thanking them.
+      'starts_credit_application' => starts_credit_application?
     }.compact
+  end
+
+  def credit_application_template_available
+    return if credit_application_template_id.blank?
+    return if AgreementTemplate.available_for_company(company).where(id: credit_application_template_id).exists?
+
+    errors.add(:credit_application_template_id, 'is not one of your agreement templates')
   end
 
   def generate_public_id

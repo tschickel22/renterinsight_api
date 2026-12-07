@@ -9,6 +9,21 @@ class AgreementSigner < ApplicationRecord
   belongs_to :hosted_by, class_name: 'User', foreign_key: :hosted_by_user_id, optional: true
 
   has_many :agreement_audit_logs, dependent: :nullify
+
+  # Answers a buyer saved part-way through a credit application (finish later).
+  # Encrypted, only ever returned to this signer after the phone code, and
+  # cleared the moment they sign.
+  encrypts :draft_values
+
+  def draft_answers
+    draft_values.present? ? JSON.parse(draft_values) : {}
+  rescue JSON::ParserError
+    {}
+  end
+
+  def save_draft!(values)
+    update!(draft_values: draft_answers.merge(values.to_h.stringify_keys).to_json)
+  end
   has_many :agreement_reminders, dependent: :destroy
 
   # Validations

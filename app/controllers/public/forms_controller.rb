@@ -105,10 +105,16 @@ module Public
           submission.reload
         end
         
+        # A form that starts a credit application sends the buyer straight on
+        # to it (CreditApplications::StartFromForm). A failure here still
+        # leaves the lead, so the dealer can follow up by hand.
+        application = start_credit_application(submission)
+
         render json: { 
           success: true, 
           message: @form.thank_you_message || 'Thank you for your submission!',
-          redirect_url: @form.redirect_url,
+          redirect_url: application&.signing_url || @form.redirect_url,
+          credit_application: (application ? { next_url: application.signing_url } : nil),
           lead_created: submission.lead_created,
           submission_id: submission.id,
           # The buyer can keep talking with Quinn on the page (E96).
@@ -128,6 +134,15 @@ module Public
     end
     
     private
+
+    def start_credit_application(submission)
+      return nil unless @form.starts_credit_application?
+
+      CreditApplications::StartFromForm.call(form: @form, submission: submission)
+    rescue StandardError => e
+      Rails.logger.error("[Public::Forms] credit application not started for form #{@form.id}: #{e.class}: #{e.message}")
+      nil
+    end
 
     # Opens a website chat on the new lead when the dealer has the chat, so
     # the page can show it straight away: { key: } for the widget.

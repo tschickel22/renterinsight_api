@@ -126,6 +126,10 @@ Rails.application.routes.draw do
   post 'sign/:token/view',    to: 'public/agreement_signing#view_agreement'
   post 'sign/:token/sign',    to: 'public/agreement_signing#sign'
   post 'sign/:token/decline', to: 'public/agreement_signing#decline'
+  # Website credit applications: the texted code, and answers saved part-way.
+  post 'sign/:token/send_code',   to: 'public/agreement_signing#send_code'
+  post 'sign/:token/verify_code', to: 'public/agreement_signing#verify_code'
+  post 'sign/:token/progress',    to: 'public/agreement_signing#save_progress'
   get  'sign/:token/download', to: 'public/agreement_signing#download'
   # The agreement as it stands, filled in, for a signer to print and read before signing.
   get  'sign/:token/print',    to: 'public/agreement_signing#print_copy'
