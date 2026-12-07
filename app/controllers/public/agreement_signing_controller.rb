@@ -40,6 +40,8 @@ module Public
           merge_field_values: build_combined_merge_values,
           message_to_signers: @agreement.message_to_signers,
           expires_at: @agreement.expires_at,
+          # A credit application has no print-to-read copy: its answers are for the dealer only.
+          printable: printable?,
           created_at: @agreement.created_at
         },
         signer: {
@@ -181,7 +183,38 @@ module Public
       render json: { url: url }
     end
 
+    # GET /sign/:token/print
+    # The agreement as it stands, filled in and drawn into its real PDF, so a signer
+    # can print it and read it on paper before signing. The same copy the dealer
+    # prints; a signed one is downloaded instead (validate_agreement_status).
+    def print_copy
+      unless printable?
+        return render json: { error: "This document can't be printed from here. #{@agreement.company.name} can give you a copy." },
+                      status: :forbidden
+      end
+
+      pdf = AgreementPdfService.new(@agreement).print_copy_pdf
+      return render json: { error: 'This agreement has no PDF to print' }, status: :not_found if pdf.blank?
+
+      AgreementAuditLog.log!(
+        @agreement, AgreementAuditLog::ACTION_DOWNLOADED,
+        agreement_signer: @signer,
+        ip_address: request.remote_ip,
+        user_agent: request.user_agent,
+        performed_by: @signer,
+        metadata: { 'via' => 'print_before_signing' }
+      )
+      send_data pdf, type: 'application/pdf', disposition: 'inline', filename: "#{@agreement.agreement_number}.pdf"
+    end
+
     private
+
+    # A sensitive agreement (credit application) is left out: its print copy carries
+    # every signer's answers, and no signer sees another's.
+    def printable?
+      !@agreement.sensitive?
+    end
+
 
     # Merge both placement columns — AcroForm fields (field_placements) and
     # builder/custom fields (merge_field_placements) into a single array.
