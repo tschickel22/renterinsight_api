@@ -25,6 +25,9 @@ module Outreach
     def self.interested!(target, at: Time.current)
       return unless OutreachTarget::WORKING.include?(target.status) && target.next_touch_at && target.last_sent_at
 
+      # They asked us to wait; a click does not change that.
+      return if target.outreach_events.where(event_type: 'deferred').where('occurred_at >= ?', target.last_sent_at).exists?
+
       earlier = target.outreach_events.where(event_type: %w[clicked report_viewed]).where('occurred_at >= ? AND occurred_at < ?', target.last_sent_at, at)
       return if earlier.exists?
 

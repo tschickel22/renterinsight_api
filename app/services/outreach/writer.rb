@@ -5,7 +5,7 @@ module Outreach
   # (backlog E105). Only from approved facts, playbook answers and content.
   class Writer
     Result = Struct.new(:body, :subject, :content_item, :book_slot, :handoff, :handoff_reason, :stop, :summary, :problem, :share_report,
-                        keyword_init: true)
+                        :follow_up_on, keyword_init: true)
     HANDOFF_REASONS = %w[asked_for_person upset legal_or_warranty ready_to_buy unsure appointment wants_site_scan other].freeze
     # Early messages share the TrueBuild video (Tom, 2026-11-19). Production
     # titles it "Let buyers design their home on your website".
@@ -23,6 +23,9 @@ module Outreach
           content_id: { type: 'string', description: 'The [C number] of one video to share, or omit.' },
           book_slot: { type: 'string', description: 'The [id] from OPEN TIMES they clearly accepted. Omit otherwise.' },
           share_report: { type: 'boolean', description: 'True to attach their free website checkup link. Only when WEBSITE CHECKUP says you may.' },
+          follow_up_on: { type: 'string', description: 'Only when they ask you to get back in touch later: the day to do it, as YYYY-MM-DD. It is always after ' \
+                                                       'RIGHT NOW. "After the first of the year" or "after the holidays" said in the fall or winter means early ' \
+                                                       'January of the NEXT year. Omit otherwise.' },
           handoff: { type: 'boolean', description: 'True when the real sender should take over.' },
           handoff_reason: { type: 'string', enum: HANDOFF_REASONS },
           summary: { type: 'string', description: 'One sentence for the sender about where this stands. Use "they".' }
@@ -61,6 +64,8 @@ module Outreach
 
     def follow_up(channel, number:, of:, booking: nil)
       @booking = booking
+      return resumed(channel, waited_for) if waited_for
+
       last = number >= of
       ask = if last
               'This is the last one: in two short sentences, say you will stop reaching out, and leave the door open to a demo whenever the timing is better.'
@@ -87,13 +92,31 @@ module Outreach
 
     def reply(channel, booking:)
       @booking = booking
-      write(channel, 'reply', task: 'Answer their latest message. Use the playbook answer when one fits. When they are open to it, offer EXACTLY TWO times from OPEN TIMES in ' \
+      write(channel, 'reply', task: 'Answer their latest message. Use the playbook answer when one fits. If they ask you to get back in touch later, agree in a few ' \
+                                    'words, offer no times, and set follow_up_on to that day. When they are open to it, offer EXACTLY TWO times from OPEN TIMES in ' \
                                     'plain words, never the [id]. When they clearly accept one, set book_slot and keep the body to a few warm words: the confirmation is sent ' \
                                     'for you. Hand off if they ask for the sender, are upset, raise contract, legal or security terms, want to negotiate, or ask something you ' \
                                     'have no approved answer for.')
     end
 
     private
+
+    # They asked to hear back later and nothing has gone out since: the day
+    # they asked for, else nil.
+    def waited_for
+      return @waited_for if defined?(@waited_for)
+
+      asked = @target.outreach_events.where(event_type: 'deferred').order(:occurred_at).last
+      sent_since = asked && @target.outreach_events.where(event_type: 'sent').where('occurred_at > ?', asked.occurred_at).exists?
+      @waited_for = asked && !sent_since ? Later.parse(asked.metadata['until']) : nil
+    end
+
+    def resumed(channel, day)
+      ask = channel.to_s == 'email' ? 'Ask them to pick a time on the calendar link added below, or reply with a day that suits them.' : 'Ask which day suits them for a quick look.'
+      write(channel, 'follow_up', task: "When they last wrote, they asked you to get back in touch later, and you agreed to wait until #{day.strftime('%B %-d, %Y')}. " \
+                                        'That day has come. Open by saying, in a few words, that you are getting back to them as they asked. Then ' \
+                                        "#{shape.sub(/\AShape: /, '')} #{ask} Do not repeat earlier messages.")
+    end
 
     def sender_first
       (@settings['persona_name'].presence || @settings.sender&.first_name).to_s.split.first || 'Tom'
@@ -125,7 +148,7 @@ module Outreach
       Result.new(body: Assistant::Rules.tidy(input['body']), subject: Assistant::Rules.tidy(input['subject']).truncate(80).presence,
                  content_item: item, share_report: input['share_report'] == true && report_offerable?, book_slot: input['book_slot'].to_s.strip.upcase.presence, handoff: input['handoff'] == true,
                  handoff_reason: HANDOFF_REASONS.include?(input['handoff_reason']) ? input['handoff_reason'] : 'other',
-                 summary: Assistant::Rules.tidy(input['summary']).truncate(300))
+                 summary: Assistant::Rules.tidy(input['summary']).truncate(300), follow_up_on: input['follow_up_on'].to_s.strip.presence)
     end
 
     def system_prompt(channel, task)
