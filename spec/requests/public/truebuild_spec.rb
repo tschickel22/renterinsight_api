@@ -702,6 +702,18 @@ RSpec.describe 'Public TrueBuild', type: :request do
       expect(photo['not_shown']).not_to include(clay.id, white.id)
     end
 
+    it 'says a finish not drawn on purpose is not available, not missing from the photo' do
+      draw!
+      rows = TruebuildRender.where(purpose: 'layer')
+      rows.update_all(status: 'skipped', usage: { 'mask_version' => Truebuild::Trueview::Layer::VERSION })
+      rows.where("selection->0->>'value' = 'Clay'").update_all(error: 'Not drawn: this photo keeps failing for this surface')
+      Rails.cache.clear
+      photo = trueview['photos'].first
+      expect(photo['unavailable']).to include(clay.id)
+      expect(photo['not_shown']).not_to include(clay.id)
+      expect(photo['pending']).not_to include(clay.id)
+    end
+
     it 'shows the older drawing while it is cut again, and not once the new check rejects it' do
       draw!
       clay_row = TruebuildRender.find_by("selection->0->>'value' = 'Clay'")

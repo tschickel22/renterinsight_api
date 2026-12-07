@@ -45,4 +45,19 @@ RSpec.describe Truebuild::Trueview::Screening do
     expect(Truebuild::Trueview.prepare(nxt)).to be_nil
     expect(nxt.reload).to have_attributes(status: 'skipped', cost_usd: 0)
   end
+
+  it 'never sends a finish the model cannot draw, and a Setting can add one' do
+    elkata = drawing('Elkata New Sheer', 'queued')
+    expect(described_class.skip_reason(elkata)).to eq('Not drawn: the drawing model cannot do this finish')
+    expect(Truebuild::Trueview.prepare(elkata)).to be_nil
+    expect(elkata.reload).to have_attributes(status: 'skipped', cost_usd: 0)
+    expect(elkata.usage['mask_version']).to eq(Truebuild::Trueview::Layer::VERSION) # settled: not queued again
+
+    shiplap = drawing('Shiplap', 'queued')
+    expect(described_class.skip_reason(shiplap)).to be_nil
+    Setting.set('platform', nil, 'trueview_undrawn_finishes', { 'accent wall' => ['Shiplap'] })
+    expect(described_class.skip_reason(shiplap)).to match(/cannot do this finish/)
+    expect(described_class.undrawn_finish?('Accent wall', 'cool cedar')).to be(true)
+    expect(described_class.undrawn_finish?('Cabinets', 'Cool Cedar')).to be(false) # only on accent walls
+  end
 end
