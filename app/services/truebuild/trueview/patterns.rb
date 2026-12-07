@@ -44,7 +44,10 @@ module Truebuild
       # room_usd: what the run may still spend. Each outline redone costs
       # about an outline (outline_usd); none is started past it.
       def review!(run, room_usd: Float::INFINITY, outline_usd: 0)
-        rows = run.renders.where(status: %w[rejected done]).to_a.select { |r| r.usage['mask_version'].to_i >= Layer::VERSION }
+        # Single finishes only: a cabinet color drawn with pulls (Combos) fails
+        # on the pulls and the pairing, not the outline its color passed on.
+        rows = run.renders.where(status: %w[rejected done]).where('jsonb_array_length(selection) = 1').to_a
+                  .select { |r| r.usage['mask_version'].to_i >= Layer::VERSION }
         groups = rows.group_by { |r| [r.source_url, Surfaces.category(r.selection.first&.dig('surface'))] }
         found = groups.filter_map do |(photo, key), rs|
           held = rs.select { |r| r.status == 'rejected' }
