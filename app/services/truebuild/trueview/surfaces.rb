@@ -216,8 +216,9 @@ module Truebuild
         # seven new ones were turned down, and every cabinet drawing there
         # was cut again to nothing: the old outline stays, and its drawings.
         if old_png && !(fresh.persisted? && fresh.present?)
+          # Put the old file back only where the new one was written over it.
+          Trueview.store_bytes(old_png, 'image/png', mask_key(mask.source_url, mask.surface)) if fresh.mask_url == kept['mask_url']
           fresh.destroy! if fresh.persisted?
-          Trueview.store_bytes(old_png, 'image/png', mask_key(mask.source_url, mask.surface))
           return TruebuildSurfaceMask.create!(kept.merge('usage' => kept['usage'].except('redo_pending')
                                                                       .merge(once).merge('redo_turned_down' => Time.current.iso8601)))
         end
