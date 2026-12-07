@@ -66,7 +66,17 @@ module Outreach
       end
       sender.deliver!(body: body, channel: channel, kind: 'reply', subject: subject, content_item: result.content_item, report: result.share_report)
       Handoff.perform!(@target, reason: result.handoff_reason, summary: result.summary) if result.handoff
-      @target.update!(next_touch_at: 3.days.from_now) unless result.handoff || @target.reload.booked_at || @target.status == 'stopped'
+      return if result.handoff || @target.reload.booked_at || @target.status == 'stopped'
+
+      day = Later.resume_on(result.follow_up_on, text_of(@inbound), today: Time.current.in_time_zone(Clock.lead_zone(@target.lead, @company)).to_date)
+      return @target.update!(next_touch_at: 3.days.from_now) unless day
+
+      @target.update!(next_touch_at: Later.resume_at(day, @target.lead, @company))
+      @target.record!('deferred', channel: channel, communication_id: @inbound.id, metadata: { until: day.iso8601 })
+    end
+
+    def text_of(communication)
+      ActionView::Base.full_sanitizer.sanitize(communication.body.to_s)
     end
 
     def note_booked(activity)

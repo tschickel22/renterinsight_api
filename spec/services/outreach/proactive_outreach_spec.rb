@@ -299,6 +299,66 @@ RSpec.describe 'Proactive Outreach pilot' do
     it 'leaves Quinn follow-ups out of an outreach conversation' do
       expect(Assistant::FollowUp.next_due(conversation)).to be_nil
     end
+
+    # Tom, 2026-12-07: "contact me after the first of the year" got an okay, then
+    # a follow-up three days later saying it was after the first of the year.
+    describe 'when they ask to hear back later' do
+      around { |example| travel_to(Time.utc(2026, 12, 7, 17, 0)) { example.run } }
+
+      it 'waits until next January even when the model names the year just gone' do
+        inbound('Reach out to me after the first of the year')
+        allow(Outreach::AiClient).to receive(:call).and_return({ 'body' => 'Will do, talk then.', 'follow_up_on' => '2026-01-05' })
+
+        Outreach::Responder.new(conversation).call
+        target.reload
+        expect(target.next_touch_at.in_time_zone('America/Denver').to_date).to eq(Date.new(2027, 1, 5))
+        expect(target.outreach_events.find_by(event_type: 'deferred').metadata['until']).to eq('2027-01-05')
+      end
+
+      it 'still waits when the model names no day' do
+        inbound('Contact me after the first of the year')
+        allow(Outreach::AiClient).to receive(:call).and_return({ 'body' => 'Okay.' })
+
+        Outreach::Responder.new(conversation).call
+        expect(target.reload.next_touch_at.to_date).to eq(Date.new(2027, 1, 5))
+      end
+
+      it 'keeps the usual three days for an ordinary reply' do
+        inbound('Sounds interesting')
+        allow(Outreach::AiClient).to receive(:call).and_return({ 'body' => 'Glad to hear it.' })
+
+        Outreach::Responder.new(conversation).call
+        expect(target.reload.next_touch_at).to be_within(1.minute).of(3.days.from_now)
+      end
+
+      it 'says it is getting back to them as asked, rather than that they never answered' do
+        target.record!('deferred', channel: 'text', communication_id: 1, at: 1.minute.ago, metadata: { until: '2027-01-05' })
+        prompt = nil
+        allow(Outreach::AiClient).to receive(:call) { |**args| prompt = args[:system]; { 'body' => 'Getting back to you as promised.' } }
+
+        Outreach::Writer.new(target).follow_up('text', number: 1, of: 6)
+        expect(prompt).to include('you agreed to wait until January 5, 2027')
+        expect(prompt).not_to include('They have not answered')
+      end
+
+      it 'is not brought forward by a click' do
+        target.update!(last_sent_at: 1.hour.ago, next_touch_at: Time.utc(2027, 1, 5, 16))
+        target.record!('deferred', channel: 'text', communication_id: 1, at: 30.minutes.ago, metadata: { until: '2027-01-05' })
+
+        Outreach::Engagement.interested!(target)
+        expect(target.reload.next_touch_at).to eq(Time.utc(2027, 1, 5, 16))
+      end
+    end
+  end
+
+  describe Outreach::Later do
+    it 'reads a happy new year in January as nothing' do
+      expect(described_class.resume_on(nil, 'Happy new year! Next year we should talk', today: Date.new(2027, 1, 3))).to be_nil
+    end
+
+    it 'never lands on a day already past' do
+      expect(described_class.resume_on('2026-03-01', '', today: Date.new(2026, 12, 7))).to eq(Date.new(2027, 3, 1))
+    end
   end
 
   describe 'results and safety' do
