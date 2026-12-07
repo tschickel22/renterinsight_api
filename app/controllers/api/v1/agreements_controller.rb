@@ -10,6 +10,13 @@ module Api
         :list_custom_fields, :add_custom_field, :update_custom_field, :remove_custom_field,
         :validate_formula_field, :share_options, :locked_copy, :renew_sharing, :send_password, :share
       ]
+      # A credit application's PDF and answers: company and platform admins, and
+      # roles granted Credit Applications: Read (CreditApplications::Access).
+      before_action :require_credit_application_access, only: [
+        :download, :print_copy, :share_options, :locked_copy, :renew_sharing, :send_password, :share, :certificate,
+        # Copies carry the answers, and signing in person shows them on screen.
+        :duplicate, :save_as_template, :sign_in_person
+      ]
 
       # GET /api/v1/agreements
       def index
@@ -1437,6 +1444,13 @@ module Api
         agreement.sensitive = true if template.sensitive
       end
 
+      def require_credit_application_access
+        return if CreditApplications::Access.open?(current_user, @agreement)
+
+        render json: { error: 'Opening a credit application takes the Credit Applications permission. Ask a company admin.',
+                       credit_application_locked: true }, status: :forbidden
+      end
+
       def shareable!
         return true if Agreements::Share.shareable?(@agreement)
 
@@ -1655,6 +1669,9 @@ module Api
           edit_version: agreement.edit_version
         }
 
+        data[:credit_application] = agreement.credit_application?
+        data[:can_open_credit_application] = CreditApplications::Access.open?(current_user, agreement)
+
         if detailed
           data.merge!(
             # Whether a signer can be handed this screen now. Detailed only: it queries
@@ -1726,6 +1743,13 @@ module Api
               }
             }
           )
+        end
+
+        # Without the permission a credit application shows that it exists, who
+        # it is from and how far along it is, never its document or answers.
+        if detailed && agreement.credit_application? && !data[:can_open_credit_application]
+          data.merge!(document_url: nil, sealed_document_url: nil, original_document_url: nil, document_urls: [],
+                      merge_field_values: {}, custom_field_values: {})
         end
 
         data

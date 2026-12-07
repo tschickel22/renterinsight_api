@@ -73,6 +73,12 @@ default: &default
   workflow_retention:
     class: WorkflowRetentionJob
     schedule: every sunday at 3am
+  # Credit applications past their keep date: 25 months after signing or the
+  # deal closing, 30 days for one never signed (CreditApplications::Retention).
+  credit_application_retention:
+    class: CreditApplicationRetentionJob
+    queue: low
+    schedule: every day at 4:15am
   # Staging demo accounts wake up with fresh hot leads and today's tasks.
   # A no-op unless DEMO_REFRESH_COMPANY_IDS is set (staging only).
   demo_refresh:

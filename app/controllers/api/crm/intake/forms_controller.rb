@@ -305,6 +305,10 @@ module Api
             :notified_user_id, :location_id, :locationId,
             :auto_create_lead, :auto_create_activity,
             :captcha_required, :captchaRequired,
+            # Open this agreement template (a credit application) for the buyer
+            # once they send the form. Checked against the company's templates
+            # by IntakeForm#credit_application_template_available.
+            :credit_application_template_id, :creditApplicationTemplateId,
             # Leave the form's name and description off where visitors see it.
             :hide_name, :hideName, :hide_description, :hideDescription,
             # Marketing consent checkbox. Wording is editable so a dealer can
@@ -359,6 +363,12 @@ module Api
               end
               p[snake] = ActiveModel::Type::Boolean.new.cast(p[snake]) if p.key?(snake)
             end
+            if p.key?(:credit_application_template_id)
+              p.delete(:creditApplicationTemplateId)
+            elsif p.key?(:creditApplicationTemplateId)
+              p[:credit_application_template_id] = p.delete(:creditApplicationTemplateId)
+            end
+            p[:credit_application_template_id] = p[:credit_application_template_id].presence if p.key?(:credit_application_template_id)
             # Blank string from an "Any location" dropdown option becomes nil
             # so the form clears its binding cleanly and re-enters the
             # Corporate-fallback path on submission.

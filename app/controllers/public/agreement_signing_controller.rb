@@ -1,12 +1,23 @@
 module Public
   class AgreementSigningController < ApplicationController
     skip_before_action :authenticate
+    include AbuseRateLimit
+    # A code texts the dealer's number: a handful per application, not a loop.
+    # Tries at the code are capped per code too (PhoneCheck::MAX_TRIES).
+    abuse_limit to: 5, within: 10.minutes, only: :send_code, name: 'sign-send-code', by: -> { params[:token].to_s }
+    abuse_limit to: 30, within: 10.minutes, only: :send_code, name: 'sign-send-code-ip'
+    abuse_limit to: 30, within: 10.minutes, only: :verify_code, name: 'sign-verify-code'
+
     before_action :find_signer
     before_action :validate_agreement_status, except: [:show, :download]
+    # A website credit application opens only for the browser that passed the
+    # code texted to the signer's phone (CreditApplications::PhoneCheck).
+    before_action :require_phone_pass, except: [:show, :send_code, :verify_code]
 
     # GET /sign/:token
     def show
       return sensitive_closed if sensitive_completed?
+      return phone_check_page unless phone_passed?
 
       company = @agreement.company
 
@@ -54,6 +65,9 @@ module Public
           signer_index: current_signer_index,
           signed_at: @signer.signed_at
         },
+        # Answers this signer saved part-way (finish later). Only a website
+        # application keeps them, and only past the phone code.
+        saved_values: (@agreement.phone_check_required? ? @signer.draft_answers : nil),
         all_signers: ordered_signers.map { |s|
           { id: s.id, name: s.name, role: s.role, status: s.status, signing_order: s.signing_order, signed_at: s.signed_at }
         },
@@ -101,6 +115,9 @@ module Public
         end
       end
 
+      # The answers are in the agreement now: drop the part-way copy.
+      @signer.update_columns(draft_values: nil) if @signer.draft_values.present?
+
       result = @signer.sign!(
         signature_url: signature_url,
         signature_method: signature_method,
@@ -131,6 +148,36 @@ module Public
       else
         render json: { error: 'Unable to sign. This agreement may have already been signed or declined.' }, status: :unprocessable_entity
       end
+    end
+
+    # POST /sign/:token/send_code
+    # Texts the 6-digit code to the phone on the signer (never to a number sent here).
+    def send_code
+      return render(json: { error: 'Not needed for this document' }, status: :unprocessable_entity) unless @agreement.phone_check_required?
+
+      result = CreditApplications::PhoneCheck.new(@signer).send_code!
+      render json: result, status: result[:success] ? :ok : :unprocessable_entity
+    end
+
+    # POST /sign/:token/verify_code
+    def verify_code
+      return render(json: { error: 'Not needed for this document' }, status: :unprocessable_entity) unless @agreement.phone_check_required?
+
+      result = CreditApplications::PhoneCheck.new(@signer).verify!(params[:code], ip: request.remote_ip)
+      render json: result, status: result[:success] ? :ok : :unprocessable_entity
+    end
+
+    # POST /sign/:token/progress
+    # Saves answers part-way, encrypted on the signer, so a buyer can finish
+    # later. Only this signer's own boxes are kept.
+    def save_progress
+      return render(json: { error: 'Not available for this document' }, status: :unprocessable_entity) unless @agreement.phone_check_required?
+
+      raw = params[:field_values].respond_to?(:to_unsafe_h) ? params[:field_values].to_unsafe_h : params[:field_values].to_h
+      mine = own_field_keys
+      values = raw.to_h.select { |k, _| mine.include?(k.to_s) }.transform_values(&:to_s)
+      @signer.save_draft!(values) if values.any?
+      render json: { success: true, saved: values.size, saved_at: Time.current }
     end
 
     # POST /sign/:token/decline
@@ -237,6 +284,42 @@ module Public
     def sensitive_closed
       render json: { error: "This document has been signed. #{@agreement.company.name} has the signed copy; ask them if you need one.",
                      status: @agreement.status }, status: :gone
+    end
+
+    def phone_passed?
+      return true if @signer.in_person_until&.future? # at the dealer's desk, signed in there
+
+      CreditApplications::PhoneCheck.passed?(@signer, request.headers['X-Signer-Pass'])
+    end
+
+    def require_phone_pass
+      return if phone_passed?
+
+      render json: { error: 'Enter the code we texted you first.', phone_check_required: true }, status: :forbidden
+    end
+
+    # What the page shows before the code: who it is from and where the code
+    # goes, nothing of the application itself.
+    def phone_check_page
+      branding = resolve_branding(@agreement.company, @agreement.location_id)
+      render json: {
+        phone_check: { required: true, phone_hint: CreditApplications::PhoneCheck.masked(@signer.phone) },
+        agreement: { id: @agreement.id, title: @agreement.title, status: @agreement.status },
+        signer: { id: @signer.id, first_name: @signer.name.to_s.split.first, status: @signer.status },
+        company: { name: branding[:company_name], logo: branding[:logo_url], primary_color: branding[:primary_color] }
+      }
+    end
+
+    # The boxes this signer fills in, by the key the signing page sends.
+    def own_field_keys
+      ordered = @agreement.agreement_signers.order(:signing_order, :id)
+      index = ordered.index { |s| s.id == @signer.id } || 0
+      combined_field_placements(@agreement).filter_map do |p|
+        p = p.to_h.stringify_keys
+        next unless p['isSignerField'] && p['signerIndex'].to_i == index
+
+        (p['fieldKey'].presence || p['id']).to_s
+      end.to_set
     end
 
     def find_signer

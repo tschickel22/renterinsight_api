@@ -1,0 +1,212 @@
+# frozen_string_literal: true
+
+require 'rails_helper'
+
+# Coastal Breeze, 2026-12-07: a buyer on the dealer's website applies for
+# financing. They send name, phone and email (that is a lead), go straight on
+# to the credit application, prove the phone with a texted code, can save and
+# finish later, and the answers never reach anyone else.
+RSpec.describe 'Website credit application', type: :request do
+  include ActiveJob::TestHelper
+
+  let(:company) { Company.create!(name: "Coastal-#{SecureRandom.hex(3)}") }
+  let(:placements) do
+    [
+      { 'id' => 'p1', 'fieldKey' => 'credit_app.ssn', 'fieldType' => 'text_input', 'isSignerField' => true, 'signerIndex' => 0 },
+      { 'id' => 'p2', 'fieldKey' => 'credit_app.income', 'fieldType' => 'text_input', 'isSignerField' => true, 'signerIndex' => 0 },
+      { 'id' => 'p3', 'fieldKey' => 'credit_app.co_ssn', 'fieldType' => 'text_input', 'isSignerField' => true, 'signerIndex' => 1 },
+      { 'id' => 'sig', 'fieldKey' => 'signer.signature', 'fieldType' => 'signature', 'isSignerField' => true, 'signerIndex' => 0 }
+    ]
+  end
+  let(:sensitive) { true }
+  let(:template) do
+    AgreementTemplate.create!(company: company, name: 'Credit Application', template_type: 'upload', status: 'active',
+                              document_url: 'private://dealertide-private-test/t/credit.pdf',
+                              field_placements: placements, sensitive: sensitive)
+  end
+  let(:schema) do
+    [
+      { 'name' => 'first_name', 'label' => 'First name', 'type' => 'text', 'leadField' => 'first_name', 'order' => 1 },
+      { 'name' => 'last_name', 'label' => 'Last name', 'type' => 'text', 'leadField' => 'last_name', 'order' => 2 },
+      { 'name' => 'email', 'label' => 'Email', 'type' => 'email', 'leadField' => 'email', 'order' => 3 },
+      { 'name' => 'phone', 'label' => 'Mobile', 'type' => 'tel', 'leadField' => 'phone', 'order' => 4 }
+    ]
+  end
+  let(:form) do
+    IntakeForm.create!(company_id: company.id, name: 'Apply for Financing', schema: schema, is_active: true,
+                       auto_create_lead: true, credit_application_template_id: template.id)
+  end
+  let(:texts) { [] }
+
+  before do
+    AbuseRateLimit::STORE.clear
+    allow(TurnstileVerifier).to receive(:configured?).and_return(false)
+    allow(CommunicationService).to receive(:send_sms) do |**args|
+      texts << args
+      comm = Communication.new
+      allow(comm).to receive(:update_columns) { |attrs| texts.last[:saved_body] = attrs[:body] }
+      { success: true, communication: comm }
+    end
+    allow(PrivateFiles).to receive(:url) { |v, **_| v && "https://s3.example.com/#{v.to_s.split('/').last}" }
+  end
+
+  def apply!(phone: '303-570-9810')
+    post "/f/#{form.public_id}/submit",
+         params: { first_name: 'Tom', last_name: 'Buyer', email: 'tom.buyer@example.com', phone: phone }.to_json,
+         headers: { 'CONTENT_TYPE' => 'application/json' }
+    JSON.parse(response.body)
+  end
+
+  let(:agreement) { company.agreements.order(:id).last }
+  let(:signer) { agreement.agreement_signers.first }
+  let(:token) { signer.access_token }
+
+  def code_from_text
+    texts.find { |t| t.dig(:metadata, 'type') == 'credit_application_code' }[:body][/\b\d{6}\b/]
+  end
+
+  def pass!
+    post "/sign/#{token}/send_code"
+    post "/sign/#{token}/verify_code", params: { code: code_from_text }
+    JSON.parse(response.body)['pass']
+  end
+
+  describe 'starting from the website form' do
+    it 'makes the lead, opens the application and sends the buyer to it' do
+      body = nil
+      expect { body = apply! }.to change(company.leads, :count).by(1)
+                              .and have_enqueued_job(SendAgreementJob)
+
+      expect(body['credit_application']['next_url']).to end_with("/sign/#{token}")
+      expect(body['redirect_url']).to eq(body['credit_application']['next_url'])
+      expect(agreement).to have_attributes(title: 'Credit Application', status: 'sent', sensitive: true,
+                                           delivery_method: 'both')
+      expect(agreement.metadata).to include('credit_application' => true, 'verify_phone' => true, 'source' => 'website',
+                                            'lead_id' => company.leads.last.id)
+      expect(signer).to have_attributes(name: 'Tom Buyer', email: 'tom.buyer@example.com', phone: '303-570-9810',
+                                        signable: company.leads.last)
+      expect(agreement.merge_field_values).to include('contact.first_name' => 'Tom', 'contact.email' => 'tom.buyer@example.com')
+    end
+
+    it 'still takes the lead, without an application, when no mobile number was given' do
+      body = apply!(phone: '')
+
+      expect(body['success']).to be(true)
+      expect(body['credit_application']).to be_nil
+      expect(company.agreements.count).to eq(0)
+    end
+
+    it 'opens a new application each time, never one already in progress' do
+      apply!
+      first = agreement.id
+      apply!
+
+      expect(company.agreements.order(:id).last.id).not_to eq(first)
+    end
+
+    it 'refuses a template from another company' do
+      other = AgreementTemplate.create!(company: Company.create!(name: 'Other'), name: 'Theirs', template_type: 'upload')
+      form.credit_application_template_id = other.id
+
+      expect(form).not_to be_valid
+    end
+  end
+
+  describe 'the texted code' do
+    before { apply! }
+
+    it 'shows nothing of the application before the code' do
+      get "/sign/#{token}"
+      body = JSON.parse(response.body)
+
+      expect(body['phone_check']).to include('required' => true, 'phone_hint' => '(***) ***-9810')
+      expect(body['agreement'].keys).to contain_exactly('id', 'title', 'status')
+      expect(body.to_s).not_to include('tom.buyer@example.com')
+
+      post "/sign/#{token}/sign", params: { typed_signature: 'Tom Buyer' }
+      expect(response).to have_http_status(:forbidden)
+    end
+
+    it 'texts a code to the phone on file, kept only as a digest and blanked from the saved text' do
+      post "/sign/#{token}/send_code"
+
+      expect(response).to have_http_status(:ok)
+      sms = texts.find { |t| t.dig(:metadata, 'type') == 'credit_application_code' }
+      expect(sms[:to]).to eq('303-570-9810')
+      expect(sms[:saved_body]).to include('[code removed after sending]')
+      expect(signer.reload.phone_code_digest).to be_present
+      expect(signer.phone_code_digest).not_to include(code_from_text)
+    end
+
+    it 'turns away a wrong code and locks after five tries' do
+      post "/sign/#{token}/send_code"
+      5.times { post "/sign/#{token}/verify_code", params: { code: '000000' } }
+      post "/sign/#{token}/verify_code", params: { code: code_from_text }
+
+      expect(response).to have_http_status(:unprocessable_entity)
+      expect(JSON.parse(response.body)['error']).to include('Too many tries')
+    end
+
+    it 'opens the application for the browser that passed' do
+      pass = pass!
+      get "/sign/#{token}", headers: { 'X-Signer-Pass' => pass }
+      body = JSON.parse(response.body)
+
+      expect(body['phone_check']).to be_nil
+      expect(body['agreement']['field_placements']).to be_present
+      expect(body['saved_values']).to eq({})
+    end
+
+    it 'does not open for a pass from another application' do
+      pass = pass!
+      apply!
+      other = company.agreements.order(:id).last.agreement_signers.first
+
+      get "/sign/#{other.access_token}", headers: { 'X-Signer-Pass' => pass }
+      expect(JSON.parse(response.body)['phone_check']).to be_present
+    end
+  end
+
+  describe 'finishing later' do
+    before { apply! }
+
+    it 'keeps only this signer’s own answers, encrypted, and brings them back after the code' do
+      pass = pass!
+      post "/sign/#{token}/progress", headers: { 'X-Signer-Pass' => pass },
+                                      params: { field_values: { 'credit_app.ssn' => '123-45-6789', 'credit_app.co_ssn' => '999-99-9999' } }
+
+      expect(JSON.parse(response.body)['saved']).to eq(1)
+      raw = AgreementSigner.connection.select_value("SELECT draft_values FROM agreement_signers WHERE id = #{signer.id}")
+      expect(raw).not_to include('123-45-6789')
+
+      get "/sign/#{token}", headers: { 'X-Signer-Pass' => pass }
+      expect(JSON.parse(response.body)['saved_values']).to eq('credit_app.ssn' => '123-45-6789')
+    end
+
+    it 'drops the part-way copy once they sign' do
+      pass = pass!
+      post "/sign/#{token}/progress", headers: { 'X-Signer-Pass' => pass }, params: { field_values: { 'credit_app.ssn' => '123-45-6789' } }
+      allow_any_instance_of(AgreementPdfService).to receive(:seal_document).and_return(true)
+
+      post "/sign/#{token}/sign", headers: { 'X-Signer-Pass' => pass },
+                                  params: { typed_signature: 'Tom Buyer', signature_method: 'type',
+                                            field_values: { 'credit_app.ssn' => '123-45-6789' } }
+
+      expect(response).to have_http_status(:ok)
+      expect(signer.reload.draft_values).to be_nil
+    end
+  end
+
+  describe 'when the dealer switched the template’s sensitive flag off' do
+    let(:sensitive) { false }
+
+    it 'is still a credit application, behind the code and the permission' do
+      apply!
+
+      expect(agreement.sensitive).to be(false)
+      expect(agreement.credit_application?).to be(true)
+      get "/sign/#{token}"
+      expect(JSON.parse(response.body)['phone_check']).to be_present
+    end
+  end
+end

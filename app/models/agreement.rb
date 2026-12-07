@@ -35,6 +35,19 @@ class Agreement < ApplicationRecord
   # always is, whatever the builder sends.
   before_validation { self.sensitive = true if agreement_template&.sensitive? }
 
+  # A credit application: sensitive, or started from a website form (whose
+  # dealer may have switched the template's sensitive flag off). Opening one
+  # takes the credit_applications permission (CreditApplications::Access).
+  def credit_application?
+    sensitive? || metadata.to_h['credit_application'] == true
+  end
+
+  # Started from a website: the signer proves the phone with a texted code
+  # before the signing page shows or takes anything (CreditApplications::PhoneCheck).
+  def phone_check_required?
+    metadata.to_h['verify_phone'] == true
+  end
+
   def sensitive_answers
     sensitive_values.present? ? JSON.parse(sensitive_values) : {}
   rescue JSON::ParserError
