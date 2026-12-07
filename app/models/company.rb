@@ -200,7 +200,9 @@ class Company < ApplicationRecord
   has_many :hidden_roles, through: :company_hidden_roles, source: :role
   
   # Twilio SMS Provisioning
-  has_one :twilio_account, dependent: :destroy
+  # The number the company sends from. A receive-only number (see
+  # TwilioAccount.sending) is still one of twilio_accounts, never this.
+  has_one :twilio_account, -> { where(TwilioAccount::RECEIVE_ONLY_SQL).order(:id) }, dependent: :destroy
   has_many :twilio_accounts, dependent: :destroy
 
   # Agreement & E-Sign Module

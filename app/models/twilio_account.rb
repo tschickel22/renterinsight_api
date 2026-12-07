@@ -16,15 +16,24 @@ class TwilioAccount < ApplicationRecord
   scope :active, -> { where(status: 'active') }
   scope :provisioning, -> { where(status: 'provisioning') }
 
+  # A receive-only number (metadata receive_only: true) still takes incoming
+  # texts for its company, so replies to texts it sent earlier keep landing on
+  # the right records, but nothing is sent from it any more. Easy Homesource
+  # moved sending from +13525583273 back to +13525588888 (2026-12-07) and kept
+  # 3273 answering. Incoming lookups use `active`; anything that picks a number
+  # to send from uses `sending`.
+  RECEIVE_ONLY_SQL = "COALESCE(twilio_accounts.metadata->>'receive_only', 'false') <> 'true'"
+  scope :sending, -> { active.where(RECEIVE_ONLY_SQL) }
+
   # Resolve the active TwilioAccount for a given company (optionally location-specific).
   # Prefers an active number assigned to the location; falls back to a company-wide
   # number (location_id IS NULL); else nil. NEVER returns master/platform.
   def self.resolve_for(company_id:, location_id: nil)
     if location_id.present?
-      loc = where(company_id: company_id, location_id: location_id, status: 'active').first
+      loc = sending.where(company_id: company_id, location_id: location_id).order(:id).first
       return loc if loc
     end
-    where(company_id: company_id, location_id: nil, status: 'active').first
+    sending.where(company_id: company_id, location_id: nil).order(:id).first
   end
 
   def active? = status == 'active'
@@ -38,6 +47,8 @@ class TwilioAccount < ApplicationRecord
   # never through our Messaging Service: Twilio answers 404 for another
   # account's service.
   def own_account? = metadata.to_h['own_account'] == true
+
+  def receive_only? = metadata.to_h['receive_only'] == true
 
   def api_credentials
     own_account? ? [sub_account_sid, auth_token] : TwilioSmsService.master_credentials

@@ -232,7 +232,7 @@ class Api::V1::EmailSendersController < ApplicationController
   def sms_senders
     return [] unless defined?(TwilioAccount)
 
-    accounts = @company.twilio_accounts.active
+    accounts = @company.twilio_accounts.sending
 
     accounts.map do |acct|
       {
