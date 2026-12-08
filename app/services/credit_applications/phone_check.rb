@@ -30,8 +30,16 @@ module CreditApplications
     end
 
     # @return [Hash] { success: true } or { success: false, error: }
+    #
+    # A code that cannot be sent also tells the rep (Tom, 2026-12-08): the buyer
+    # is stuck until someone fixes the number, wherever the application came
+    # from (website, sent by staff, Send again, Finish later). Once per stuck
+    # application, until a code gets through.
     def send_code!
-      return { success: false, error: 'There is no mobile number on this application. Please call us.' } if @signer.phone.blank?
+      if @signer.phone.blank?
+        failed!('there is no mobile number on it')
+        return { success: false, error: 'There is no mobile number on this application. Please call us.' }
+      end
       if @signer.phone_code_sent_at&.after?(RESEND_SECONDS.seconds.ago)
         return { success: false, error: 'A code is on its way. Please wait a moment before asking for another.' }
       end
@@ -49,9 +57,48 @@ module CreditApplications
       result[:communication]&.update_columns(body: text.sub(code, '[code removed after sending]'))
       AgreementAuditLog.log!(@agreement, 'phone_code_sent', agreement_signer: @signer,
                                                             metadata: { 'sent' => result[:success] == true })
-      result[:success] ? { success: true } : { success: false, error: 'We could not text your code. Please call us.' }
+      if result[:success]
+        cleared!
+        { success: true }
+      else
+        failed!("the text to #{self.class.masked(@signer.phone)} did not go through")
+        { success: false, error: 'We could not text your code. Please call us.' }
+      end
     rescue CommunicationService::OptOutError
+      failed!("#{self.class.masked(@signer.phone)} has opted out of texts")
       { success: false, error: 'This number has opted out of our texts. Reply START to us to turn them back on, or call us.' }
+    rescue StandardError => e
+      Rails.logger.error("[CreditApplications::PhoneCheck] code not texted for signer #{@signer.id}: #{e.class}: #{e.message}")
+      failed!("the text to #{self.class.masked(@signer.phone)} did not go through")
+      { success: false, error: 'We could not text your code. Please call us.' }
+    end
+
+    # Marks the application (the lead page and the application say so, and Send
+    # again clears it) and tells the rep, the first time it gets stuck.
+    def failed!(why)
+      already = @agreement.metadata.to_h['code_not_sent'] == true
+      @agreement.update_columns(metadata: @agreement.metadata.to_h.merge('code_not_sent' => true).deep_stringify_keys)
+      return if already
+
+      rep = @agreement.prepared_by
+      return unless rep
+
+      where = @agreement.metadata.to_h['source'] == 'website' ? ' they started on your website' : ''
+      NotificationService.create(
+        recipient: rep, notification_type: :credit_application_code_failed, notifiable: @agreement,
+        message: "We could not text #{@signer.name} the code to open the credit application#{where}: #{why}. " \
+                 'Open it and use Send again to fix the mobile number, or call them.',
+        action_url: "/agreements/#{@agreement.id}", deliver_now: true,
+        company_id: @agreement.company_id, location_id: @agreement.location_id
+      )
+    rescue StandardError => e
+      Rails.logger.error("[CreditApplications::PhoneCheck] code failure notice failed: #{e.class}: #{e.message}")
+    end
+
+    def cleared!
+      return unless @agreement.metadata.to_h['code_not_sent'] == true
+
+      @agreement.update_columns(metadata: @agreement.metadata.to_h.except('code_not_sent'))
     end
 
     # @return [Hash] { success: true, pass: } or { success: false, error: }

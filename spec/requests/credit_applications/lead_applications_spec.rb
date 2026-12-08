@@ -192,6 +192,32 @@ RSpec.describe 'Credit applications for leads', type: :request do
     end
   end
 
+  # The fact check on the training video found this (2026-12-08): a code that
+  # failed on an application staff sent told only the buyer.
+  describe 'an application staff sent, whose code fails when the buyer opens it' do
+    it 'tells the rep who sent it, with the reason, and marks the application' do
+      a = company.agreements.find(start_for(lead, 'Lead')['agreement_id'])
+      signer = a.agreement_signers.first
+      allow(CommunicationService).to receive(:send_sms).and_return({ success: false, error: 'carrier rejected' })
+
+      post "/sign/#{signer.access_token}/send_code"
+
+      expect(response).to have_http_status(:unprocessable_entity)
+      expect(a.reload.metadata['code_not_sent']).to be(true)
+      notice = Notification.where(recipient: user, notification_type: 'credit_application_code_failed').last
+      expect(notice.message).to eq("We could not text Nora Lindgren the code to open the credit application: the text to (***) ***-0193 did not go through. " \
+                                   'Open it and use Send again to fix the mobile number, or call them.')
+    end
+
+    it 'tells the rep when the number has opted out of texts' do
+      a = company.agreements.find(start_for(lead, 'Lead')['agreement_id'])
+      allow(CommunicationService).to receive(:send_sms).and_raise(CommunicationService::OptOutError.new('opted out'))
+
+      CreditApplications::PhoneCheck.new(a.agreement_signers.first).send_code!
+      expect(Notification.where(notification_type: 'credit_application_code_failed').last.message).to include('has opted out of texts')
+    end
+  end
+
   describe 'a website application whose code could not be texted' do
     let(:form) { company.intake_forms.create!(name: 'Apply for Financing', credit_application_template_id: template.id, is_active: true, notified_user_id: user.id) }
     let(:submission) do
@@ -210,8 +236,21 @@ RSpec.describe 'Credit applications for leads', type: :request do
       expect(result.token).to be_nil
       expect(result.agreement.reload.metadata['code_not_sent']).to be(true)
       notice = Notification.where(notification_type: 'credit_application_code_failed').last
-      expect(notice.message).to include('could not text their code')
+      expect(notice.message).to include('could not text Nora Lindgren the code').and include('they started on your website')
       expect(notice.action_url).to eq("/agreements/#{result.agreement.id}")
+    end
+
+    it 'tells the rep once, not on every try, and clears when a code gets through' do
+      result = CreditApplications::StartFromForm.call(form: form, submission: submission)
+      signer = result.agreement.agreement_signers.first
+      signer.update_columns(phone_code_sent_at: 1.hour.ago)
+      CreditApplications::PhoneCheck.new(signer.reload).send_code!
+      expect(Notification.where(notification_type: 'credit_application_code_failed').count).to eq(1)
+
+      allow(CommunicationService).to receive(:send_sms).and_return({ success: true, communication: nil })
+      signer.update_columns(phone_code_sent_at: 1.hour.ago)
+      expect(CreditApplications::PhoneCheck.new(signer.reload).send_code![:success]).to be(true)
+      expect(result.agreement.reload.metadata).not_to have_key('code_not_sent')
     end
 
     it 'Send again fixes the mobile on the application and the lead, and sends the link' do
