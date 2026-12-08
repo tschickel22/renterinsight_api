@@ -2327,6 +2327,9 @@ Rails.application.routes.draw do
       post 'credit_application_forms/website', to: 'credit_application_forms#website'
       get 'credit_applications/start_options', to: 'credit_applications#start_options'
       post 'credit_applications/start', to: 'credit_applications#start'
+      post 'credit_applications/new_customer', to: 'credit_applications#new_customer'
+      get 'credit_applications/for_lead', to: 'credit_applications#for_lead'
+      post 'credit_applications/:id/send_again', to: 'credit_applications#send_again'
       resources :agreement_templates do
         collection do
           get :ai_scan_usage, action: :ai_scan_usage_info

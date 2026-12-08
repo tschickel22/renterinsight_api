@@ -1,7 +1,8 @@
 # frozen_string_literal: true
 
 module CreditApplications
-  # New application on a deal or an account (Tom, 2026-12-08): the dealer picks
+  # New application on a deal, an account, a contact or a lead (Tom, 2026-12-08;
+  # leads and contacts from the Agreements page's New Application). The dealer picks
   # the person and either sends it (email and text with the link) or has them
   # fill it in right there (the page opens in a new tab and the code is texted
   # at once). Either way it is filed on the deal or account and its person.
@@ -41,6 +42,11 @@ module CreditApplications
       when Account
         record.company.contacts.where(account_id: record.id, is_deleted: [false, nil]).order(:id).limit(25)
               .map { |c| { contact: c, role: nil } }
+      # The person is the record itself. A lead is not a contact: the
+      # application is filed on the lead, and finishing it converts them
+      # (ConvertLead).
+      when Contact then [{ contact: record, role: nil }]
+      when Lead then [{ contact: record, role: 'Lead' }]
       else
         []
       end
@@ -95,10 +101,10 @@ module CreditApplications
                  email: @contact.email.to_s.strip.downcase.presence, phone: @contact.phone }
       co_person = co_applicant_person
       deal = @record if @record.is_a?(Deal)
-      account = @record.is_a?(Account) ? @record : deal&.account
+      account = @record.is_a?(Account) ? @record : (deal&.account || (@contact.account if @contact.is_a?(Contact)))
       agreement, signer = OpenApplication.call(
         company: @company, template: @template, person: person, owner: @record.try(:owner) || @user,
-        links: { contact: @contact, deal: deal, account: account },
+        links: { contact: (@contact if @contact.is_a?(Contact)), lead: (@contact if @contact.is_a?(Lead)), deal: deal, account: account },
         location_id: @record.try(:location_id) || @contact.location_id,
         metadata: { 'source' => (@delivery == 'send' ? 'sent' : 'in_office'), 'started_by_user_id' => @user.id },
         co_person: co_person

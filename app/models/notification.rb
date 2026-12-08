@@ -154,7 +154,13 @@ class Notification < ApplicationRecord
 
     # AI connector oversight (backlog E53): an AI app hit the daily record
     # limit, or kept being refused. In-app only; not push eligible.
-    ai_connector_alert: { category: 'ai', priority: 'high', title: 'AI app activity to review' }
+    ai_connector_alert: { category: 'ai', priority: 'high', title: 'AI app activity to review' },
+
+    # Credit applications (Tom, 2026-12-08): a lead finished one and is now a
+    # customer; or a website application could not text its code, so the buyer
+    # is waiting on the dealership.
+    credit_application_completed: { category: 'sales', priority: 'high', title: 'Credit Application Finished' },
+    credit_application_code_failed: { category: 'sales', priority: 'high', title: 'Credit Application Needs You' }
   }.freeze
 
   # Types that are allowed to reach a phone at all.
@@ -167,6 +173,8 @@ class Notification < ApplicationRecord
   # of these default to on.
   PUSH_ELIGIBLE_TYPES = %w[
     lead_assigned
+    credit_application_completed
+    credit_application_code_failed
     task_assigned
     appointment_assigned
     task_due_soon

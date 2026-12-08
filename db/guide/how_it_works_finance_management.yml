@@ -200,16 +200,31 @@ articles:
 
       Everyone on the application needs a mobile number, because the code goes to it.
 
+      If they click **Finish later**, they check the email and mobile the link goes to. At the desk they can correct both, and the contact is updated. From their own link they can change the email; a new mobile number has to come from the dealership. Either way, the link needs the texted code to open again.
+
       ## Where to find them
 
       - **Applications** in the side menu opens the Agreements list showing only credit applications. On the **Agreements & Applications** page, the **Type** filter switches between agreements and applications.
       - In the client portal, a buyer you sent an application to has an **Applications** page to start or continue it. The signed application cannot be downloaded there; you share it.
+      - **New Application** sits beside **New Agreement** on the **Agreements & Applications** page. Type a name, email or mobile to find a lead or contact, or click **Someone new** and type them in. Someone new is saved as a customer and contact; if a contact already has that email or mobile, the application is filed on them instead.
+      - A contact's page has **New Application** on its **Agreements & Applications** tab, like deals and customers.
+      - A lead's page shows a **Credit application** link when the lead has started one, with where it stands. Nothing shows when they have not.
+
+      ## When a lead finishes
+
+      A lead who finishes and signs a credit application becomes a customer by itself: {{brand}} converts the lead to a customer and contact, and the application moves to them. A co-applicant becomes the second contact on the customer. The rep gets a notice.
+
+      - If a contact already has the same email or mobile, they are joined instead of making a second copy. A customer is never joined just because the name matches.
+      - No deal is opened. Open one from the customer when you are ready.
+      - A lead who started but did not finish stays a lead.
+
+      ## When their code cannot be texted
+
+      If {{brand}} cannot text a website buyer their code, the page tells them the dealership will contact them, and the rep gets a notice. Open the application and click **Send again**: fix the mobile or email, and the link and a new code go out. Their lead or contact is corrected too.
 
       ## Turning it on
 
       Credit applications (the website tile, **New Application**, the **Applications** menu item and filter) are a feature {{brand}} turns on for your dealership. If you do not see them, ask us to turn on **Credit Applications**.
-
-      If they click **Finish later**, they check the email and mobile the link goes to. At the desk they can correct both, and the contact is updated. From their own link they can change the email; a new mobile number has to come from the dealership. Either way, the link needs the texted code to open again.
 
       ## Filling it in
 
