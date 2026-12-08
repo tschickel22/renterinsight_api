@@ -261,19 +261,23 @@ module Accounting
       # dated on or before the cutover were recorded in QuickBooks too (the
       # opening entry carries them) and are voided; feed lines on matched
       # banks dated on or before the cutover are excluded. Later activity is
-      # DealerTide's and stays. Empty for a trial or a switch not from one.
+      # DealerTide's and stays. Empty for a trial.
       # Invoices the dealer answered "not in QuickBooks" (TrialInvoices) keep
       # their entries, with their payments' and their deal's.
       def settlement
-        return { entries: [], bank_lines: [] } if trial? || config['trial_started_at'].blank?
+        return { entries: [], bank_lines: [] } if trial?
 
-        since = Time.zone.parse(config['trial_started_at'])
+        # On a first switch (no trial) everything here dated on or before the
+        # cutover is settled the same way: QuickBooks owns that period, and
+        # invoices answered "not in QuickBooks" keep their entries.
+        since = config['trial_started_at'].present? ? Time.zone.parse(config['trial_started_at']) : nil
         # Never a switch's own entries (opening balances, and the reversal a
         # trial's rollback made of them: voiding that would put the trial's
         # balances back), and never any reversal, which only undoes another.
         reversals = @company.journal_entries.where.not(reversed_by_id: nil).select(:reversed_by_id)
         entries = @company.journal_entries.where(is_void: [false, nil])
-                          .where('journal_entries.created_at >= ? AND entry_date <= ?', since, cutover_date)
+                          .where('entry_date <= ?', cutover_date)
+                          .then { |q| since ? q.where('journal_entries.created_at >= ?', since) : q }
                           .where('source_entity_type IS NULL OR source_entity_type <> ?', 'AccountingImport')
                           .where.not(id: reversals).where.not(id: trial_invoices.kept_entry_ids)
                           .order(:entry_date, :id).to_a
@@ -863,6 +867,37 @@ module Accounting
         end
       end
 
+      def bank_differences(stripe: nil)
+        BankDifferences.new(self, stripe: stripe)
+      end
+
+      # Adds the bank lines picked from BankDifferences' uncleared list as
+      # uncleared items, worked out again here rather than trusted from the
+      # browser.
+      def add_uncleared_from_bank!(qbo_account_id, bank_line_ids, stripe: nil)
+        ensure_draft!
+        bank = matched_banks.find { |b| b['qbo_account_id'] == qbo_account_id.to_s }
+        raise Error, 'That bank is not matched in this switch' unless bank
+
+        items = bank_differences(stripe: stripe).uncleared_items(bank, bank_line_ids)
+        raise Error, 'Those bank lines are no longer uncleared at the cutover. Compare again' if items.empty?
+
+        config['uncleared'] ||= {}
+        state = config['uncleared'][bank['qbo_account_id']] ||= { 'statement_balance' => nil, 'items' => [] }
+        have = Array(state['items']).map { |i| i['id'] }.to_set
+        state['items'] = Array(state['items']) + items.reject { |i| have.include?(i['id']) }
+        config.delete('preview_viewed_at')
+        save!
+        items.size
+      end
+
+      # Reads QuickBooks again at the same cutover, keeping every choice: for
+      # after the dealer enters something in QuickBooks the switch should see.
+      def reload_from_quickbooks!
+        ensure_draft!
+        refresh!(date_changed: false)
+      end
+
       def update_uncleared!(banks_param)
         ensure_draft!
         errors = []
@@ -916,7 +951,8 @@ module Accounting
               'reference' => item['reference'].presence, 'amount' => amount.round(2).to_s('F'),
               'from_quickbooks' => old_items.dig(id, 'from_quickbooks') || false,
               'qbo_txn_id' => old_items.dig(id, 'qbo_txn_id'),
-              'from_account' => old_items.dig(id, 'from_account')
+              'from_account' => old_items.dig(id, 'from_account'),
+              'bank_line_id' => old_items.dig(id, 'bank_line_id')
             }.compact
           end
           state['items'] = items

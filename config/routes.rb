@@ -2845,6 +2845,8 @@ Rails.application.routes.draw do
           get   :uncleared
           put   :uncleared, action: :update_uncleared
           post  'uncleared/bank_balances', action: :bank_balances
+          get   'uncleared/bank_differences', action: :bank_differences
+          post  'uncleared/from_bank', action: :uncleared_from_bank
           get   :lists
           put   :lists, action: :update_lists
           get   'lists/search', action: :search_lists
