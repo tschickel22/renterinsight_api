@@ -58,7 +58,10 @@ module Accounting
     end
 
     def recent_entries
-      entries = @company.journal_entries.posted.order(entry_date: :desc, created_at: :desc)
+      # Entries made by hand, as the Journal Entries tab opens on, with no voided
+      # entry or reversal (Tom, 2026-12-08: the dashboard showed the switch's
+      # void and every system entry).
+      entries = @company.journal_entries.without_voids.manual.order(entry_date: :desc, created_at: :desc)
 
       if @location_id
         entry_ids = JournalEntryLine

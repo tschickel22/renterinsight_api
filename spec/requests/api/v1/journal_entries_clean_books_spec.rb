@@ -73,6 +73,17 @@ RSpec.describe 'Journal entries read clean', type: :request do
       expect(body['items'].size).to eq(3)
     end
 
+    it 'are left out of the counts and the dashboard, which lists entries made by hand' do
+      system = entry(Date.new(2026, 11, 5), 30, source_type: 'auto')
+      entry(Date.new(2026, 11, 6), 40, source_type: 'quick_entry')
+      get '/api/v1/journal_entries', headers: headers, params: { source_type: 'manual', hide_voided: true }
+      expect(body['meta']['stats']).to include('total' => 3, 'manual' => 1, 'auto' => 1, 'voided' => 1)
+
+      recent = Accounting::DashboardService.new(company).send(:recent_entries)
+      expect(recent.map { |e| e[:id] }).to eq([kept.id])
+      expect(recent.map { |e| e[:id] }).not_to include(system.id)
+    end
+
     it 'are left out of the general ledger when both halves fall in the period' do
       get '/api/v1/accounting/reports/general_ledger', headers: headers,
           params: { account_id: expense.id, start_date: '2026-11-01', end_date: '2026-11-30' }
