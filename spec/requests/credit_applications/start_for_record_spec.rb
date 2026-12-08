@@ -115,6 +115,40 @@ RSpec.describe 'New credit application from a deal or account', type: :request d
     expect(options(deal, 'Deal')['templates'].first['co_applicant']).to be(true)
   end
 
+  it 'offers one application only, the one the website uses (Tom, 2026-12-08)' do
+    AgreementTemplate.create!(company: company, name: 'App for Financing', template_type: 'upload', status: 'active', sensitive: true)
+    company.intake_forms.create!(name: 'Apply for Financing', schema: [], is_active: true, credit_application_template_id: template.id)
+    expect(options(deal, 'Deal')['templates'].map { |t| t['id'] }).to eq([template.id])
+  end
+
+  it 'takes a co-applicant typed in: saved as a contact, made the deal’s Co-Buyer, on the same application' do
+    lone = company.deals.create!(name: 'Lone buyer', contact: buyer, account: account)
+    post '/api/v1/credit_applications/start',
+         params: { entity_type: 'Deal', entity_id: lone.id, template_id: template.id, contact_id: buyer.id, delivery: 'here',
+                   co_new: { first_name: 'Sam', last_name: 'Partner', email: 'sam@example.com', phone: '303-555-0142' } },
+         headers: app_headers(user)
+
+    body = JSON.parse(response.body)
+    expect(response).to have_http_status(:ok)
+    sam = company.contacts.find_by!(first_name: 'Sam', last_name: 'Partner')
+    expect(sam.account_id).to eq(account.id)
+    expect(lone.reload.co_applicant_contact_id).to eq(sam.id)
+    expect(body['co_applicant']).to include('name' => 'Sam Partner', 'signer_id' => be_present)
+    expect(body['signer_id']).to eq(company.agreements.find(body['agreement_id']).agreement_signers.order(:signing_order).first.id)
+  end
+
+  it 'does not keep a typed co-applicant when the application cannot open' do
+    deal
+    buyer.update!(phone: nil)
+    expect do
+      post '/api/v1/credit_applications/start',
+           params: { entity_type: 'Deal', entity_id: deal.id, template_id: template.id, contact_id: buyer.id, delivery: 'send',
+                     co_new: { first_name: 'Sam', last_name: 'Partner', phone: '303-555-0142' } },
+           headers: app_headers(user)
+    end.not_to change(company.contacts, :count)
+    expect(response).to have_http_status(:unprocessable_entity)
+  end
+
   it 'asks for a mobile number first' do
     buyer.update!(phone: nil)
     body = start(deal, 'Deal', buyer, 'send')

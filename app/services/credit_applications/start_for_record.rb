@@ -48,6 +48,26 @@ module CreditApplications
 
     def self.call(...) = new(...).call
 
+    # A co-applicant typed in on New Application (Tom, 2026-12-08): saved as a
+    # contact on the record's account, and as the deal's Co-Buyer when the deal
+    # has none yet, so they are in the CRM like anyone else on the deal.
+    # @return [Contact]
+    def self.new_co_applicant!(record, first_name:, last_name:, phone:, email: nil)
+      first = first_name.to_s.strip
+      last = last_name.to_s.strip
+      raise Problem, 'Enter the co-applicant’s first and last name.' if first.blank? || last.blank?
+      raise Problem, 'Enter the co-applicant’s mobile number. We text them a code to open their part.' unless phone.to_s.gsub(/\D/, '').length.between?(10, 11)
+
+      company = record.company
+      account_id = record.is_a?(Account) ? record.id : record.try(:account_id)
+      contact = company.contacts.create!(first_name: first, last_name: last, email: email.to_s.strip.presence, phone: phone.to_s.strip,
+                                         account_id: account_id, location_id: record.try(:location_id))
+      record.update!(co_applicant_contact_id: contact.id) if record.is_a?(Deal) && record.co_applicant_contact_id.nil?
+      contact
+    rescue ActiveRecord::RecordInvalid => e
+      raise Problem, e.record.errors.full_messages.to_sentence
+    end
+
     def initialize(record:, template:, contact:, delivery:, user:, co_contact: nil)
       @record = record
       @co_contact = co_contact
