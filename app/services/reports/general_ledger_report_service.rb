@@ -6,7 +6,7 @@ module Reports
       @company = company
     end
 
-    def generate(account_id:, start_date:, end_date:, location_id: nil, basis: 'accrual')
+    def generate(account_id:, start_date:, end_date:, location_id: nil, basis: 'accrual', show_voided: false)
       account = @company.chart_of_accounts.find(account_id)
 
       lines = JournalEntryLine
@@ -21,6 +21,17 @@ module Reports
         .order('journal_entries.entry_date ASC, journal_entries.entry_number ASC')
 
       lines = lines.where(location_id: location_id) if location_id
+      # A void and its reversal both inside the period add to nothing: left
+      # out unless asked for, so the ledger reads clean (Tom, 2026-12-08).
+      # A pair split across the period's edge stays, it moves the balance.
+      unless show_voided
+        pairs = @company.journal_entries.where(is_void: true).where.not(reversed_by_id: nil)
+                        .where(entry_date: start_date..end_date)
+                        .joins('INNER JOIN journal_entries rev ON rev.id = journal_entries.reversed_by_id')
+                        .where('rev.entry_date BETWEEN ? AND ?', start_date, end_date)
+                        .pluck('journal_entries.id', 'rev.id').flatten
+        lines = lines.where.not(journal_entry_id: pairs) if pairs.any?
+      end
 
       balance_service = AccountBalanceService.new(@company)
 

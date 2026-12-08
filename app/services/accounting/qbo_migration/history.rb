@@ -504,9 +504,17 @@ module Accounting
         end
       end
 
+      # QuickBooks Journal report types that are an expense or income: they
+      # land among Record Expense / Income instead of only Journal Entries.
+      RECORDED_TYPES = ['Expense', 'Check', 'Credit Card Expense', 'Cash Expense', 'Deposit',
+                        'Credit Card Credit', 'Sales Receipt', 'Refund'].freeze
+
       def create_entry!(draft, user)
+        # QuickBooks' expenses and income show with recorded expenses and
+        # income (Tom, 2026-12-08), marked imported so they cannot be edited.
+        source = RECORDED_TYPES.include?(draft[:qbo_type].to_s) ? 'quick_entry' : 'auto'
         entry = @company.journal_entries.build(entry_date: draft[:date], memo: draft[:memo].to_s.truncate(1000),
-                                               source_type: 'auto', source_entity: @import, posted_by: user)
+                                               source_type: source, source_entity: @import, posted_by: user)
         draft[:lines].each_with_index do |l, idx|
           next if l[:net].zero?
 
