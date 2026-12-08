@@ -133,6 +133,34 @@ RSpec.describe 'New credit application from a deal or account', type: :request d
     expect(JSON.parse(response.body)['items'].map { |a| a['title'] }).to eq(['Purchase Agreement'])
   end
 
+  # Tom, 2026-12-08: the Agreements list's Category filter did nothing.
+  it 'filters the agreements list by category' do
+    admin = company.users.create!(email: "c-#{SecureRandom.hex(3)}@example.com", first_name: 'Ad', last_name: 'Min',
+                                  password: 'Pass1234!', role: 'company_admin', status: 'active')
+    sales = company.agreement_categories.create!(name: 'Sales Agreement')
+    company.agreements.create!(title: 'Sold one', category: 'Sales Agreement', status: 'draft', content_type: 'editor', content: 'x')
+    company.agreements.create!(title: 'Other one', category: 'Lease', status: 'draft', content_type: 'editor', content: 'x')
+
+    get '/api/v1/agreements', params: { category_id: sales.id }, headers: app_headers(admin)
+    body = JSON.parse(response.body)
+    expect(body['items'].map { |a| a['title'] }).to eq(['Sold one'])
+    expect(body['meta']['stats']['total']).to eq(1)
+  end
+
+  # Tom, 2026-12-08: the Agreements list's column headers sort it.
+  it 'sorts the agreements list by a column, and ignores an unknown one' do
+    admin = company.users.create!(email: "s-#{SecureRandom.hex(3)}@example.com", first_name: 'Ad', last_name: 'Min',
+                                  password: 'Pass1234!', role: 'company_admin', status: 'active')
+    %w[Beta Alpha Gamma].each { |t| company.agreements.create!(title: t, status: 'draft', content_type: 'editor', content: 'x') }
+
+    get '/api/v1/agreements', params: { sort_by: 'title', sort_order: 'asc' }, headers: app_headers(admin)
+    expect(JSON.parse(response.body)['items'].map { |a| a['title'] }).to eq(%w[Alpha Beta Gamma])
+    get '/api/v1/agreements', params: { sort_by: 'title', sort_order: 'desc' }, headers: app_headers(admin)
+    expect(JSON.parse(response.body)['items'].map { |a| a['title'] }).to eq(%w[Gamma Beta Alpha])
+    get '/api/v1/agreements', params: { sort_by: 'sensitive_values' }, headers: app_headers(admin)
+    expect(response).to have_http_status(:ok)
+  end
+
   it 'offers the co-applicant only on an application that has a part for one' do
     expect(options(deal, 'Deal')['templates'].first['co_applicant']).to be(true)
   end

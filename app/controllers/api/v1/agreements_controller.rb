@@ -18,6 +18,8 @@ module Api
         :duplicate, :save_as_template, :sign_in_person
       ]
 
+      SORTABLE_COLUMNS = %w[agreement_number title status category created_at expires_at].freeze
+
       # GET /api/v1/agreements
       def index
         return unless authorize_action!('agreements', 'read')
@@ -43,6 +45,12 @@ module Api
 
         # Category & prepared_by filters (apply before stats)
         agreements = agreements.by_category(params[:category]) if params[:category].present?
+        # The list's Category filter sends the category's id, and an agreement
+        # keeps its category by name. It used to be ignored (Tom, 2026-12-08).
+        if params[:category_id].present?
+          name = @company.agreement_categories.where(is_deleted: false).find_by(id: params[:category_id])&.name
+          agreements = name ? agreements.where('LOWER(agreements.category) = ?', name.downcase) : agreements.none
+        end
         agreements = agreements.where(prepared_by_id: params[:prepared_by_id]) if params[:prepared_by_id].present?
         # Agreements or Applications (credit applications), before stats too.
         case params[:kind]
@@ -88,9 +96,11 @@ module Api
         end
 
         # Sort
-        sort_by = params[:sort_by] || 'created_at'
-        sort_order = params[:sort_order]&.downcase == 'asc' ? 'asc' : 'desc'
-        agreements = agreements.order(sort_by => sort_order)
+        # Clicking a column header sorts the whole list, not just the page
+        # (Tom, 2026-12-08). Only these columns: any other name is ignored.
+        sort_by = SORTABLE_COLUMNS.include?(params[:sort_by]) ? params[:sort_by] : 'created_at'
+        sort_order = params[:sort_order]&.downcase == 'asc' ? :asc : :desc
+        agreements = agreements.order(Agreement.arel_table[sort_by].send(sort_order).nulls_last).order(id: sort_order)
 
         # Paginate
         page = (params[:page] || 1).to_i
