@@ -108,6 +108,7 @@ class StripeBankFeedService
     since = [since, feed_start.beginning_of_day].max if feed_start
     imported = 0
     skipped = 0
+    retired = 0
     has_more = true
     starting_after = nil
 
@@ -128,6 +129,17 @@ class StripeBankFeedService
       end
 
       txn_list.data.each do |txn|
+        # A pending card charge is voided by the bank when it posts, and the
+        # posted charge comes as a new line. Importing both doubled Easy
+        # Homesource's December card lines (2026-12-08). A voided line is
+        # never imported, and one already here that nobody has matched is
+        # excluded; a matched or reconciled one is left for a person.
+        if txn.try(:status) == 'void'
+          retired += retire_voided_line!(bank_account, txn.id)
+          skipped += 1
+          next
+        end
+
         if bank_account.bank_transactions.exists?(stripe_txn_id: txn.id)
           skipped += 1
           next
@@ -166,7 +178,16 @@ class StripeBankFeedService
 
     read_feed_balance!(bank_account)
 
-    { imported: imported, skipped: skipped }
+    result = { imported: imported, skipped: skipped }
+    result[:replaced] = retired if retired.positive?
+    result
+  end
+
+  REPLACED_REASON = 'The bank replaced this pending line with the posted one'
+
+  def retire_voided_line!(bank_account, stripe_txn_id)
+    bank_account.bank_transactions.where(stripe_txn_id: stripe_txn_id, status: 'unmatched')
+                .update_all(status: 'excluded', excluded_reason: REPLACED_REASON, updated_at: Time.current)
   end
 
   # Asks the bank for a new balance when someone presses Get bank balance.
