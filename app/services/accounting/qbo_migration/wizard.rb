@@ -53,6 +53,14 @@ module Accounting
       def self.start!(company:, user:, cutover_date:, trial: false, from: nil)
         existing = company.accounting_imports.migrations.find_by(status: 'draft')
         return existing if existing
+        # One switch per company (Tom, 2026-12-08). A posted switch is opened,
+        # changed or rolled back; a new one starts only after the rollback.
+        # Going live from a trial rolls the trial back first, in the same
+        # transaction, so it gets through.
+        if (posted = company.accounting_imports.migrations.find_by(status: 'posted'))
+          raise Error, "This company already switched (cutover #{posted.cutover_date&.iso8601}). " \
+                       'Open that switch to change it, or roll it back before starting a new one.'
+        end
 
         check_cutover!(company, cutover_date)
         # Starting over after a rollback: a trial's clock (and the matches)

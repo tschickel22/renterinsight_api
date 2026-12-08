@@ -78,10 +78,9 @@ module Tax
 
     private
 
-    # Marked not taxable in Products. Everything else on a home sale is part
-    # of the taxed price, the way approval counts it (approval always taxes
-    # the home itself, and asks the approver about a home marked otherwise).
-    def untaxed?(dp) = !dp.home_line_item? && dp.notes.to_s.include?('taxable:no')
+    # Marked not taxable in Products, the home included. Everything else on a
+    # home sale is part of the taxed price, the way approval counts it.
+    def untaxed?(dp) = dp.notes.to_s.include?('taxable:no')
 
     def net(dp)
       subtotal = dp.quantity.to_i * dp.unit_price.to_d
