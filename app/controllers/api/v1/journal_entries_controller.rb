@@ -21,15 +21,17 @@ class Api::V1::JournalEntriesController < ApplicationController
     # Stats are computed BEFORE the user's source_type / is_void / date filters,
     # so the cards always show the unfiltered baseline within the current
     # accounting location. (Matches CLAUDE.md: "Count stats BEFORE search filter".)
+    # The cards count what the list shows: no voided entry and no reversal of
+    # one, and Manual is what the Manual filter lists (Tom, 2026-12-08).
     manual_sources    = %w[manual quick_entry]
     recurring_sources = %w[recurring]
-    posted_scope = entries.where(is_void: false)
+    posted_scope = entries.without_voids
 
     stats = {
-      total:  entries.count,
-      posted: entries.posted.count,
+      total:  posted_scope.count,
+      posted: posted_scope.count,
       voided: entries.voided.count,
-      manual: posted_scope.where(source_type: manual_sources).count,
+      manual: posted_scope.where(source_type: 'manual').count,
       auto:   posted_scope.where(
                 'source_type IS NULL OR source_type NOT IN (?)',
                 manual_sources + recurring_sources
