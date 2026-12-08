@@ -171,6 +171,23 @@ RSpec.describe 'New credit application from a deal or account', type: :request d
     expect(options(deal, 'Deal')['templates'].map { |t| t['id'] }).to eq([template.id])
   end
 
+  it 'says a co-applicant typed in becomes the Co-Buyer only on a deal that has none' do
+    lone = company.deals.create!(name: 'Lone buyer', contact: buyer, account: account)
+    expect(options(lone, 'Deal')['new_co_applicant_becomes_co_buyer']).to be(true)
+    expect(options(deal, 'Deal')['new_co_applicant_becomes_co_buyer']).to be(false)
+    expect(options(account, 'Account')['new_co_applicant_becomes_co_buyer']).to be(false)
+  end
+
+  it 'keeps the deal’s Co-Buyer when a co-applicant is typed in on a deal that has one' do
+    post '/api/v1/credit_applications/start',
+         params: { entity_type: 'Deal', entity_id: deal.id, template_id: template.id, contact_id: buyer.id, delivery: 'here',
+                   co_new: { first_name: 'Sam', last_name: 'Partner', phone: '303-555-0142' } },
+         headers: app_headers(user)
+
+    expect(response).to have_http_status(:ok)
+    expect(deal.reload.co_applicant_contact_id).to eq(co_buyer.id)
+  end
+
   it 'takes a co-applicant typed in: saved as a contact, made the deal’s Co-Buyer, on the same application' do
     lone = company.deals.create!(name: 'Lone buyer', contact: buyer, account: account)
     post '/api/v1/credit_applications/start',
@@ -185,6 +202,18 @@ RSpec.describe 'New credit application from a deal or account', type: :request d
     expect(lone.reload.co_applicant_contact_id).to eq(sam.id)
     expect(body['co_applicant']).to include('name' => 'Sam Partner', 'signer_id' => be_present)
     expect(body['signer_id']).to eq(company.agreements.find(body['agreement_id']).agreement_signers.order(:signing_order).first.id)
+  end
+
+  it 'takes a co-applicant typed in with no email, as the form allows, and texts them only' do
+    lone = company.deals.create!(name: 'Lone buyer', contact: buyer, account: account)
+    post '/api/v1/credit_applications/start',
+         params: { entity_type: 'Deal', entity_id: lone.id, template_id: template.id, contact_id: buyer.id, delivery: 'send',
+                   co_new: { first_name: 'Sam', last_name: 'Partner', phone: '303-555-0142' } },
+         headers: app_headers(user)
+
+    body = JSON.parse(response.body)
+    expect(response).to have_http_status(:ok)
+    expect(body['co_applicant']['sent']).to eq(['sms'])
   end
 
   it 'does not keep a typed co-applicant when the application cannot open' do

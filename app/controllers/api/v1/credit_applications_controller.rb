@@ -25,6 +25,8 @@ module Api
               co_applicant: CreditApplications::CoApplicant.slot?(t) }
           end,
           default_template_id: default&.id,
+          # A co-applicant typed in is made the deal's Co-Buyer only when it has none.
+          new_co_applicant_becomes_co_buyer: CreditApplications::StartForRecord.makes_co_buyer?(@record),
           people: CreditApplications::StartForRecord.people_for(@record).map do |p|
             c = p[:contact]
             { contact_id: c.id, name: [c.first_name, c.last_name].compact.join(' '), role: p[:role],

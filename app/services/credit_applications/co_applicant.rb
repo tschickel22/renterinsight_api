@@ -46,7 +46,8 @@ module CreditApplications
 
       agreement.agreement_signers.create!(
         role: AgreementSigner::ROLE_SIGNER, signing_order: signers(agreement).size + 1,
-        name: name, email: email, phone: person[:phone].to_s.strip, signable: signable
+        # The column is NOT NULL and the email is optional: store it blank (texted only).
+        name: name, email: email.to_s, phone: person[:phone].to_s.strip, signable: signable
       )
     end
   end
