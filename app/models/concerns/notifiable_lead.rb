@@ -20,7 +20,7 @@ module NotifiableLead
       notification_type: :lead_assigned,
       notifiable: self,
       actor: Current.user,
-      message: "#{Current.user&.name || 'Someone'} assigned lead '#{full_name}' to you",
+      message: assignment_message,
       deliver_now: true,
       company_id: company_id,
       location_id: location_id
@@ -37,13 +37,20 @@ module NotifiableLead
       notification_type: :lead_assigned,
       notifiable: self,
       actor: Current.user,
-      message: "#{Current.user&.name || 'Someone'} assigned lead '#{full_name}' to you",
+      message: assignment_message,
       deliver_now: true,
       company_id: company_id,
       location_id: location_id
     )
   rescue => e
     Rails.logger.error("Failed to send lead reassignment notification: #{e.message}")
+  end
+
+  # A lead from a website form or a rotation has no one signed in behind it,
+  # so it says the lead was assigned rather than "Someone assigned lead".
+  def assignment_message
+    by = Current.user&.name.presence
+    by ? "#{by} assigned lead '#{full_name}' to you" : "Lead '#{full_name}' was assigned to you"
   end
 
   # The owner and followers hear about every status change (backlog E86),
