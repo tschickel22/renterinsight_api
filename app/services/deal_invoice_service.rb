@@ -80,6 +80,10 @@ class DealInvoiceService
   def create_pending_invoice!
     return nil if @deal.gl_posted? || existing_invoice
     return sync_pending_invoice! if pending_invoice
+    # The deal already has its sale invoice, made by hand or from a quote:
+    # a draft beside it billed the sale twice (Easy Homesource's D-000030,
+    # INV-001000 and INV-001005, 2026-11-20).
+    return nil if other_sale_invoice?
 
     total = pending_total
     # A deal with no price yet bills nothing; its draft comes once it has one.
@@ -123,6 +127,11 @@ class DealInvoiceService
       invoice.save!
     end
     invoice
+  end
+
+  def other_sale_invoice?
+    @company.invoices.not_deleted.where(deal_id: @deal.id).where.not(status: 'cancelled')
+            .where(source_type: [nil, 'Quote']).where(billing_category: [nil, 'home_sale']).exists?
   end
 
   # The deal reopened or was lost before approval: its draft goes.
