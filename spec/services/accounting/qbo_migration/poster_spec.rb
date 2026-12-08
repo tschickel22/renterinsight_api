@@ -45,6 +45,21 @@ RSpec.describe Accounting::QboMigration::Poster do
     expect(wizard.steps.values.map { |s| s[:done] }).to all(be(true))
   end
 
+  # Easy Homesource's Operating Account 3700 came over unmarked while its
+  # other banks were marked bank (2026-12-08): reports left it out of cash.
+  it 'marks the ledger account of a checking account it links as cash' do
+    wizard = ready_wizard
+    chase = books[:banks][:chase]
+    gl = chase.chart_of_account
+    chase.update_columns(chart_of_account_id: nil)
+    gl.update_columns(sub_type: nil)
+
+    described_class.new(wizard, user).post!
+
+    expect(chase.reload.chart_of_account_id).to be_present
+    expect(chase.chart_of_account.sub_type).to eq('bank')
+  end
+
   it 'posts one balanced opening entry that ties every account to the QuickBooks trial balance' do
     wizard = ready_wizard
     described_class.new(wizard, user).post!

@@ -149,7 +149,20 @@ module Accounting
 
           ba.update_column(:chart_of_account_id, gl_id)
           @created['bank_gl_links'] << ba.id
+          mark_cash_account!(ba, gl_id)
         end
+      end
+
+      # A checking or savings account's ledger account is cash. Easy
+      # Homesource's Operating Account 3700 came over with no sub type
+      # (2026-12-08) while Escrow and Tax were marked bank, so the dashboard
+      # and cash flow left it out of cash and commissions, floor plan payments
+      # and recurring bills went to Escrow, the first account marked bank.
+      def mark_cash_account!(bank_account, gl_id)
+        return if bank_account.account_type == 'credit_card'
+
+        gl = @company.chart_of_accounts.find_by(id: gl_id)
+        gl.update!(sub_type: 'bank') if gl && gl.account_type == 'asset' && gl.sub_type.blank?
       end
 
       def post_opening_entry!(ids)
