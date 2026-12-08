@@ -1,0 +1,38 @@
+# Help text for the moves of 2026-12-08 (Tom asked): invoices are under
+# Accounting, the Finance & Agreements section is named for what it holds,
+# credit applications have their own menu item, filter and portal page.
+# Applied by migration 20261208170000 to the live articles (production copies
+# article edits from staging) and to the source files. Each edit is an exact
+# replacement and is skipped when its old text is no longer there.
+- slug: creating-invoices
+  old: "1. Click **Finance & Agreements** in the sidebar\n2. Click **Invoices**"
+  new: "1. Click **Accounting** in the sidebar\n2. Click **Invoices**\n\nInvoices are also a tab at the top of the Accounting page. Turning off Finance does not hide them."
+- slug: draw-schedules
+  old: "1. Click **Finance & Agreements** > **Invoices** in the sidebar"
+  new: "1. Click **Accounting** > **Invoices** in the sidebar"
+- slug: invoice-payments-guide
+  old: "1. Click **Finance & Agreements** > **Invoices** in the sidebar"
+  new: "1. Click **Accounting** > **Invoices** in the sidebar"
+- slug: invoice-pdf
+  old: "1. Click **Finance & Agreements** > **Invoices** in the sidebar"
+  new: "1. Click **Accounting** > **Invoices** in the sidebar"
+- slug: sending-invoices
+  old: "1. Click **Finance & Agreements** > **Invoices** in the sidebar"
+  new: "1. Click **Accounting** > **Invoices** in the sidebar"
+- slug: tracking-payments
+  old: "1. Click **Finance & Agreements** in the sidebar\n2. Click **Payments**"
+  new: "1. Click **Finance & Agreements** > **Finance** in the sidebar\n2. Finance opens on the **Payments** tab\n\nTo record a payment on one invoice, open it under **Accounting** > **Invoices** and click **Record Payment**."
+- slug: send-for-esign
+  old: "1. Click **Finance & Agreements** in the sidebar\n2. Click **Agreements**"
+  new: "1. In the sidebar, open **Finance & Agreements**. When your dealership does not use Finance, the section is called **Agreements & Applications**, or just **Agreements**.\n2. Click **Agreements**\n\nClick a column header to sort the list. With credit applications on, the **Type** filter shows agreements or applications."
+- slug: how-it-works-client-portal
+  old: "**Agreements**, **Finance Applications**, **Home Progress**"
+  new: "**Agreements**, **Applications**, **Home Progress**"
+- slug: how-it-works-client-portal
+  old: "- **Invoices**: draft invoices never show. A buyer can pay up to the amount due."
+  new: "- **Invoices**: draft invoices never show. A buyer can pay up to the amount due.\n- **Applications**: shows only when you sent the buyer a credit application. They start or continue it there, step by step, after a code texted to their mobile. A signed application cannot be downloaded from the portal; you share it.\n- **Agreements**: only your dealership's agreements, even if the buyer's email is on another dealer's paperwork too."
+- slug: how-it-works-client-applications
+  old: "      Everyone on the application needs a mobile number, because the code goes to it.\n"
+  new: "      Everyone on the application needs a mobile number, because the code goes to it.\n\n      ## Where to find them\n\n      - **Applications** in the side menu opens the Agreements list showing only credit applications. On the **Agreements & Applications** page, the **Type** filter switches between agreements and applications.\n      - In the client portal, a buyer you sent an application to has an **Applications** page to start or continue it. The signed application cannot be downloaded there; you share it.\n\n      ## Turning it on\n\n      Credit applications (the website tile, **New Application**, the **Applications** menu item and filter) are a feature {{brand}} turns on for your dealership. If you do not see them, ask us to turn on **Credit Applications**.\n"
+  live_old: "Everyone on the application needs a mobile number, because the code goes to it.\n"
+  live_new: "Everyone on the application needs a mobile number, because the code goes to it.\n\n## Where to find them\n\n- **Applications** in the side menu opens the Agreements list showing only credit applications. On the **Agreements & Applications** page, the **Type** filter switches between agreements and applications.\n- In the client portal, a buyer you sent an application to has an **Applications** page to start or continue it. The signed application cannot be downloaded there; you share it.\n\n## Turning it on\n\nCredit applications (the website tile, **New Application**, the **Applications** menu item and filter) are a feature {{brand}} turns on for your dealership. If you do not see them, ask us to turn on **Credit Applications**.\n"

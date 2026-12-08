@@ -868,8 +868,10 @@ ARTICLES = [
       Invoices capture money owed to you. Every invoice has line items, totals, payment terms, and a sendable PDF plus a secure online payment link.
 
       ## Getting There
-      1. Click **Finance & Agreements** in the sidebar
+      1. Click **Accounting** in the sidebar
       2. Click **Invoices**
+
+      Invoices are also a tab at the top of the Accounting page. Turning off Finance does not hide them.
 
       ## Step-by-Step Guide
       ### Creating an invoice
@@ -911,7 +913,7 @@ ARTICLES = [
       Email delivery attaches a PDF and includes a secure payment link. You'll see open tracking and (if a payment gateway is configured) one-click online payment.
 
       ## Getting There
-      1. Click **Finance & Agreements** > **Invoices** in the sidebar
+      1. Click **Accounting** > **Invoices** in the sidebar
       2. Open any saved invoice
 
       ## Step-by-Step Guide
@@ -956,7 +958,7 @@ ARTICLES = [
       Payments close the loop on invoices. They arrive via the public payment link (card or ACH), via your integrated payment provider, or manually recorded from checks and cash.
 
       ## Getting There
-      1. Click **Finance & Agreements** > **Invoices** in the sidebar
+      1. Click **Accounting** > **Invoices** in the sidebar
       2. Open the invoice you want to record a payment on
 
       ## Step-by-Step Guide
@@ -1002,7 +1004,7 @@ ARTICLES = [
       Every invoice renders as a branded PDF ready for download, print, or email attachment. Your company logo, colors, and footer text configure once and apply to every invoice.
 
       ## Getting There
-      1. Click **Finance & Agreements** > **Invoices** in the sidebar
+      1. Click **Accounting** > **Invoices** in the sidebar
       2. Open the invoice you want to download
 
       ## Step-by-Step Guide
@@ -1048,7 +1050,7 @@ ARTICLES = [
       Draw schedules split a large invoice into milestone payments — useful for construction, site prep, and installation work where you bill as phases complete.
 
       ## Getting There
-      1. Click **Finance & Agreements** > **Invoices** in the sidebar
+      1. Click **Accounting** > **Invoices** in the sidebar
       2. Create a new invoice or open an existing draft
 
       ## Step-by-Step Guide
@@ -1093,8 +1095,10 @@ ARTICLES = [
       The Payments module is your cross-invoice view of every payment captured by your business — cards, ACH, checks, cash, everything.
 
       ## Getting There
-      1. Click **Finance & Agreements** in the sidebar
-      2. Click **Payments**
+      1. Click **Finance & Agreements** > **Finance** in the sidebar
+      2. Finance opens on the **Payments** tab
+
+      To record a payment on one invoice, open it under **Accounting** > **Invoices** and click **Record Payment**.
 
       ## The Payments List
       ### Filtering
@@ -1194,8 +1198,10 @@ ARTICLES = [
       E-signatures are legally binding and faster than chasing wet ink. Send an agreement, each signer gets a personalized link, sign anywhere — desktop, mobile, anywhere with internet.
 
       ## Getting There
-      1. Click **Finance & Agreements** in the sidebar
+      1. In the sidebar, open **Finance & Agreements**. When your dealership does not use Finance, the section is called **Agreements & Applications**, or just **Agreements**.
       2. Click **Agreements**
+
+      Click a column header to sort the list. With credit applications on, the **Type** filter shows agreements or applications.
 
       ## Step-by-Step Guide
       ### Creating an agreement
