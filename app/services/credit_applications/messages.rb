@@ -49,12 +49,26 @@ module CreditApplications
       )
     end
 
+    # To a co-applicant, added by the dealer or by the applicant.
+    def co_invite!(applicant_name)
+      by = applicant_name.to_s.strip.presence
+      deliver(
+        sms: "#{dealer}: #{by ? "#{by} added you" : 'you were added'} as co-applicant on a credit application. Fill in your part here: #{@link} We will text you a code to open it.",
+        subject: "Your part of a credit application with #{dealer}",
+        heading: 'Fill in your part of the credit application',
+        lines: ["Hi #{first_name}, #{by ? "#{by} added you" : 'you were added'} as co-applicant on a credit application with #{dealer}.",
+                'Open it to fill in your part, step by step. You only see and answer your own questions. ' \
+                "We will text a code to #{PhoneCheck.masked(@signer.phone) || 'your mobile'} to open it."],
+        button: 'Fill in my part', kind: 'credit_application_co_invite'
+      )
+    end
+
     def reminder!
       deliver(
         sms: "#{dealer}: your credit application is not finished yet. Pick up where you left off: #{@link}",
         subject: "Your credit application with #{dealer} is not finished",
         heading: 'Your credit application is not finished',
-        lines: ["Hi #{first_name}, you started a credit application with #{dealer} and it is not finished yet.",
+        lines: ["Hi #{first_name}, your credit application with #{dealer} is not finished yet.",
                 'Your answers are saved. Open it to pick up where you left off. ' \
                 'We will text you a code to open it.'],
         button: 'Finish my application', kind: 'credit_application_reminder'

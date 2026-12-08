@@ -15,7 +15,10 @@ module Api
         templates = CreditApplications::StartForRecord.templates_for(@company).to_a
         default = CreditApplications::StartForRecord.default_template(@company, templates)
         render json: {
-          templates: templates.map { |t| { id: t.id, name: t.name } },
+          templates: templates.map do |t|
+            { id: t.id, name: t.name,
+              co_applicant: CreditApplications::CoApplicant.slot?(t) }
+          end,
           default_template_id: default&.id,
           people: CreditApplications::StartForRecord.people_for(@record).map do |p|
             c = p[:contact]
@@ -38,9 +41,17 @@ module Api
         contact = @company.contacts.find_by(id: params[:contact_id]) if allowed.include?(params[:contact_id].to_i)
         return render(json: { error: 'Choose who is applying.' }, status: :unprocessable_entity) unless contact
 
+        co_contact = nil
+        if params[:co_contact_id].present?
+          co_contact = @company.contacts.find_by(id: params[:co_contact_id]) if allowed.include?(params[:co_contact_id].to_i)
+          return render(json: { error: 'Choose who is applying with them.' }, status: :unprocessable_entity) unless co_contact
+        end
+
         result = CreditApplications::StartForRecord.call(record: @record, template: template, contact: contact,
-                                                         delivery: params[:delivery].to_s, user: current_user)
-        render json: { agreement_id: result.agreement.id, sent: result.sent, signing_url: result.signing_url }
+                                                         delivery: params[:delivery].to_s, user: current_user, co_contact: co_contact)
+        render json: { agreement_id: result.agreement.id, sent: result.sent, signing_url: result.signing_url,
+                       co_applicant: result.co_signer && { name: result.co_signer.name, sent: result.co_sent,
+                                                           signing_url: result.co_signing_url } }
       rescue CreditApplications::StartForRecord::Problem => e
         render json: { error: e.message }, status: :unprocessable_entity
       end
