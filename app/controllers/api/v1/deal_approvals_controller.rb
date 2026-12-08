@@ -176,6 +176,7 @@ class Api::V1::DealApprovalsController < ApplicationController
     end
 
     funding = params[:funding].present? ? params.require(:funding).permit(
+      :adopt_invoice_id,
       plan: %i[type due_date template_id lender_amount lender_due_date],
       receipts: %i[amount payment_date payment_method bank_account_id reference_number memo],
       replace_invoice_ids: []
@@ -195,6 +196,8 @@ class Api::V1::DealApprovalsController < ApplicationController
     end
     replacing, replace_error = invoices_to_replace(funding[:replace_invoice_ids])
     return render(json: { error: replace_error }, status: :unprocessable_entity) if replace_error
+    adopting, adopt_error = invoice_to_adopt(funding[:adopt_invoice_id], replacing)
+    return render(json: { error: adopt_error }, status: :unprocessable_entity) if adopt_error
     if replacing.any? && !current_user.has_permission?('finance', 'delete')
       return render(json: { error: 'Cancelling an invoice needs permission to delete invoices' }, status: :forbidden)
     end
@@ -240,6 +243,14 @@ class Api::V1::DealApprovalsController < ApplicationController
         funding_errors << "Invoice #{inv.invoice_number} was not cancelled (#{e.message}). Cancel it by hand so the sale is not billed twice."
         nil
       end
+      if adopting
+        begin
+          adopt_invoice!(adopting)
+        rescue => e
+          Rails.logger.error("[DealApprovals] Adopting invoice #{adopting.id} failed for deal #{@deal.id}: #{e.message}")
+          funding_errors << "Invoice #{adopting.invoice_number} was not taken over (#{e.message}). The sale may be booked twice: reverse its entry by hand."
+        end
+      end
       begin
         invoice = DealInvoiceService.new(@deal, user: current_user).create_invoice!(plan: plan)
         invoice_id = invoice&.id
@@ -274,6 +285,7 @@ class Api::V1::DealApprovalsController < ApplicationController
         },
         funding_errors: funding_errors,
         replaced_invoices: replaced,
+        adopted_invoice: adopting&.invoice_number,
         tax: result[:tax],
         lines_count: result[:lines_count],
         message: result[:message]
@@ -404,8 +416,44 @@ class Api::V1::DealApprovalsController < ApplicationController
     {
       id: inv.id, invoice_number: inv.invoice_number, invoice_date: inv.invoice_date,
       status: inv.status, total: inv.total.to_f, amount_paid: taken.to_f,
-      can_replace: taken.zero?
+      can_replace: taken.zero?,
+      # Money on it: it cannot be cancelled, but approval can make it the
+      # deal's own invoice (Easy Homesource's INV-001000 and INV-001001).
+      can_adopt: taken.positive?
     }
+  end
+
+  # The hand-made invoice, with money on it, that bills the sale itself.
+  # [invoice or nil, error].
+  def invoice_to_adopt(id, replacing)
+    return [nil, nil] if id.blank?
+
+    inv = other_deal_invoices.find_by(id: id)
+    return [nil, 'That invoice is not one of this deal\'s other invoices'] unless inv
+    return [nil, "Invoice #{inv.invoice_number} is being cancelled, so it cannot also be the deal's invoice"] if replacing.include?(inv)
+
+    [inv, nil]
+  end
+
+  # Makes a hand-made sale invoice the deal's own invoice. The closing entry
+  # now books the sale, its receivable and tax, so what the invoice posted for
+  # itself is reversed on its own date (the sale is booked once, not twice);
+  # its payments stay on it and keep counting against the receivable. Easy
+  # Homesource (2026-12-08): INV-001000 and INV-001001 were made by hand and
+  # paid in part before their deals were approved.
+  def adopt_invoice!(inv)
+    Invoice.transaction do
+      @company.journal_entries.excluding_void_pairs
+              .where(source_entity_type: 'Invoice', source_entity_id: inv.id)
+              .find_each { |je| je.void!(current_user, entry_date: je.entry_date) }
+      # The draft the deal got when it closed would otherwise sit beside it.
+      DealInvoiceService.new(@deal, user: current_user)
+                        .cancel_pending_invoice!("#{inv.invoice_number} is this deal's invoice.")
+      @deal.update_columns(deal_invoice_id: inv.id)
+      note = "Taken over at deal approval: the deal's closing entry books this sale."
+      # Only the note: its totals and payments stay exactly as they are.
+      inv.update_columns(notes: [inv.notes.presence, note].compact.join("\n\n"), updated_at: Time.current)
+    end
   end
 
   # [invoices, error]. Only this deal's other invoices, and only unpaid ones:
