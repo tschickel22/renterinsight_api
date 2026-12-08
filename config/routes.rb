@@ -2852,6 +2852,8 @@ Rails.application.routes.draw do
           get   'lists/search', action: :search_lists
           get   :trial_invoices
           put   :trial_invoices, action: :update_trial_invoices
+          get   :prior_bills
+          put   :prior_bills, action: :update_prior_bills
           get   :preview, action: :migration_preview
           post  :post, action: :post_migration
           post  :rollback, action: :rollback_migration

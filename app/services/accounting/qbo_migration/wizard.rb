@@ -279,7 +279,7 @@ module Accounting
                           .where('entry_date <= ?', cutover_date)
                           .then { |q| since ? q.where('journal_entries.created_at >= ?', since) : q }
                           .where('source_entity_type IS NULL OR source_entity_type <> ?', 'AccountingImport')
-                          .where.not(id: reversals).where.not(id: trial_invoices.kept_entry_ids)
+                          .where.not(id: reversals).where.not(id: trial_invoices.kept_entry_ids + prior_bills.kept_entry_ids)
                           .order(:entry_date, :id).to_a
         # Feed lines up to the cutover that nobody booked yet (the opening
         # balances hold them), and lines booked by an entry voided here. A line
@@ -1076,6 +1076,10 @@ module Accounting
         @trial_invoices ||= TrialInvoices.new(self)
       end
 
+      def prior_bills
+        @prior_bills ||= PriorBills.new(self)
+      end
+
       # ── Customers and vendors ───────────────────────────────────
 
       def list_matcher
@@ -1226,6 +1230,7 @@ module Accounting
         end
 
         differences.concat(trial_invoices.differences)
+        differences.concat(prior_bills.differences)
 
         blocker_list = blocker_items(include_preview: false)
         blockers = blocker_list.map { |b| b[:message] }
@@ -1388,6 +1393,9 @@ module Accounting
           if (ti = trial_invoices.step)
             out[:trial_invoices] = ti.merge(done: ti[:done] || !draft?)
           end
+          if (pb = prior_bills.step)
+            out[:prior_bills] = pb.merge(done: pb[:done] || !draft?)
+          end
         end
       end
 
@@ -1483,6 +1491,8 @@ module Accounting
         tag.call('lists')
         trial_invoices.blocker_messages.each { |m| out << m }
         tag.call('trial_invoices')
+        prior_bills.blocker_messages.each { |m| out << m }
+        tag.call('prior_bills')
         closed = closed_period_on(cutover_date)
         out << "The cutover date is in a closed period (FY#{closed.fiscal_year} period #{closed.period_number})" if closed
 
@@ -1527,7 +1537,9 @@ module Accounting
           settled: config.dig('posted', 'settled'),
           # Going live: how the invoices made during the trial were answered
           # ({ matched, paid, cancelled, kept }), nil otherwise.
-          trial_invoices_settled: @import.status == 'posted' ? @import.results&.dig('trial_invoices') : nil
+          trial_invoices_settled: @import.status == 'posted' ? @import.results&.dig('trial_invoices') : nil,
+          # Bills dated on or before the cutover ({ matched, paid, cancelled, kept }).
+          prior_bills_settled: @import.status == 'posted' ? @import.results&.dig('prior_bills') : nil
         }
       end
 

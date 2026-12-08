@@ -9,7 +9,7 @@ class Api::V1::AccountingImportsController < ApplicationController
   before_action :require_company_admin!, only: %i[
     create_migration migration update_migration accounts suggest_accounts update_accounts
     banks update_banks create_banks uncleared update_uncleared migration_preview post_migration rollback_migration
-    go_live bank_balances bank_differences uncleared_from_bank lists update_lists search_lists trial_invoices update_trial_invoices
+    go_live bank_balances bank_differences uncleared_from_bank lists update_lists search_lists trial_invoices update_trial_invoices prior_bills update_prior_bills
   ]
 
   def index
@@ -325,6 +325,25 @@ class Api::V1::AccountingImportsController < ApplicationController
     return unless (wizard = load_wizard)
 
     render json: wizard.trial_invoices.json
+  end
+
+  # GET /api/v1/accounting_imports/:id/prior_bills
+  # Bills already here and dated on or before the cutover (PriorBills).
+  def prior_bills
+    return unless authorize_action!('accounting', 'read')
+    return unless (wizard = load_wizard)
+
+    render json: wizard.prior_bills.json
+  end
+
+  # PUT /api/v1/accounting_imports/:id/prior_bills { answers: [{ bill_id, answer, qbo_external_id }] }
+  def update_prior_bills
+    return unless authorize_action!('accounting', 'create')
+    return unless (wizard = load_wizard)
+
+    answers = Array(params.permit(answers: %i[bill_id answer qbo_external_id])[:answers]).map { |a| a.to_h.stringify_keys }
+    with_migration_errors { wizard.prior_bills.update!(answers) } or return
+    render json: Accounting::QboMigration::Wizard.new(wizard.import.reload).prior_bills.json
   end
 
   # PUT /api/v1/accounting_imports/:id/trial_invoices
