@@ -26,9 +26,13 @@ module CreditApplications
       return nil if @lead.try(:is_deleted)
 
       contact = nil
-      ActiveRecord::Base.transaction do
-        contact = convert!
-        move_application!(contact)
+      # The rep hears once that the lead is now a customer (notify), not also
+      # that the new contact and account were assigned to them.
+      Current.set(assignment_notice_covered_for: rep&.id) do
+        ActiveRecord::Base.transaction do
+          contact = convert!
+          move_application!(contact)
+        end
       end
       notify(contact)
       contact
@@ -110,8 +114,11 @@ module CreditApplications
 
     def person_name(contact) = [contact.first_name, contact.last_name].compact.join(' ')
 
+    def rep
+      @rep ||= @agreement.prepared_by || @lead.owner
+    end
+
     def notify(contact)
-      rep = @agreement.prepared_by || @lead.owner
       return unless rep && contact
 
       NotificationService.create(

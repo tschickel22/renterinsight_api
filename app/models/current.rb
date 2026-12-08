@@ -22,6 +22,10 @@ class Current < ActiveSupport::CurrentAttributes
   # Set while ProjectLinkSync writes one company's phase from the other's, so
   # that write doesn't sync straight back (E68 step 5d).
   attribute :project_link_sync
+  # A user id whose contact and account "assigned to you" notices are skipped
+  # because a fuller notice already tells them (a finished credit application
+  # converting its lead says so in one notice, not three).
+  attribute :assignment_notice_covered_for
   
   # Check if we're filtering by a specific location
   def location_filtered?
