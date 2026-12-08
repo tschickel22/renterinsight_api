@@ -89,7 +89,10 @@ class AgreementTemplate < ApplicationRecord
     effective_states = resolve_effective_states(company, state_code: state_code)
 
     if effective_states.any?
+      # A national form (no state, not a master), such as the standard Credit
+      # Application, is offered whatever states the dealer sells in.
       platform_templates = platform_templates.where(state_code: effective_states)
+                                             .or(platform_templates.where(state_code: nil))
     end
     # If empty, show all platform templates (no filter)
 
