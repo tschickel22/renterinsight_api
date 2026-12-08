@@ -14,11 +14,14 @@ module Accounting
     #                              balance is debit minus credit
     #   accounts                   [row] (see #account_row)
     #   banks                      [{ qbo_account_id, name, kind, match: { bank_account_id, closed,
-    #                                 previous_feed_start_date } | { part_of: qbo_account_id } }]
+    #                                 previous_feed_start_date } | { part_of: qbo_account_id,
+    #                                 bank_account_id?, previous_feed_start_date? } }]
     #                              part_of: an employee card (or any account) the bank reports inside
     #                              another one, e.g. five employee cards on one company card statement.
-    #                              It has no bank account of its own: its balance goes to that card's
-    #                              account and ties out on that card's statement (see #part_of_map)
+    #                              Its balance goes to that card's account and ties out on that card's
+    #                              statement (see #part_of_map). It may keep a bank feed of its own when
+    #                              the bank feeds each employee card: posting links that feed to the
+    #                              card's account (#feed_banks).
     #   uncleared                  { qbo_account_id => { statement_balance, statement_source ('bank' | 'typed'),
     #                                bank_balance: { status, amount, current, lines_after, as_of, ... }, items: [...] } }
     #                              bank_balance is what the bank feed says the statement balance was
@@ -279,7 +282,7 @@ module Accounting
         # matched to an entry that stays (booked before the trial) is left
         # alone: excluding it would cut that entry off from reconciliation.
         # The film company's 50 older matched lines showed this (2026-11-11).
-        bank_ids = matched_banks.map { |b| b.dig('match', 'bank_account_id') }
+        bank_ids = feed_banks.map { |b| b.dig('match', 'bank_account_id') }
         voided = entries.map(&:id)
         lines = BankTransaction.where(bank_account_id: bank_ids).where('transaction_date <= ?', cutover_date)
                                .where.not(status: %w[excluded reconciled])
@@ -305,7 +308,7 @@ module Accounting
       # Matched banks whose feed is not connected: nothing comes in after the
       # cutover until it is, and a first pull reaches back about 90 days.
       def unconnected_banks
-        matched_banks.filter_map do |bank|
+        feed_banks.filter_map do |bank|
           ba = company_bank_accounts.find { |a| a.id == bank.dig('match', 'bank_account_id') }
           next if ba.nil? || ba.feed_connected?
 
@@ -499,8 +502,43 @@ module Accounting
               errors << "#{bank['name']}: an account can be part of one that stands on its own, not part of a part"
               next
             end
-            release_bank_account(previous, retire: true) if previous['bank_account_id']
+            # Its own feed, when the bank sends one per employee card while
+            # billing them all on the company card's one statement (Easy
+            # Homesource's five, 2026-12-08). The feed stays matched so the
+            # card's charges keep coming in, and posting links it to the
+            # account of the card it is part of. bank_account_id not given:
+            # the feed it was matched to stays, unless it is a placeholder the
+            # switch made with nothing behind it.
+            feed = nil
+            if m.key?('bank_account_id')
+              if ba_id
+                feed = company_bank_accounts.find { |a| a.id == ba_id.to_i }
+                unless feed
+                  errors << "#{bank['name']}: that bank account was not found"
+                  next
+                end
+              end
+            elsif previous['bank_account_id']
+              kept = company_bank_accounts.find { |a| a.id == previous['bank_account_id'] }
+              feed = kept unless kept.nil? || placeholder_bank?(kept)
+            end
+            if feed
+              taken = banks.values.find do |other|
+                other['qbo_account_id'] != bank['qbo_account_id'] && other.dig('match', 'bank_account_id') == feed.id
+              end
+              if taken
+                errors << "#{bank_display_name(feed)} is already matched to #{taken['name']}"
+                next
+              end
+            end
+
+            release_bank_account(previous, retire: true) if previous['bank_account_id'] && previous['bank_account_id'] != feed&.id
             bank['match'] = { 'part_of' => part_of }
+            if feed
+              prior_start = previous['bank_account_id'] == feed.id ? previous['previous_feed_start_date'] : feed.feed_start_date&.iso8601
+              feed.update_column(:feed_start_date, cutover_date + 1)
+              bank['match'].merge!('bank_account_id' => feed.id, 'previous_feed_start_date' => prior_start)
+            end
           elsif ba_id
             ba = company_bank_accounts.find { |a| a.id == ba_id.to_i }
             unless ba
@@ -674,7 +712,7 @@ module Accounting
           return ['the account it is part of is no longer in this switch'] unless parent
           return ["#{parent['name']} is not matched to a bank or card here yet"] unless parent.dig('match', 'bank_account_id')
 
-          return []
+          return part_feed_problems(bank, parent)
         end
         ba_id = bank.dig('match', 'bank_account_id')
         return [] unless ba_id
@@ -710,6 +748,8 @@ module Accounting
           end
           shared = bank_rows.find do |other|
             next false if other['qbo_account_id'] == bank['qbo_account_id']
+            # Its employee cards' own feeds post to its account by design.
+            next false if other.dig('match', 'part_of').to_s == bank['qbo_account_id'].to_s
 
             other_ba = company_bank_accounts.find { |a| a.id == other.dig('match', 'bank_account_id') }
             other_ba && other_ba.chart_of_account_id == gl.id
@@ -719,9 +759,43 @@ module Accounting
         problems
       end
 
+      # A card that is part of another and keeps its own feed: the feed has
+      # to be a card, and if it is already linked to the books it must be the
+      # same account as the card it is part of, or its charges would miss the
+      # one statement they reconcile on.
+      def part_feed_problems(bank, parent)
+        ba = company_bank_accounts.find { |a| a.id == bank.dig('match', 'bank_account_id') }
+        return [] unless ba
+
+        name = bank_display_name(ba).presence || 'its bank feed'
+        card = bank['kind'] == 'credit_card'
+        if card != (ba.account_type == 'credit_card')
+          return ["#{name} is #{card ? 'not a credit card' : 'a credit card'}, so it cannot be this #{card ? 'card' : 'bank'}'s feed"]
+        end
+        return [] unless ba.chart_of_account_id
+
+        parent_ba = company_bank_accounts.find { |a| a.id == parent.dig('match', 'bank_account_id') }
+        return [] if parent_ba.nil? || parent_ba.chart_of_account_id.nil? || parent_ba.chart_of_account_id == ba.chart_of_account_id
+
+        gl = ba.chart_of_account
+        ["#{name} posts to #{gl&.account_number} #{gl&.name}, not the account #{parent['name']} posts to. " \
+         "Link it to #{parent['name']}'s account under Bank Accounts so its charges reconcile on the one statement"]
+      end
+
       # ── Uncleared items ─────────────────────────────────────────
 
+      # Banks and cards that stand on their own with a bank account here: each
+      # has its own statement balance, uncleared items and opening
+      # reconciliation. One that is part of another is not among them, even
+      # with a feed of its own (see #feed_banks).
       def matched_banks
+        bank_rows.select { |b| b.dig('match', 'bank_account_id').present? && b.dig('match', 'part_of').blank? }
+      end
+
+      # Every bank or card with a bank account here, parts included: the
+      # feeds that start the day after the cutover, are linked to the books
+      # at posting and go back on a rollback.
+      def feed_banks
         bank_rows.select { |b| b.dig('match', 'bank_account_id').present? }
       end
 
@@ -1593,10 +1667,16 @@ module Accounting
       # became part of another). One the switch made itself, with no feed,
       # GL account or lines, is removed so it does not sit empty in Bank
       # Transactions.
+      # A bank account the switch made that never got a feed, a GL account or
+      # a line: nothing behind it, so it can go when its match does.
+      def placeholder_bank?(ba)
+        ba.created_by == 'quickbooks_switch' && !ba.feed_connected? && ba.chart_of_account_id.nil? &&
+          !ba.bank_transactions.exists?
+      end
+
       def release_bank_account(match, retire: false)
         ba = @company.bank_accounts.find_by(id: match['bank_account_id'])
-        if retire && ba && ba.created_by == 'quickbooks_switch' && !ba.feed_connected? && ba.chart_of_account_id.nil? &&
-           !ba.bank_transactions.exists?
+        if retire && ba && placeholder_bank?(ba)
           ba.soft_delete!
           @company_bank_accounts = nil
           return
