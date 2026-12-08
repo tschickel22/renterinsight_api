@@ -307,5 +307,40 @@ RSpec.describe 'Deal funding at approval', type: :request do
       expect(body['error']).to include('has money on it')
       expect(deal.reload.gl_posted?).to be(false)
     end
+
+    # Easy Homesource: INV-001000 (Nieves) and INV-001001 (Williams) were made
+    # by hand, posted and paid in part before their deals were approved.
+    # Approving booked the sale again with no way out; now the deal takes the
+    # invoice over and the sale is booked once.
+    it 'takes over a paid invoice that bills the sale, so the sale is booked once and its payment stays' do
+      inv = hand_invoice(100_000)
+      inv.update_columns(amount_paid: 30_000, amount_due: 70_000, status: 'partial')
+      get "/api/v1/deal_approvals/#{deal.id}", headers: headers
+      expect(body.dig('funding', 'other_invoices')).to match([include('id' => inv.id, 'can_replace' => false, 'can_adopt' => true)])
+
+      approve(plan: { type: 'single', due_date: Date.current.to_s }, adopt_invoice_id: inv.id)
+      expect(response).to have_http_status(:ok), response.body
+      expect(body['adopted_invoice']).to eq(inv.invoice_number)
+      expect(deal.reload.deal_invoice_id).to eq(inv.id)
+      expect(company.invoices.where(deal_id: deal.id).where.not(status: 'cancelled').count).to eq(1)
+      expect(inv.reload.amount_paid).to eq(30_000)
+      expect(balance(ar.id)).to eq(100_000)
+      expect(balance(revenue.id)).to eq(-100_000)
+      expect(company.journal_entries.where(source_entity_type: 'Invoice', source_entity_id: inv.id, is_void: true).count).to eq(1)
+    end
+
+    it 'books the sale twice when a paid sale invoice is left as it is (the approver was warned)' do
+      inv = hand_invoice(100_000)
+      inv.update_columns(amount_paid: 30_000)
+      approve(plan: { type: 'single', due_date: Date.current.to_s })
+      expect(balance(ar.id)).to eq(200_000)
+    end
+
+    it 'refuses to take over an invoice it is also cancelling' do
+      inv = hand_invoice(100_000)
+      approve(plan: { type: 'single', due_date: Date.current.to_s }, replace_invoice_ids: [inv.id], adopt_invoice_id: inv.id)
+      expect(response).to have_http_status(:unprocessable_entity)
+      expect(deal.reload.gl_posted?).to be(false)
+    end
   end
 end
