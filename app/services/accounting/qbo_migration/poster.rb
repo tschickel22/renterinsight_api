@@ -136,11 +136,14 @@ module Accounting
       # A matched bank account without a GL account gets the one its
       # QuickBooks account maps to, so reconciliation and the feed use it.
       def link_bank_gl_accounts!(ids)
-        @wizard.matched_banks.each do |bank|
+        # One that is part of another card takes that card's account, so its
+        # charges land where the one statement reconciles.
+        @wizard.feed_banks.each do |bank|
           ba = @company.bank_accounts.find(bank.dig('match', 'bank_account_id'))
           next if ba.chart_of_account_id.present?
 
-          gl_id = ids[bank['qbo_account_id']]
+          parent = bank.dig('match', 'part_of').presence
+          gl_id = parent ? ids[parent.to_s] : ids[bank['qbo_account_id']]
           next unless gl_id
 
           ba.update_column(:chart_of_account_id, gl_id)

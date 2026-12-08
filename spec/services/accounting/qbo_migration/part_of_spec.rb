@@ -107,6 +107,58 @@ RSpec.describe 'QuickBooks switch: an account that is part of another' do
     expect(wizard.bank_match_problems(wizard.bank_rows.find { |b| b['qbo_account_id'] == '2' }).join).to include('not matched')
   end
 
+  # Easy Homesource (2026-12-08): one bill for the company card and five
+  # employee cards, but the bank feeds each employee card on its own. Made
+  # part of the company card, an employee card used to lose its feed, so its
+  # December charges came in on an account not linked to the books.
+  it 'keeps a part\'s own bank feed, starts it after the cutover and links it to the other one\'s account at posting' do
+    feed = company.bank_accounts.create!(bank_name: 'Payroll feed', account_type: 'checking', account_purpose: 'sync_only',
+                                         account_mask: '7788', stripe_fc_status: 'active')
+    wizard = start
+    wizard.update_banks!([{ qbo_account_id: '2', bank_account_id: feed.id }])
+    # Made part of Chase without naming a feed: the one it had stays.
+    wizard = ready_with_payroll_inside_chase
+    payroll = wizard.bank_rows.find { |b| b['qbo_account_id'] == '2' }
+    expect(payroll['match']).to include('part_of' => '1', 'bank_account_id' => feed.id)
+    expect(feed.reload.feed_start_date).to eq(wizard.cutover_date + 1)
+    expect(wizard.bank_match_problems(payroll)).to eq([])
+    expect(wizard.matched_banks.map { |b| b['qbo_account_id'] }).to contain_exactly('1', '14')
+    expect(wizard.feed_banks.map { |b| b['qbo_account_id'] }).to contain_exactly('1', '2', '14')
+    expect(wizard.uncleared_json[:banks].map { |b| b[:qbo_account_id] }).to contain_exactly('1', '14')
+    expect(wizard.bank_match_problems(wizard.bank_rows.find { |b| b['qbo_account_id'] == '1' })).to eq([])
+
+    banks = wizard.uncleared_json[:banks].index_by { |b| b[:qbo_account_id] }
+    wizard.update_uncleared!([
+                               { qbo_account_id: '1', statement_balance: '205610.25', items: banks['1'][:items] },
+                               { qbo_account_id: '14', statement_balance: '6700.00', items: banks['14'][:items] }
+                             ])
+    wizard = reload(wizard)
+    expect(wizard.preview_json[:blockers]).to eq([])
+    Accounting::QboMigration::Poster.new(wizard, user).post!
+    expect(feed.reload.chart_of_account_id).to eq(books[:banks][:chase].reload.chart_of_account_id)
+    expect(company.bank_reconciliations.where(accounting_import_id: wizard.import.id).count).to eq(2)
+
+    Accounting::QboMigration::Rollback.new(reload(wizard)).run!(user)
+    expect(feed.reload.chart_of_account_id).to be_nil
+    expect(feed.feed_start_date).to be_nil
+  end
+
+  it 'flags a part\'s own feed that is linked to a different account, and drops the feed when asked' do
+    wizard = start
+    wizard.update_banks!([{ qbo_account_id: '1', bank_account_id: books[:banks][:chase].id },
+                          { qbo_account_id: '2', part_of: '1', bank_account_id: books[:banks][:wells].id }])
+    wizard = reload(wizard)
+    payroll = wizard.bank_rows.find { |b| b['qbo_account_id'] == '2' }
+    expect(wizard.bank_match_problems(payroll).join).to include('not the account Chase')
+
+    wizard.update_banks!([{ qbo_account_id: '2', part_of: '1', bank_account_id: nil }])
+    wizard = reload(wizard)
+    expect(wizard.bank_rows.find { |b| b['qbo_account_id'] == '2' }['match']).to eq('part_of' => '1')
+    expect { wizard.update_banks!([{ qbo_account_id: '2', part_of: '1', bank_account_id: books[:banks][:amex].id }]) }
+      .not_to raise_error
+    expect(wizard.bank_match_problems(reload(wizard).bank_rows.find { |b| b['qbo_account_id'] == '2' }).join).to include('is a credit card')
+  end
+
   it 'finds the card an employee card sits under from its QuickBooks name' do
     wizard = start
     amex = wizard.account_rows.find { |r| r['qbo_account_id'] == '14' }

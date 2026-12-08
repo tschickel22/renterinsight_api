@@ -106,7 +106,7 @@ module Accounting
           # Each matched bank feed was set to start the day after cutover; with
           # the switch undone it goes back to where it was, or September's
           # bank lines stay hidden for books that no longer hold them.
-          @wizard.matched_banks.each do |bank|
+          @wizard.feed_banks.each do |bank|
             ba = @company.bank_accounts.find_by(id: bank.dig('match', 'bank_account_id'))
             next unless ba && ba.feed_start_date == @wizard.cutover_date + 1
 
