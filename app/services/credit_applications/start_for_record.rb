@@ -1,0 +1,95 @@
+# frozen_string_literal: true
+
+module CreditApplications
+  # New application on a deal or an account (Tom, 2026-12-08): the dealer picks
+  # the person and either sends it (email and text with the link) or has them
+  # fill it in right there (the page opens in a new tab and the code is texted
+  # at once). Either way it is filed on the deal or account and its person.
+  class StartForRecord
+    class Problem < StandardError; end
+
+    Result = Struct.new(:agreement, :signer, :signing_url, :sent, keyword_init: true)
+
+    DELIVERIES = %w[send here].freeze
+
+    # Credit application templates this dealer can use: the platform's standard
+    # one, the ones their website forms open, and any of their own named so.
+    def self.templates_for(company)
+      form_template_ids = company.intake_forms.where.not(credit_application_template_id: nil).select(:credit_application_template_id)
+      AgreementTemplate.available_for_company(company)
+                       .where(form_number: StandardTemplate::FORM_NUMBER)
+                       .or(AgreementTemplate.available_for_company(company).where(id: form_template_ids))
+                       .or(AgreementTemplate.available_for_company(company).where('agreement_templates.name ILIKE ?', '%credit app%'))
+                       .order(:name)
+    end
+
+    # The one to offer first: what the dealer's website form opens, else ours.
+    def self.default_template(company, templates)
+      form_id = company.intake_forms.where(is_active: true).where.not(credit_application_template_id: nil)
+                       .order(:id).pick(:credit_application_template_id)
+      templates.find { |t| t.id == form_id } || templates.find { |t| t.form_number == StandardTemplate::FORM_NUMBER } || templates.first
+    end
+
+    # Who on the record could apply, Buyer first.
+    # @return [Array<Hash>] contact:, role:
+    def self.people_for(record)
+      case record
+      when Deal
+        listed = [{ contact: record.contact, role: 'Buyer' }, { contact: record.co_applicant_contact, role: 'Co-Buyer' }]
+        listed += record.deal_people.map { |b| { contact: b.contact, role: b.role_label } }
+        listed.select { |p| p[:contact] && p[:contact].company_id == record.company_id }.uniq { |p| p[:contact].id }
+      when Account
+        record.company.contacts.where(account_id: record.id, is_deleted: [false, nil]).order(:id).limit(25)
+              .map { |c| { contact: c, role: nil } }
+      else
+        []
+      end
+    end
+
+    def self.call(...) = new(...).call
+
+    def initialize(record:, template:, contact:, delivery:, user:)
+      @record = record
+      @company = record.company
+      @template = template
+      @contact = contact
+      @delivery = delivery
+      @user = user
+    end
+
+    def call
+      raise Problem, 'Choose send it or fill it in here.' unless DELIVERIES.include?(@delivery)
+
+      name = [@contact.first_name, @contact.last_name].compact.join(' ').strip
+      raise Problem, 'This person needs a first and last name first.' if name.blank?
+      raise Problem, "Add a mobile number for #{name} first. We text a code to it so only they can open the application." if @contact.phone.blank?
+
+      person = { name: name, first_name: @contact.first_name.presence, last_name: @contact.last_name.presence,
+                 email: @contact.email.to_s.strip.downcase.presence, phone: @contact.phone }
+      deal = @record if @record.is_a?(Deal)
+      account = @record.is_a?(Account) ? @record : deal&.account
+      agreement, signer = OpenApplication.call(
+        company: @company, template: @template, person: person, owner: @record.try(:owner) || @user,
+        links: { contact: @contact, deal: deal, account: account },
+        location_id: @record.try(:location_id) || @contact.location_id,
+        metadata: { 'source' => (@delivery == 'send' ? 'sent' : 'in_office'), 'started_by_user_id' => @user.id }
+      )
+      AgreementAuditLog.log!(agreement, AgreementAuditLog::ACTION_CREATED, performed_by: @user,
+                                                                         metadata: { 'source' => agreement.metadata['source'] })
+
+      if @delivery == 'send'
+        sent = Messages.new(signer).invite![:sent]
+        if sent.empty?
+          agreement.destroy
+          raise Problem, 'We could not send it. Check the email and mobile number and try again.'
+        end
+
+        Result.new(agreement: agreement, signer: signer, sent: sent)
+      else
+        # They are at the desk: the code goes now, so the page asks for it as it opens.
+        PhoneCheck.new(signer).send_code!
+        Result.new(agreement: agreement, signer: signer, sent: [], signing_url: OpenApplication.link_for(agreement, signer))
+      end
+    end
+  end
+end

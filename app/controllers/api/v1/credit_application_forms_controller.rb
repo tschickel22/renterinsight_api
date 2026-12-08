@@ -23,7 +23,7 @@ module Api
           description: 'Opened by the Credit Application tile on your website.',
           schema: SCHEMA, is_active: true, auto_create_lead: true, auto_create_activity: true,
           submit_button_text: 'Start my application', thank_you_message: 'Thank you',
-          credit_application_template_id: template.id, notified_user_id: current_user.id
+          credit_application_template_id: template.id, notified_user_id: notice_person&.id
         )
         render json: { id: form.id, publicId: form.public_id, name: form.name }
       end
@@ -35,6 +35,18 @@ module Api
         { 'id' => 'ca_phone', 'name' => 'phone', 'label' => 'Mobile phone', 'type' => 'tel', 'required' => true, 'order' => 4, 'isActive' => true, 'leadField' => 'phone',
           'helpText' => 'We text a code to this number to keep your application private.' }
       ].freeze
+
+      private
+
+      # Who hears about new applications: the person adding the tile when they
+      # work at this dealership, else its first company admin. A platform admin
+      # adding it while viewing a dealer is not one of the dealer's people
+      # (staging 2026-12-08: Tom as platform admin in Summit Park got a 422).
+      def notice_person
+        return current_user if current_user.company_id == @company.id
+
+        @company.users.where(role: 'company_admin', deleted_at: nil).order(:id).first
+      end
     end
   end
 end
