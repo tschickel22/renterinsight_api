@@ -15,7 +15,7 @@ class Public::LandHomePackagesController < ApplicationController
   before_action :authenticate_inventory_token
   before_action :check_public_inventory_enabled
 
-  DEFAULT_HOME_STATUSES = %w[available available_to_order].freeze
+  DEFAULT_HOME_STATUSES = %w[available repo available_to_order].freeze
 
   # GET /public/land_home_packages?token=&statuses=&limit=
   def index

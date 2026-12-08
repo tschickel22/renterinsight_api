@@ -11,7 +11,7 @@ class VehicleDaysOnLotCheckJob < ApplicationJob
   def perform
     cutoff = THRESHOLD_DAYS.days.ago
 
-    scope = Vehicle.where(is_deleted: false, status: 'available')
+    scope = Vehicle.where(is_deleted: false, status: Vehicle::IN_STOCK_STATUSES)
                    .where('COALESCE(date_in_stock, created_at) <= ?', cutoff)
 
     emitted = 0

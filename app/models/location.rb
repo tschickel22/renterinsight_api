@@ -195,7 +195,7 @@ class Location < ApplicationRecord
 
   # Activity metrics
   def active_vehicles_count
-    vehicles.where(is_deleted: false, status: 'available').count
+    vehicles.where(is_deleted: false, status: Vehicle::IN_STOCK_STATUSES).count
   rescue
     0
   end

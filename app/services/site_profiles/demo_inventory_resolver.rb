@@ -21,7 +21,7 @@ module SiteProfiles
     # so they have to be on the class and not on its singleton. See the notes
     # further down for what each one is for.
     ENABLED_VALUES = %w[true t 1].freeze
-    SELLABLE_STATUSES = %w[available available_to_order].freeze
+    SELLABLE_STATUSES = %w[available repo available_to_order].freeze
 
     class << self
       # For a company that has an account: its own lot, or nothing.

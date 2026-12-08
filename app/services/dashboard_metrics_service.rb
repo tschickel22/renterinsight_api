@@ -273,7 +273,7 @@ class DashboardMetricsService
     # Get current inventory count (available vehicles)
     current_count = @company.vehicles
       .where(is_deleted: [false, nil])
-      .where(status: 'available')
+      .where(status: Vehicle::IN_STOCK_STATUSES)
       .count
     
     # Get inventory from 30 days ago for trend
@@ -284,7 +284,7 @@ class DashboardMetricsService
     previous_count = @company.vehicles
       .where(is_deleted: [false, nil])
       .where('created_at <= ?', previous_date)
-      .where(status: 'available')
+      .where(status: Vehicle::IN_STOCK_STATUSES)
       .count
     
     # Calculate trend
@@ -2612,7 +2612,7 @@ class DashboardMetricsService
       count = @company.vehicles
         .where(is_deleted: [false, nil])
         .where('created_at <= ?', date)
-        .where(status: 'available')
+        .where(status: Vehicle::IN_STOCK_STATUSES)
         .count
       
       sparkline << {

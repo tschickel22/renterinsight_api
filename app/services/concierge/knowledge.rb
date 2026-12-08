@@ -132,7 +132,7 @@ module Concierge
       return Vehicle.none if @company.nil?
 
       @sellable ||= @company.vehicles.where(is_deleted: [false, nil],
-                                            status: %w[available available_to_order])
+                                            status: %w[available repo available_to_order])
     end
 
     def inventory_count

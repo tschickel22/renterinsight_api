@@ -4,7 +4,7 @@
 # scheduled-post job and the schedule preview endpoint.
 class SchedulePreviewVehiclePicker
   NO_VEHICLE_INTENTS = %w[social_proof education lifestyle seasonal financing].freeze
-  DEFAULT_STATUSES = %w[available].freeze
+  DEFAULT_STATUSES = %w[available repo].freeze
 
   # statuses:       which inventory statuses are eligible. Defaults to
   #                 'available' only, matching the original behavior.

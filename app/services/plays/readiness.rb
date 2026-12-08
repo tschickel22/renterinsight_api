@@ -18,7 +18,7 @@ module Plays
       inventory: { label: 'Open inventory', path: '/inventory' }
     }.freeze
 
-    HOME_STATUSES = %w[available available_to_order].freeze
+    HOME_STATUSES = %w[available repo available_to_order].freeze
 
     # Condition fields that say which lead sources a workflow starts for.
     SOURCE_FIELDS = %w[source.name source_id].freeze
