@@ -97,6 +97,7 @@ module Accounting
           CreditMemoApplication.where(credit_memo_id: trial_invoice_memo_ids).delete_all
           credit_memos.each(&:destroy!)
           undo_trial_invoices!
+          undo_prior_bills!
           restore_settlement!
 
           Array(@wizard.config.dig('posted', 'bank_gl_links')).each do |ba_id|
@@ -185,6 +186,26 @@ module Accounting
           @company.invoices.find_by(id: r['invoice_id'])&.update_columns(status: r['status_before'])
         end
         @company.invoices.where(id: ids).find_each(&:update_status_based_on_payments)
+      end
+
+      # Going live answered the bills dated on or before the cutover
+      # (PriorBills): off-books payments go, matched bills give back their
+      # QuickBooks id, voided ones their status, and each recomputes.
+      def undo_prior_bills!
+        rec = @wizard.config.dig('posted', 'prior_bills') || {}
+        rows = %w[adopted paid cancelled].flat_map { |k| Array(rec[k]) }
+        return if rows.empty?
+
+        payment_ids = rows.filter_map { |r| r['bill_payment_id'] }
+        BillPayment.where(id: payment_ids, company_id: @company.id, journal_entry_id: nil).destroy_all if payment_ids.any?
+        adopted = Array(rec['adopted']).map { |r| r['bill_id'] }
+        @company.bills.where(id: adopted).update_all(quickbooks_id: nil) if adopted.any?
+        Array(rec['cancelled']).each do |r|
+          @company.bills.find_by(id: r['bill_id'])&.update_columns(status: r['status_before'])
+        end
+        @company.bills.where(id: rows.map { |r| r['bill_id'] }.uniq).find_each do |bill|
+          bill.refresh_payment_status! unless bill.status == 'draft'
+        end
       end
 
       def invoices

@@ -39,6 +39,7 @@ module Accounting
           save_bills!(vendors, ids)
           save_reconciliations!(entry)
           settle_trial_invoices!
+          settle_prior_bills!
           settled = settle_trial_activity!
           turn_off_old_sync!
 
@@ -404,6 +405,20 @@ module Accounting
                                       kept: @wizard.trial_invoices.invoices.count { |i| @wizard.trial_invoices.answer_for(i)&.dig('answer') == 'keep' } }
       end
 
+      # Bills dated on or before the cutover answered paid in QuickBooks or
+      # void (PriorBills). Kept in posted.prior_bills so a rollback can undo them.
+      def settle_prior_bills!
+        @prior_bills ||= { 'adopted' => [] }
+        return unless @wizard.prior_bills.applies?
+
+        done = @wizard.prior_bills.settle!(user: @user)
+        @prior_bills.merge!(done)
+        @created['prior_bills'] = @prior_bills
+        @results[:prior_bills] = { matched: @prior_bills['adopted'].size, paid: @prior_bills['paid'].size,
+                                   cancelled: @prior_bills['cancelled'].size,
+                                   kept: @wizard.prior_bills.bills.count { |b| @wizard.prior_bills.answer_for(b)&.dig('answer') == 'keep' } }
+      end
+
       def save_leftover_credits!(leftovers, contacts, location_id)
         leftovers.count do |credit|
           next false if @company.credit_memos.exists?(quickbooks_id: credit_quickbooks_id(credit))
@@ -476,7 +491,15 @@ module Accounting
 
         created = 0
         skipped = 0
+        # QuickBooks bills the dealer said are one already entered here become
+        # that bill instead of a second one (PriorBills).
+        adopting = @wizard.prior_bills.by_qbo_id
+        adopted = (@prior_bills = { 'adopted' => [] })['adopted']
         bills.each do |b|
+          if (mine = adopting[b['external_id'].to_s])
+            adopted << @wizard.prior_bills.adopt!(mine, b, [b['carry'], 0].max, user: @user)
+            next
+          end
           if b['carry'] <= 0 || @company.bills.exists?(quickbooks_id: b['external_id'])
             skipped += 1
             next
