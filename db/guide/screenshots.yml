@@ -317,7 +317,7 @@ screenshots:
   - key: invoices-list
     module: invoices
     title: Invoices, with the New Invoice button
-    route: /finance/invoices
+    route: /accounting/invoices
     crop: css:main
     steps:
       - { highlight: invoices-new }
@@ -330,7 +330,7 @@ screenshots:
   - key: invoices-new
     module: invoices
     title: Creating an invoice
-    route: /finance/invoices/new
+    route: /accounting/invoices/new
     crop: css:main
     articles:
       - { slug: creating-invoices, after: '### Creating an invoice', caption: Creating an invoice }
