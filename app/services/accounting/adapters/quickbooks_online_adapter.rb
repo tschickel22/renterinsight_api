@@ -335,6 +335,18 @@ module Accounting
         self.class.parse_transaction_list(report)
       end
 
+      # Every bank and card transaction QuickBooks has between two days,
+      # cleared or not, by account name, for the switch to compare with the
+      # bank's own lines around the cutover (QboMigration::BankDifferences).
+      # Same shape as #fetch_uncleared_items.
+      def fetch_bank_transactions(from, to)
+        report = @client.report('TransactionList',
+                                start_date: from.iso8601, end_date: to.iso8601,
+                                source_account_type: 'Bank,CreditCard',
+                                columns: 'tx_date,txn_type,doc_num,name,memo,account_name,subt_nat_amount')
+        self.class.parse_transaction_list(report)
+      end
+
       def self.parse_transaction_list(report)
         columns = Array(report.dig('Columns', 'Column')).map do |c|
           key = Array(c['MetaData']).find { |m| m['Name'] == 'ColKey' }&.dig('Value')

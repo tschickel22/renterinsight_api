@@ -227,4 +227,66 @@ RSpec.describe 'QuickBooks switch: invoices made during the trial', type: :reque
     get "#{base}/#{json.dig('migration', 'id')}/trial_invoices", headers: headers
     expect(json).to include('applies' => false, 'invoices' => [])
   end
+
+  # Easy Homesource (2026-12-08) went live without a trial, with two invoices
+  # already entered here and dated before the cutover. Only a go-live from a
+  # trial asked about them, so both would have counted twice.
+  describe 'a first switch, with no trial' do
+    let(:buyer) { company.contacts.create!(first_name: 'Lydia', last_name: 'Nieves') }
+
+    def start_live
+      post "#{base}/migrations", params: { cutover_date: '2026-09-30' }, headers: headers, as: :json
+      id = json.dig('migration', 'id')
+      drive_to_ready(Accounting::QboMigration::Wizard.new(company.accounting_imports.find(id)), books)
+      id
+    end
+
+    it 'asks about invoices already here and dated on or before the cutover, and settles them when it posts' do
+      paid = invoice(buyer, Date.new(2026, 9, 10), 700)
+      kept = invoice(buyer, Date.new(2026, 9, 18), 400)
+      later = invoice(buyer, Date.new(2026, 10, 3), 900)
+      id = start_live
+
+      get "#{base}/#{id}/migration", headers: headers
+      expect(json['migration']['steps']['trial_invoices']).to include('done' => false, 'total' => 2, 'answered' => 0)
+      expect(json['migration']['blockers']).to include(match(/2 invoices already in .+ and dated on or before the cutover/))
+
+      get "#{base}/#{id}/trial_invoices", headers: headers
+      expect(json).to include('applies' => true, 'from_trial' => false)
+      expect(json['invoices'].map { |r| r['invoice_id'] }).to match_array([paid.id, kept.id])
+
+      put "#{base}/#{id}/trial_invoices", params: { answers: [{ invoice_id: paid.id, answer: 'paid' },
+                                                              { invoice_id: kept.id, answer: 'keep' }] },
+                                          headers: headers, as: :json
+      expect(json['counts']).to include('answered' => 2, 'problems' => 0)
+
+      get "#{base}/#{id}/preview", headers: headers
+      settled = json['settlement']['entries'].map { |e| e['id'] }
+      expect(settled).to include(entry_for(paid).id)
+      expect(settled).not_to include(entry_for(kept).id, entry_for(later).id)
+
+      post "#{base}/#{id}/post", headers: headers, as: :json
+      expect(response).to have_http_status(:ok), response.body
+      expect(paid.reload).to have_attributes(status: 'paid', amount_due: 0)
+      expect(entry_for(paid).reload.is_void).to be(true)
+      expect(entry_for(kept).reload.is_void).to be(false)
+      expect(entry_for(later).reload.is_void).to be(false)
+
+      post "#{base}/#{id}/rollback", headers: headers, as: :json
+      expect(response).to have_http_status(:ok), response.body
+      expect(entry_for(paid).reload.is_void).to be(false)
+      expect(paid.reload.amount_due).to eq(700)
+    end
+
+    it 'has no invoice step when nothing here is dated on or before the cutover, and none for a trial' do
+      invoice(buyer, Date.new(2026, 10, 3), 900)
+      id = start_live
+      get "#{base}/#{id}/migration", headers: headers
+      expect(json['migration']['steps']).not_to have_key('trial_invoices')
+
+      invoice(buyer, Date.new(2026, 9, 10), 700)
+      patch "#{base}/#{id}/migration", params: { trial: true }, headers: headers, as: :json
+      expect(json['migration']['steps']).not_to have_key('trial_invoices')
+    end
+  end
 end

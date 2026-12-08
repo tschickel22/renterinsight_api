@@ -2,8 +2,11 @@
 
 module Accounting
   module QboMigration
-    # Going live from a trial: the invoices the dealer made in DealerTide
-    # during the trial and dated on or before the cutover. QuickBooks owns
+    # Going live: the invoices already in DealerTide and dated on or before
+    # the cutover. From a trial, the ones made since it started; on a first
+    # switch (no trial), every one, since a dealer often starts entering deals
+    # here before cutting the books over (Easy Homesource had two on
+    # 2026-12-08, one dated three months before the cutover). QuickBooks owns
     # that period, so going live voids their entries (Wizard#settlement) and
     # brings QuickBooks' own open invoices over. Left alone, a sale entered in
     # both systems came over twice and one entered only here dropped out of
@@ -31,24 +34,43 @@ module Accounting
 
       def d(value) = Wizard.d(value)
 
-      # Only a go-live switch from a trial has them.
+      # A going-live switch (not a trial) that has any to answer. After a
+      # trial the step always shows, even empty, as it did before.
       def applies?
-        !@wizard.trial? && @wizard.config['trial_started_at'].present?
+        return false if @wizard.trial?
+
+        from_trial? || candidates.any?
+      end
+
+      def from_trial?
+        @wizard.config['trial_started_at'].present?
       end
 
       def cutover = @wizard.cutover_date
 
       def since
-        Time.zone.parse(@wizard.config['trial_started_at'])
+        from_trial? ? Time.zone.parse(@wizard.config['trial_started_at']) : nil
       end
 
       def invoices
         return [] unless applies?
 
-        @invoices ||= @company.invoices.where(is_deleted: [false, nil]).where.not(status: 'cancelled')
-                              .where(accounting_import_id: nil).where('invoices.created_at >= ?', since)
-                              .where('COALESCE(invoices.invoice_date, CAST(invoices.created_at AS date)) <= ?', cutover)
-                              .includes(:contact).order(:invoice_date, :id).to_a
+        candidates
+      end
+
+      def candidates
+        @candidates ||= begin
+          scope = @company.invoices.where(is_deleted: [false, nil]).where.not(status: 'cancelled')
+                          .where(accounting_import_id: nil)
+                          .where('COALESCE(invoices.invoice_date, CAST(invoices.created_at AS date)) <= ?', cutover)
+          scope = scope.where('invoices.created_at >= ?', since) if since
+          scope.includes(:contact).order(:invoice_date, :id).to_a
+        end
+      end
+
+      # How the invoices are described to the person.
+      def described
+        from_trial? ? 'made during the trial' : "already in #{Brand.current(company: @company).name}"
       end
 
       def answers
@@ -212,6 +234,7 @@ module Accounting
         used = claimed
         {
           applies: applies?,
+          from_trial: from_trial?,
           cutover_date: cutover&.iso8601,
           invoices: list,
           quickbooks_invoices: open_qbo_invoices.map do |q|
@@ -243,7 +266,7 @@ module Accounting
         out = []
         waiting = invoices.count { |i| answer_for(i).nil? }
         if waiting.positive?
-          out << "#{waiting} #{waiting == 1 ? 'invoice' : 'invoices'} made during the trial and dated on or before the cutover " \
+          out << "#{waiting} #{waiting == 1 ? 'invoice' : 'invoices'} #{described} and dated on or before the cutover " \
                  "#{waiting == 1 ? 'needs' : 'need'} an answer: in QuickBooks too, paid there, not in QuickBooks, or cancel"
         end
         invoices.each do |inv|
@@ -268,7 +291,7 @@ module Accounting
       # suggestion still unanswered.
       def update!(list)
         @wizard.ensure_draft!
-        raise Error, 'Only going live from a trial has invoices to answer' unless applies?
+        raise Error, 'Only going live has invoices to answer' unless applies?
 
         saved = (@wizard.config['trial_invoices'] ||= {})
         ids = invoices.map { |i| i.id.to_s }.to_set
@@ -281,7 +304,7 @@ module Accounting
           end
 
           id = a['invoice_id'].to_s
-          raise Error, "Invoice #{id} is not one made during the trial" unless ids.include?(id)
+          raise Error, "Invoice #{id} is not one #{described} and dated on or before the cutover" unless ids.include?(id)
 
           answer = a['answer'].to_s
           if answer == 'auto'

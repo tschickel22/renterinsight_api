@@ -71,7 +71,8 @@ RSpec.describe 'QuickBooks switch: customer credits and invoice numbers' do
     wizard.save!
     contact = company.contacts.create!(first_name: 'Existing', last_name: 'Buyer')
     %w[1043 QB-1043].each do |n|
-      company.invoices.create!(invoice_number: n, invoice_date: Date.new(2026, 9, 1), status: 'draft',
+      # Dated after the cutover: one dated before is asked about (TrialInvoices).
+      company.invoices.create!(invoice_number: n, invoice_date: QboMigrationHelpers::CUTOVER + 5, status: 'draft',
                                contact_id: contact.id, location_id: wizard.default_location_id)
     end
 

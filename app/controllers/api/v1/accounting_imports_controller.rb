@@ -9,7 +9,7 @@ class Api::V1::AccountingImportsController < ApplicationController
   before_action :require_company_admin!, only: %i[
     create_migration migration update_migration accounts suggest_accounts update_accounts
     banks update_banks create_banks uncleared update_uncleared migration_preview post_migration rollback_migration
-    go_live bank_balances lists update_lists search_lists trial_invoices update_trial_invoices
+    go_live bank_balances bank_differences uncleared_from_bank lists update_lists search_lists trial_invoices update_trial_invoices
   ]
 
   def index
@@ -144,6 +144,12 @@ class Api::V1::AccountingImportsController < ApplicationController
     return unless authorize_action!('accounting', 'create')
     return unless (wizard = load_wizard)
 
+    # reload: read QuickBooks again at the same date, keeping every choice.
+    if ActiveModel::Type::Boolean.new.cast(params[:reload])
+      with_migration_errors { wizard.reload_from_quickbooks! } or return
+      return render json: { migration: wizard_for(wizard.import.reload).migration_json }
+    end
+
     trial_given = params.key?(:trial)
     date = parse_cutover(params[:cutover_date])
     if !date && (!trial_given || params[:cutover_date].present?)
@@ -247,6 +253,26 @@ class Api::V1::AccountingImportsController < ApplicationController
       bank
     end
     with_migration_errors { wizard.update_uncleared!(banks) } or return
+    render json: wizard.uncleared_json
+  end
+
+  # GET /api/v1/accounting_imports/:id/uncleared/bank_differences
+  # Compares each bank's own lines around the cutover with QuickBooks'
+  # (QboMigration::BankDifferences): what to add as uncleared, and what the
+  # bank has that QuickBooks does not.
+  def bank_differences
+    return unless authorize_action!('accounting', 'read')
+    return unless (wizard = load_wizard)
+
+    render json: wizard.bank_differences.json
+  end
+
+  # POST /api/v1/accounting_imports/:id/uncleared/from_bank { qbo_account_id, bank_line_ids }
+  def uncleared_from_bank
+    return unless authorize_action!('accounting', 'create')
+    return unless (wizard = load_wizard)
+
+    with_migration_errors { wizard.add_uncleared_from_bank!(params[:qbo_account_id], Array(params[:bank_line_ids])) } or return
     render json: wizard.uncleared_json
   end
 

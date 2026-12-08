@@ -308,6 +308,37 @@ class StripeBankFeedService
     unavailable('Stripe did not answer. Try again in a minute')
   end
 
+  # The bank's own lines for one account between two days, posted or still
+  # pending, for the QuickBooks switch to compare with QuickBooks around the
+  # cutover (QboMigration::BankDifferences). Read straight from Stripe, not
+  # from bank_transactions: the feed skips everything up to the cutover.
+  # Each: { id:, description:, amount: (dollars, negative is money out or a
+  # card charge), transacted_on:, posted_on: (nil while pending), status: }
+  def transactions_between(bank_account, from, to, zone: Time.zone)
+    return [] unless bank_account.stripe_fc_account_id.present? && bank_account.stripe_fc_status == 'active'
+
+    out = []
+    starting_after = nil
+    loop do
+      params = { account: bank_account.stripe_fc_account_id, limit: 100,
+                 transacted_at: { gte: from.in_time_zone(zone).beginning_of_day.to_i, lte: to.in_time_zone(zone).end_of_day.to_i } }
+      params[:starting_after] = starting_after if starting_after
+      page = Stripe::FinancialConnections::Transaction.list(params)
+      page.data.each do |txn|
+        next if txn.status == 'void'
+
+        posted_ts = txn.status == 'posted' ? (txn.try(:status_transitions)&.try(:posted_at) || txn.transacted_at) : nil
+        out << { id: txn.id, description: txn.try(:description).to_s, amount: BigDecimal(txn.amount) / 100,
+                 transacted_on: Time.at(txn.transacted_at).in_time_zone(zone).to_date,
+                 posted_on: posted_ts && Time.at(posted_ts).in_time_zone(zone).to_date, status: txn.status }
+      end
+      break unless page.has_more && page.data.any?
+
+      starting_after = page.data.last.id
+    end
+    out
+  end
+
   def disconnect(bank_account)
     if bank_account.stripe_fc_account_id.present?
       begin
