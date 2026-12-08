@@ -70,16 +70,16 @@ module Accounting
         end
       end
 
-      private
-
-      def stripe
-        @stripe ||= StripeBankFeedService.new(@company)
-      end
-
       # The bank's feed and the feeds of any card that is part of it.
       def feeds_for(bank)
         ids = ([bank] + @wizard.parts_of(bank['qbo_account_id'])).filter_map { |b| b.dig('match', 'bank_account_id') }
         @company.bank_accounts.where(id: ids).select { |ba| ba.stripe_fc_account_id.present? && ba.stripe_fc_status == 'active' }
+      end
+
+      private
+
+      def stripe
+        @stripe ||= StripeBankFeedService.new(@company)
       end
 
       def bank_lines(feeds)

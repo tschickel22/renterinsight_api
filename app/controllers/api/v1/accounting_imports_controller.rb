@@ -9,7 +9,7 @@ class Api::V1::AccountingImportsController < ApplicationController
   before_action :require_company_admin!, only: %i[
     create_migration migration update_migration accounts suggest_accounts update_accounts
     banks update_banks create_banks uncleared update_uncleared migration_preview post_migration rollback_migration
-    go_live bank_balances bank_differences uncleared_from_bank lists update_lists search_lists trial_invoices update_trial_invoices prior_bills update_prior_bills
+    go_live bank_balances bank_differences uncleared_from_bank uncleared_refresh lists update_lists search_lists trial_invoices update_trial_invoices prior_bills update_prior_bills
   ]
 
   def index
@@ -274,6 +274,17 @@ class Api::V1::AccountingImportsController < ApplicationController
 
     with_migration_errors { wizard.add_uncleared_from_bank!(params[:qbo_account_id], Array(params[:bank_line_ids])) } or return
     render json: wizard.uncleared_json
+  end
+
+  # POST /api/v1/accounting_imports/:id/uncleared/refresh
+  # New bank feed lines in, QuickBooks read again; entered balances and items stay.
+  def uncleared_refresh
+    return unless authorize_action!('accounting', 'create')
+    return unless (wizard = load_wizard)
+
+    result = nil
+    with_migration_errors { result = wizard.refresh_feeds_and_quickbooks! } or return
+    render json: wizard.uncleared_json.merge(refreshed: result)
   end
 
   # POST /api/v1/accounting_imports/:id/uncleared/bank_balances
