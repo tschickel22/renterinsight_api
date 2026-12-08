@@ -45,7 +45,8 @@ module CreditApplications
         agreement.initialize_field_definitions_from_template!
         signer = agreement.agreement_signers.create!(
           role: AgreementSigner::ROLE_SIGNER, signing_order: 1,
-          name: person[:name], email: person[:email], phone: person[:phone],
+          # The column is NOT NULL; a buyer with no email is stored blank (texted only).
+          name: person[:name], email: person[:email].to_s, phone: person[:phone],
           signable: links[:lead] || contact
         )
         CoApplicant.add!(agreement, co_person, signable: co_person[:contact]) if co_person

@@ -48,6 +48,12 @@ module CreditApplications
 
     def self.call(...) = new(...).call
 
+    # Whether a co-applicant typed in becomes the record's Co-Buyer: only on a deal
+    # that has none yet. New Application reads this so its note tells the truth.
+    def self.makes_co_buyer?(record)
+      record.is_a?(Deal) && record.co_applicant_contact_id.nil?
+    end
+
     # A co-applicant typed in on New Application (Tom, 2026-12-08): saved as a
     # contact on the record's account, and as the deal's Co-Buyer when the deal
     # has none yet, so they are in the CRM like anyone else on the deal.
@@ -62,7 +68,7 @@ module CreditApplications
       account_id = record.is_a?(Account) ? record.id : record.try(:account_id)
       contact = company.contacts.create!(first_name: first, last_name: last, email: email.to_s.strip.presence, phone: phone.to_s.strip,
                                          account_id: account_id, location_id: record.try(:location_id))
-      record.update!(co_applicant_contact_id: contact.id) if record.is_a?(Deal) && record.co_applicant_contact_id.nil?
+      record.update!(co_applicant_contact_id: contact.id) if makes_co_buyer?(record)
       contact
     rescue ActiveRecord::RecordInvalid => e
       raise Problem, e.record.errors.full_messages.to_sentence
