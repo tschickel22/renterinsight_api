@@ -292,6 +292,22 @@ class Api::V1::BankAccountsController < ApplicationController
     }
   end
 
+  # bank_account_id => { migration_id, qbo_name, cutover_date } for the
+  # company's QuickBooks switch still in draft, from its Banks step.
+  def open_switch_banks
+    @open_switch_banks ||= begin
+      draft = @company.accounting_imports.migrations.where(status: 'draft').order(id: :desc).first
+      out = {}
+      Array(draft&.import_config&.dig('banks')).each do |bank|
+        id = bank.dig('match', 'bank_account_id')
+        next if id.blank? || bank.dig('match', 'closed')
+
+        out[id.to_i] = { migration_id: draft.id, qbo_name: bank['name'], cutover_date: draft.cutover_date&.iso8601 }
+      end
+      out
+    end
+  end
+
   # Top-level (company-wide) JSON shape, including Stripe feed fields and
   # chart-of-account linkage. Used by /api/v1/bank_accounts endpoints.
   def bank_account_json(ba)
@@ -317,6 +333,10 @@ class Api::V1::BankAccountsController < ApplicationController
       # For one not linked to the books yet: the ledger account it most likely
       # belongs to, so Link to your books opens with it picked.
       suggested_chart_of_account_id: ba.chart_of_account_id ? nil : Accounting::BankLedgerSuggestion.new(@company).for(ba)&.id,
+      # Matched in a QuickBooks switch not yet posted: posting links it, so
+      # the card says so instead of inviting a second link (Easy Homesource,
+      # 2026-12-08). Nil once linked or when no switch is open.
+      quickbooks_switch: ba.chart_of_account_id ? nil : open_switch_banks[ba.id],
       stripe_fc_status: ba.stripe_fc_status,
       stripe_connected: ba.stripe_connected?,
       stripe_last_sync_at: ba.try(:stripe_fc_last_synced_at),

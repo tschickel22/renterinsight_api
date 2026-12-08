@@ -93,4 +93,18 @@ RSpec.describe 'QuickBooks switch: what the bank and QuickBooks disagree on at t
     bank = wizard.bank_differences(stripe: stripe).json[:banks].find { |b| b[:qbo_account_id] == '14' }
     expect(bank[:status]).to eq('no_feed')
   end
+
+  # Easy Homesource could not see a QuickBooks fix or a newly posted bank line
+  # without leaving the step (2026-12-08): Refresh pulls both in.
+  it 'refreshes the bank feeds and reads QuickBooks again, keeping what was entered' do
+    wizard = ready_wizard
+    allow(stripe).to receive(:sync_transactions).and_return({ imported: 2, skipped: 0 })
+    expect(wizard).to receive(:refresh!).with(date_changed: false).and_call_original
+
+    result = wizard.refresh_feeds_and_quickbooks!(stripe: stripe)
+
+    expect(result).to eq(feeds: 1, imported: 2, failed: [])
+    expect(stripe).to have_received(:sync_transactions).with(books[:banks][:chase], refresh: true)
+    expect(wizard.config.dig('uncleared', '1', 'statement_balance')).to eq('1000.0')
+  end
 end

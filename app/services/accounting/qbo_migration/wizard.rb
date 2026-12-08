@@ -898,6 +898,31 @@ module Accounting
         refresh!(date_changed: false)
       end
 
+      # The statements step's Refresh (Easy Homesource, 2026-12-08): asks each
+      # connected bank for its newest lines and brings them into the feed,
+      # then reads QuickBooks again, so a fix made in QuickBooks or a line the
+      # bank just posted shows in the differences without leaving the step.
+      # Statement balances and uncleared items already entered stay.
+      def refresh_feeds_and_quickbooks!(stripe: nil)
+        ensure_draft!
+        stripe ||= StripeBankFeedService.new(company)
+        diffs = bank_differences(stripe: stripe)
+        accounts = matched_banks.flat_map { |b| diffs.feeds_for(b) }.uniq(&:id)
+        imported = 0
+        failed = []
+        accounts.each do |ba|
+          res = begin
+            stripe.sync_transactions(ba, refresh: true)
+          rescue StandardError => e
+            { error: e.message }
+          end
+          imported += res[:imported].to_i
+          failed << (ba.bank_name.presence || "Bank account #{ba.id}") if res[:error].present?
+        end
+        refresh!(date_changed: false)
+        { feeds: accounts.size, imported: imported, failed: failed }
+      end
+
       def update_uncleared!(banks_param)
         ensure_draft!
         errors = []
