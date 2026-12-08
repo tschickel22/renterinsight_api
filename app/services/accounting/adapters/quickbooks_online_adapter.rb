@@ -162,6 +162,73 @@ module Accounting
         end
       end
 
+      # ── Ledger history (QuickBooks switch, E123) ───────────────
+
+      # Every transaction QuickBooks posted between two days, from its Journal
+      # report: QuickBooks' own ledger, so posting it reproduces its balances
+      # whatever the transaction type. Read a month at a time (reports have a
+      # size limit). Returns [{ key: 'Expense:1224', type:, id:, date:, num:,
+      # name:, memo:, lines: [{ account_id:, account:, debit:, credit:, memo:,
+      # name: }] }] in date order.
+      def fetch_journal(from, to)
+        out = []
+        month = from.beginning_of_month
+        while month <= to
+          first = [month, from].max
+          last = [month.end_of_month, to].min
+          out.concat(self.class.parse_journal(@client.report('JournalReport', start_date: first.iso8601, end_date: last.iso8601)))
+          month = month.next_month
+        end
+        out
+      end
+
+      # Columns: Date, Transaction Type (id), Num, Name, Memo/Description,
+      # Account #, Account (id), Debit, Credit. A transaction's first row
+      # carries its date and type; the rows after it repeat the type's id
+      # with no date ("0-00-00").
+      def self.parse_journal(report)
+        cols = Array(report.dig('Columns', 'Column')).map { |c| c['ColTitle'].to_s.downcase }
+        at = lambda do |*names|
+          names.each { |n| (i = cols.index { |c| c == n || c.start_with?(n) }) && (return i) }
+          nil
+        end
+        i_date = at.call('date') || 0
+        i_type = at.call('transaction type') || 1
+        i_num = at.call('num') || 2
+        i_name = at.call('name') || 3
+        i_memo = at.call('memo') || 4
+        i_acct = cols.index('account') || 6 # not "account #"
+        i_dr = at.call('debit') || 7
+        i_cr = at.call('credit') || 8
+
+        txns = []
+        current = nil
+        walk = lambda do |rows|
+          Array(rows).each do |row|
+            walk.call(row.dig('Rows', 'Row')) if row['Rows']
+            data = row['ColData']
+            next unless data && data[i_acct].is_a?(Hash) && data[i_acct]['id'].present?
+
+            type_cell = data[i_type] || {}
+            date = data[i_date]&.dig('value').to_s
+            txn_id = type_cell['id'].to_s
+            if type_cell['value'].present? && date.present? && !date.start_with?('0-')
+              current = { key: "#{type_cell['value']}:#{txn_id}", type: type_cell['value'], id: txn_id, date: Date.parse(date),
+                          num: data[i_num]&.dig('value').presence, name: data[i_name]&.dig('value').presence,
+                          memo: data[i_memo]&.dig('value').presence, lines: [] }
+              txns << current
+            end
+            next unless current && (txn_id.blank? || txn_id == current[:id])
+
+            current[:lines] << { account_id: data[i_acct]['id'].to_s, account: data[i_acct]['value'],
+                                 debit: money(data[i_dr]), credit: money(data[i_cr]),
+                                 memo: data[i_memo]&.dig('value').presence, name: data[i_name]&.dig('value').presence }
+          end
+        end
+        walk.call(report.dig('Rows', 'Row'))
+        txns
+      end
+
       def self.parse_trial_balance(report)
         columns = Array(report.dig('Columns', 'Column'))
         debit_idx = columns.index { |c| c['ColTitle'].to_s.casecmp('Debit').zero? } || 1

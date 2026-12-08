@@ -7,7 +7,7 @@
 # Screen names and button labels here were checked against the switch as of
 # 2026-11-12, the Invoices made during the trial step on 2026-11-20, and employee card feeds and
 # trial or go live before posting on 2026-12-08, Compare with the bank feed and the Invoices and Bills
-# before the cutover steps on every go-live switch later 2026-12-08 (trial and go live, statement balances from bank feeds, customer and vendor
+# before the cutover steps on every go-live switch later 2026-12-08, bringing over the year's transactions (E123) also 2026-12-08 (trial and go live, statement balances from bank feeds, customer and vendor
 # matching, the QuickBooks sync turned off at posting). Change the
 # text with the screen. The video "Switch from QuickBooks: trial, then go live"
 # shows the same flow.
@@ -36,10 +36,11 @@ articles:
       - Customers and vendors, linked to the ones already in {{brand}}. A QuickBooks customer who is an open lead here is converted, so the person stays one record.
       - Open invoices and bills, with what is still owed
       - Checks and deposits that had not cleared the bank, for your first reconciliation
+      - Once the switch is posted, this year's transactions if you want them, each on its own date. See [Bring over this year's QuickBooks transactions](quickbooks-switch-year-history).
 
       ## What stays in QuickBooks
 
-      - Past transactions and history. Keep QuickBooks for looking up past years.
+      - Transactions from before this year. Keep QuickBooks for looking up past years, or save its copy of this year before you close it.
       - Paid invoices and bills
       - Items, classes and locations
 
@@ -62,6 +63,7 @@ articles:
 
       - [Run the QuickBooks switch, step by step](quickbooks-switch-steps)
       - [Statement balances from your bank feeds](quickbooks-switch-statement-balances)
+      - [Bring over this year's QuickBooks transactions](quickbooks-switch-year-history)
       - Watch **Switch from QuickBooks: trial, then go live** in the Learning Center.
 
   - slug: quickbooks-switch-steps
@@ -170,7 +172,56 @@ articles:
 
       Rolling back a go-live from a trial also puts back what going live settled: the trial entries it voided count again, bank lines it set aside return as they were, and invoices and bills answered before going live go back to how they were. **Start a new switch** afterwards carries your matches over and still settles what was recorded in {{brand}} during the trial.
 
+      If this year's transactions were brought over, rolling back takes them out first. See [Bring over this year's QuickBooks transactions](quickbooks-switch-year-history).
+
       Roll back works until an accounting period after the cutover date is closed, a payment is applied to an imported invoice or bill, or a bank is reconciled after the cutover. Going live from a trial also can't be rolled back once a period holding the trial entries it voided is closed.
+
+  - slug: quickbooks-switch-year-history
+    module: accounting
+    title: Bring over this year's QuickBooks transactions
+    article_type: how_to
+    position: 116
+    excerpt: Replace the switch's one line per account with every QuickBooks transaction from the start of the year, checked to the cent.
+    content: |
+      The switch brings each account's balance on the cutover date as one line. Your sales for the year show as a single figure, and the detail behind it stays in QuickBooks.
+
+      Once the switch is posted, you can bring over every transaction QuickBooks recorded from the start of your fiscal year to the cutover, each on its own date. Then your reports show the year month by month, and you can close QuickBooks one day without losing this year's detail. Years before this one stay a single opening balance.
+
+      A company admin does this from the finished switch, under **Accounting > Import > QuickBooks switch**.
+
+      ## 1. Check QuickBooks
+
+      Click **Check QuickBooks**. {{brand}} reads the year from QuickBooks (it changes nothing there) and works out what it would post, without posting anything:
+
+      - an opening entry the day before your fiscal year starts, with last year's income and expenses closed into Retained Earnings, as QuickBooks does
+      - one entry for every QuickBooks transaction of the year, on its own date, with its lines on the accounts you matched in the switch
+
+      It then checks that the opening plus the year adds up to exactly the balance the switch posted for every account, to the cent, and that each bank's opening reconciliation still ties. A green line says it does.
+
+      ## 2. Answer anything it asks
+
+      - **QuickBooks accounts used this year that have no {{brand}} account**: the switch only matched accounts with a balance on the cutover date. Pick where each one's transactions go and click **Save and check again**. An account QuickBooks deleted whose entries cancel out (test accounts, for example) is suggested onto Opening Balance Equity, where its entries change no balance.
+      - **Accounts that would not end at their cutover balance**: something changed in QuickBooks for that period after the switch was posted. Fix it in QuickBooks, or roll back the switch and post it again, then check again.
+
+      Nothing can be posted until the check is clean.
+
+      ## 3. Bring it over
+
+      Click **Bring over** and confirm. In one step:
+
+      - the opening entry and every transaction are posted
+      - the switch's opening entry is voided on the cutover date, so every balance on the cutover date and after stays the same and nothing in later months changes
+      - each bank's opening reconciliation is rebuilt on the new lines, with the same items still uncleared
+
+      Each entry's memo says the QuickBooks transaction type, number, name and memo. Find them under **Accounting > Journal Entries**.
+
+      ## QuickBooks' own copy
+
+      After posting, {{brand}} also saves QuickBooks' full record of every transaction of the year (lines, items and descriptions), one file per transaction type. Download them from the finished switch and keep them before you close QuickBooks.
+
+      ## Take it back out
+
+      **Take the year back out** removes the year's entries and its opening entry and puts the switch's opening entry and reconciliations back as they were. It works until a month in the year is closed, a later bank reconciliation uses these lines, or a bank feed line is matched to one. Rolling back the switch takes the year out first.
 
   - slug: quickbooks-switch-statement-balances
     module: accounting
