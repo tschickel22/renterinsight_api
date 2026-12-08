@@ -10,6 +10,7 @@ class Api::V1::AccountingImportsController < ApplicationController
     create_migration migration update_migration accounts suggest_accounts update_accounts
     banks update_banks create_banks uncleared update_uncleared migration_preview post_migration rollback_migration
     go_live bank_balances bank_differences uncleared_from_bank uncleared_refresh lists update_lists search_lists trial_invoices update_trial_invoices prior_bills update_prior_bills
+    history update_history start_history history_archive
   ]
 
   def index
@@ -420,6 +421,61 @@ class Api::V1::AccountingImportsController < ApplicationController
     render json: { error: e.message }, status: :unprocessable_entity
   end
 
+  # GET /api/v1/accounting_imports/:id/history
+  # The year of QuickBooks transactions behind a posted switch (E123).
+  def history
+    return unless authorize_action!('accounting', 'read')
+    return unless (wizard = load_wizard)
+
+    render json: history_payload(wizard)
+  end
+
+  # PUT /api/v1/accounting_imports/:id/history { map: { qbo_account_id => chart_of_account_id } }
+  def update_history
+    return unless authorize_action!('accounting', 'create')
+    return unless (wizard = load_wizard)
+
+    map = params[:map].respond_to?(:to_unsafe_h) ? params[:map].to_unsafe_h : {}
+    Accounting::QboMigration::History.new(wizard).update_map!(map)
+    render json: history_payload(wizard)
+  rescue ActiveRecord::RecordNotFound
+    render json: { error: 'That account was not found' }, status: :unprocessable_entity
+  end
+
+  # POST /api/v1/accounting_imports/:id/history/:mode (check, post or undo)
+  def start_history
+    return unless authorize_action!('accounting', 'create')
+    return unless (wizard = load_wizard)
+
+    mode = params[:mode].to_s
+    history = Accounting::QboMigration::History.new(wizard)
+    error = if !QboHistoryJob::MODES.include?(mode) then 'Unknown action'
+            elsif wizard.import.status != 'posted' then 'The switch has to be posted first'
+            elsif history.state['running'] then 'Already working on it'
+            elsif mode == 'post' && history.posted? then 'The year is already in the books'
+            elsif mode == 'undo' && !history.posted? then 'The year has not been brought over'
+            elsif mode == 'undo' then history.undo_refusal
+            end
+    return render(json: { error: error }, status: :unprocessable_entity) if error
+
+    history.save_state('running' => mode, 'error' => nil)
+    QboHistoryJob.perform_later(wizard.import.id, current_user.id, mode)
+    render json: history_payload(wizard), status: :accepted
+  end
+
+  # GET /api/v1/accounting_imports/:id/history/archive/:entity
+  # QuickBooks' own record of the year's transactions of one type, as JSON.
+  def history_archive
+    return unless authorize_action!('accounting', 'read')
+    return unless (wizard = load_wizard)
+
+    ref = Accounting::QboMigration::History.new(wizard).state.dig('archive', params[:entity].to_s, 'ref')
+    return render(json: { error: 'Not found' }, status: :not_found) unless ref
+
+    render json: { url: PrivateFiles.url(ref, filename: "quickbooks-#{params[:entity].to_s.underscore.dasherize}-#{wizard.cutover_date.year}.json",
+                                               disposition: 'attachment') }
+  end
+
   # POST /api/v1/accounting_imports/:id/rollback
   def rollback_migration
     return unless authorize_action!('accounting', 'create')
@@ -444,6 +500,11 @@ class Api::V1::AccountingImportsController < ApplicationController
 
   def wizard_for(import)
     Accounting::QboMigration::Wizard.new(import)
+  end
+
+  def history_payload(wizard)
+    { history: Accounting::QboMigration::History.new(wizard).json,
+      dealertide_accounts: wizard.dealertide_accounts_json }
   end
 
   def accounts_payload(wizard)

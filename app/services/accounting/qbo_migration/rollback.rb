@@ -27,6 +27,11 @@ module Accounting
       def refusal
         return 'Only a posted switch can be rolled back' unless @import.status == 'posted'
 
+        year = History.new(@wizard)
+        if year.posted? && (reason = year.undo_refusal)
+          return "The year's QuickBooks transactions can't be taken back out: #{reason}"
+        end
+
         cutover = @wizard.cutover_date
         closed = @company.fiscal_periods.where(status: %w[closed locked]).where('end_date >= ?', cutover).order(:start_date).first
         if closed
@@ -81,6 +86,12 @@ module Accounting
         raise Error, reason if reason
 
         ActiveRecord::Base.transaction do
+          # The year's transactions replaced the cutover entry; take them out
+          # first so the entry voided below is the live one again.
+          year = History.new(@wizard)
+          year.undo!(user) if year.posted?
+          @import.reload
+
           entry = @company.journal_entries.find_by(id: @wizard.config.dig('posted', 'journal_entry_id'))
           # Dated the cutover, like the entry it reverses: dated today it left
           # the balances in the books as of the cutover and put the reversal,

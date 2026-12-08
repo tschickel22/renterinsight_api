@@ -2858,6 +2858,10 @@ Rails.application.routes.draw do
           put   :trial_invoices, action: :update_trial_invoices
           get   :prior_bills
           put   :prior_bills, action: :update_prior_bills
+          get   :history
+          put   :history, action: :update_history
+          get   'history/archive/:entity', action: :history_archive
+          post  'history/:mode', action: :start_history
           get   :preview, action: :migration_preview
           post  :post, action: :post_migration
           post  :rollback, action: :rollback_migration
