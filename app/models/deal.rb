@@ -322,6 +322,9 @@ class Deal < ApplicationRecord
   end
 
   def keep_pending_sale_invoice
+    # Read the lines as saved, not as this object last loaded them: a save
+    # that replaced them could leave the old ones in the list too.
+    deal_products.reset
     service = DealInvoiceService.new(self, user: try(:owner) || try(:user))
     if deleted_at.present?
       service.cancel_pending_invoice!('The deal was deleted.')
@@ -1199,8 +1202,13 @@ class Deal < ApplicationRecord
   end
 
   def mirror_selling_price_from_home_line
-    return if closed_before_this_save?   # freeze once closed/posted
     return unless has_home_line_item?    # legacy/API deals: leave selling_price as-is
+    # Freeze once closed/posted, but a blank price was never frozen: Easy
+    # Homesource's D-000008, D-000009 and D-000021 got their home line after
+    # closing, kept no price, and approval would have booked 0 (or only the
+    # 2,100 fee line) to receivables (2026-12-08). Posted deals never move.
+    return if closed_before_this_save? && (selling_price.to_d.positive? || gl_posted?)
+
     self.selling_price = home_line_item_price
   end
 

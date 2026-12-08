@@ -113,7 +113,14 @@ module Api
           # with separate requests and then add them back, which on an
           # approved deal posted an entry per line; one request posts at most
           # one entry, for what actually changed.
-          @deal.deal_products.reload.each(&:destroy!) if replace
+          if replace
+            @deal.deal_products.reload.each(&:destroy!)
+            # Destroyed one by one they stay in the loaded list, and the new
+            # lines are added to it, so anything summing the deal's lines in
+            # this request (the closed deal's draft invoice) counted both.
+            # Easy Homesource's deal 600 billed Delivery twice (2026-12-07).
+            @deal.deal_products.reset
+          end
           products_data.each_with_index do |product_params, index|
             transformed = transform_unified_item(product_params)
             vehicle_id = extract_vehicle_id_from_item(product_params, transformed)
