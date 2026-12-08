@@ -6,7 +6,8 @@
 #
 # Screen names and button labels here were checked against the switch as of
 # 2026-11-12, the Invoices made during the trial step on 2026-11-20, and employee card feeds and
-# trial or go live before posting on 2026-12-08 (trial and go live, statement balances from bank feeds, customer and vendor
+# trial or go live before posting on 2026-12-08, Compare with the bank feed and the Invoices and Bills
+# before the cutover steps on every go-live switch later 2026-12-08 (trial and go live, statement balances from bank feeds, customer and vendor
 # matching, the QuickBooks sync turned off at posting). Change the
 # text with the screen. The video "Switch from QuickBooks: trial, then go live"
 # shows the same flow.
@@ -136,13 +137,24 @@ articles:
 
       When every **Difference** is zero, your first reconciliation in {{brand}} will balance.
 
-      ## Going live from a trial: Invoices made during the trial
+      ### When a difference won't go away
 
-      This step only appears when you go live from a trial. It lists every invoice made in {{brand}} during the trial and dated on or before the cutover, and asks what each one is in QuickBooks. See [Go live after a QuickBooks trial](quickbooks-trial-go-live).
+      Under a bank or card that doesn't tie, click **Compare with the bank feed**. It reads the bank's own lines (for a company card, every employee card that is part of it too) and QuickBooks' transactions around the cutover, and lists two kinds of difference:
+
+      - **QuickBooks has these on or before the cutover; the bank posted them after.** These are your uncleared items. They come ticked: click **Add as uncleared** and they are added with their QuickBooks dates.
+      - **The bank has these on or before the cutover; QuickBooks doesn't.** QuickBooks is missing them, so they are never added as uncleared. Enter them in QuickBooks, then click **Read QuickBooks again**. Your choices on every step stay.
+
+      Under the lists it shows the difference now, after adding the uncleared items, and once QuickBooks has the missing ones, so you can see whether that explains it. Save your changes on the step before adding.
+
+      ## Going live: Invoices and bills before the cutover
+
+      When you go live and {{brand}} already has invoices or bills dated on or before the cutover (made during a trial, or entered before the switch), the switch adds a step for each, **Invoices before the cutover** and **Bills before the cutover**. QuickBooks owns that period, so each one is answered: in QuickBooks too (pick which), paid in QuickBooks, not in QuickBooks, or not real. See [Go live after a QuickBooks trial](quickbooks-trial-go-live) for what each answer does. The steps only appear when there is something to answer.
 
       ## 6. Preview and post
 
       The preview puts the opening entry next to the **QuickBooks trial balance** for the same day, and checks that open invoices and bills match receivables and payables in QuickBooks. Anything that must be fixed first is listed under **Fix these before posting**.
+
+      Going live also lists what {{brand}} already recorded dated on or before the cutover (**Already in {{brand}}, dated on or before the cutover**, or **Trial activity QuickBooks already has** after a trial). QuickBooks has that period, so going live voids those entries, each on its own date, except invoices and bills you answered as not in QuickBooks.
 
       Click **Post the trial** (or **Go live**). In one step it:
 
@@ -156,7 +168,7 @@ articles:
 
       From the finished switch, **Roll back** voids the opening entry and removes the open invoices, bills and uncleared items it brought over. Customers, vendors, converted leads and new accounts stay, QuickBooks is not touched, and a QuickBooks sync the switch turned off goes back to how it was.
 
-      Rolling back a go-live from a trial also puts back what going live settled: the trial entries it voided count again, bank lines it set aside return as they were, and invoices made during the trial go back to how they were. **Start a new switch** afterwards carries your matches over and still settles what was recorded in {{brand}} during the trial.
+      Rolling back a go-live from a trial also puts back what going live settled: the trial entries it voided count again, bank lines it set aside return as they were, and invoices and bills answered before going live go back to how they were. **Start a new switch** afterwards carries your matches over and still settles what was recorded in {{brand}} during the trial.
 
       Roll back works until an accounting period after the cutover date is closed, a payment is applied to an imported invoice or bill, or a bank is reconciled after the cutover. Going live from a trial also can't be rolled back once a period holding the trial entries it voided is closed.
 
@@ -206,7 +218,7 @@ articles:
     title: Go live after a QuickBooks trial
     article_type: how_to
     position: 115
-    excerpt: What to do during a QuickBooks trial, how to go live at a month end, what going live voids, and how to answer for invoices made during the trial so nothing counts twice.
+    excerpt: What to do during a QuickBooks trial, how to go live at a month end, what going live voids, and how to answer for invoices and bills dated before the cutover so nothing counts twice.
     content: |
       A trial switch brings your books over while QuickBooks stays your books. A banner across Accounting says so: **Trial switch from QuickBooks**, with the trial's cutover date.
 
@@ -214,7 +226,7 @@ articles:
 
       - Keep entering your books in QuickBooks. It is still the real set.
       - Look around {{brand}}: your accounts, bills and payments, bank transactions. Deals, invoices and payments post here as normal so you see it working.
-      - Keep entering deals in {{brand}} as you normally would. When you go live you say, invoice by invoice, which ones are also in QuickBooks, so nothing has to be entered twice to be safe.
+      - Keep entering deals and bills in {{brand}} as you normally would. When you go live you say, one by one, which ones are also in QuickBooks, so nothing has to be entered twice to be safe.
       - Started a trial but decided to go live before posting it? Nothing to undo: on the first step of the switch click **Go live** instead of **Trial**. Your matches and cutover date stay. Once a trial is posted, use **Go live or update** below.
       - **Don't reconcile a bank or close a month in {{brand}}.** Either one stops the trial from being rolled back, and going live needs that.
       - The QuickBooks record sync stays off for the whole trial, so nothing you record here is sent to QuickBooks while you also enter it there. Bank feeds keep running.
@@ -239,9 +251,9 @@ articles:
 
       Nothing is deleted, and anything dated after the cutover stays. Entries that were already in {{brand}} before the trial are left alone.
 
-      ## Invoices made during the trial
+      ## Invoices before the cutover
 
-      Going live brings your open invoices over from QuickBooks as of the cutover. An invoice you made in {{brand}} during the trial and dated on or before the cutover could then be there twice, or, if it was never entered in QuickBooks, drop out of the books. So going live adds a step, **Invoices made during the trial**, that lists each one. Invoices dated after the cutover belong to {{brand}} and are not listed.
+      Going live brings your open invoices over from QuickBooks as of the cutover. An invoice you made in {{brand}} and dated on or before the cutover could then be there twice, or, if it was never entered in QuickBooks, drop out of the books. So going live adds a step, **Invoices before the cutover**, that lists each one: the ones made during the trial, or on a first switch with no trial, every one already in {{brand}}. Invoices dated after the cutover belong to {{brand}} and are not listed.
 
       Click **Answer** on each one and pick what it is:
 
@@ -260,9 +272,19 @@ articles:
 
       Click **Go live**, and {{brand}} is your books from the day after the cutover.
 
+      ## Bills before the cutover
+
+      Bills work the same way. A bill entered in {{brand}} and dated on or before the cutover gets a step, **Bills before the cutover**. Click **Answer** on each:
+
+      - **It is in QuickBooks too**: pick the QuickBooks bill. That one is not brought over again; your bill takes its place and owes what QuickBooks owed at the cutover. If yours owed more, it is brought down with a payment that does not touch the books or a bank.
+      - **Paid in QuickBooks**: it is closed here with that same kind of payment.
+      - **Not in QuickBooks**: it stays on {{brand}}'s books, with its payments.
+      - **Not a real bill**: the bill is voided.
+
+      A bill with the same vendor and the same bill number or amount owing as one in QuickBooks is suggested. A draft bill must be approved first. Rolling back removes those payments and puts every bill back the way it was.
+
       ## After going live
 
-      - A bill created in {{brand}} during the trial and dated on or before the cutover is also in QuickBooks. Its journal entry is voided, but the bill itself stays. Delete the duplicate by hand. (Invoices are handled by the step above.)
       - Keep QuickBooks for looking up past years. Stop entering new transactions there.
 
       See also [Run the QuickBooks switch, step by step](quickbooks-switch-steps).
