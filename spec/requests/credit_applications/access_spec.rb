@@ -65,6 +65,14 @@ RSpec.describe 'Opening a credit application', type: :request do
     expect(response).to have_http_status(:ok)
   end
 
+  it 'opens for a tenant account' do
+    owner = rep
+    owner.update_columns(role: 'tenant')
+
+    get "/api/v1/agreements/#{agreement.id}/download", headers: app_headers(owner)
+    expect(response).to have_http_status(:ok)
+  end
+
   it 'leaves an ordinary agreement alone' do
     agreement.update_columns(metadata: {})
 
