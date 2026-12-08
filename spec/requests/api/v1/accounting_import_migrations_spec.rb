@@ -49,6 +49,21 @@ RSpec.describe 'Api::V1 accounting import migrations', type: :request do
       expect(company.accounting_imports.count).to eq(1)
     end
 
+    # One switch per company (Easy Homesource, 2026-12-08): a posted switch is
+    # opened, changed or rolled back, never joined by a second one.
+    it 'refuses a second switch while one is posted, and allows one after a rollback' do
+      id = start_migration
+      company.accounting_imports.find(id).update_columns(status: 'posted')
+      post "#{base}/migrations", params: { cutover_date: '2026-08-31' }, headers: headers, as: :json
+      expect(response).to have_http_status(:unprocessable_entity)
+      expect(json['error']).to match(/already switched.*roll it back/)
+      expect(company.accounting_imports.count).to eq(1)
+
+      company.accounting_imports.find(id).update_columns(status: 'rolled_back')
+      post "#{base}/migrations", params: { cutover_date: '2026-08-31' }, headers: headers, as: :json
+      expect(response).to have_http_status(:created)
+    end
+
     it 'refuses without a QuickBooks connection outside fixture mode' do
       ENV['QBO_FIXTURE'] = nil
       post "#{base}/migrations", params: { cutover_date: '2026-09-30' }, headers: headers, as: :json

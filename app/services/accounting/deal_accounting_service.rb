@@ -250,7 +250,11 @@ module Accounting
     # state it is taxed in, each slot's rate and amount, or why none posts.
     def sales_tax_preview
       plan = sales_tax_plan
-      return { skipped: plan[:skipped], state_code: deal_state_code, slots: [], total: 0.0, untaxed_lines: [] } if plan[:skipped]
+      if plan[:skipped]
+        # Nothing taxed because everything is marked not taxable: still show the approver why.
+        shown = plan[:skipped] == 'no_selling_price' ? untaxed_lines : []
+        return { skipped: plan[:skipped], state_code: deal_state_code, slots: [], total: 0.0, untaxed_lines: shown }
+      end
 
       slots = plan[:slots].map { |s| { slot: s[:slot], rate: s[:rate].to_f, amount: s[:amount].to_f } }
       { skipped: nil, state_code: plan[:state_code], rates: plan[:rates].transform_values(&:to_f),
@@ -258,8 +262,8 @@ module Accounting
     end
 
     # Lines the approver should look at before tax posts: a discount or other
-    # line with no tax on it, and a home marked not taxable (posting still taxes
-    # the home price). A document fee is left out: it is routinely untaxed.
+    # line with no tax on it, and a home marked not taxable (no tax posts on
+    # it). A document fee is left out: it is routinely untaxed.
     def untaxed_lines
       (@deal.try(:deal_products) || []).filter_map do |product|
         amount = pre_tax(product)
@@ -429,6 +433,10 @@ module Accounting
       return { skipped: 'missing_ar_account' } unless ar_account
 
       selling_price = BigDecimal((@deal.try(:selling_price) || @deal.try(:amount) || @deal.try(:total_amount) || 0).to_s)
+      # A home marked not taxable is not taxed (Tom, 2026-12-08: Easy Homesource's
+      # sales to Freedom Capital Alliance, D-000008 and D-000009). It used to be
+      # taxed anyway with only a warning to the approver.
+      selling_price = BigDecimal('0') if home_marked_untaxed?
       taxed_price = selling_price + taxed_other_lines
       return { skipped: 'no_selling_price' } if taxed_price <= 0
 
@@ -509,6 +517,11 @@ module Accounting
     # The deal's other lines that carry tax on the deal screen: taxable fees and
     # accessories raise the taxed price, taxable discounts lower it. A line with no
     # tax on it (marked not taxable, or no rate) leaves the price alone.
+    def home_marked_untaxed?
+      home = @deal.try(:home_line_item)
+      home.present? && home.notes.to_s.include?('taxable:no')
+    end
+
     def taxed_other_lines
       (@deal.try(:deal_products) || []).reject(&:home_line_item?)
             .reject { |p| p.tax.to_d.zero? }

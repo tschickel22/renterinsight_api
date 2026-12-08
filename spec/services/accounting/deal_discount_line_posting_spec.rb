@@ -86,6 +86,24 @@ RSpec.describe Accounting::DealAccountingService, 'discount lines' do
       )
     end
 
+    # Easy Homesource's D-000008 and D-000009 (sales to Freedom Capital
+    # Alliance): the home was marked not taxable, and posting taxed it anyway.
+    it 'posts no tax on a home marked not taxable, and still taxes a taxable fee' do
+      deal = deal_with(tax: 0, notes: 'category:fee, taxable:no')
+      deal.deal_products.find_by(product_name: 'Home').update!(notes: 'category:home, taxable:no')
+      expect(taxed_on(deal.reload)).to eq(0)
+
+      add_line(deal, 'Setup', 5_000, tax: 350)
+      expect(taxed_on(deal.reload)).to eq((5_000 * 0.65 * 0.07).round(2)) # Indiana's 65% of a home sale
+    end
+
+    it 'bills no tax on the draft invoice for a home marked not taxable' do
+      deal = company.deals.create!(name: 'FCA', contact_id: buyer.id, delivery_state: 'IN', selling_price: 67_682.50)
+      deal.deal_products.create!(product_name: 'Home', product_sku: 'CUSTOM-h', unit_price: 67_682.50, quantity: 1,
+                                 notes: 'category:home, source:home, taxable:no')
+      expect(DealInvoiceService.new(deal.reload).send(:pending_total)).to eq(67_682.50)
+    end
+
     it 'does not list a taxed line' do
       expect(described_class.new(deal_with(tax: -700)).sales_tax_preview[:untaxed_lines]).to eq([])
     end
