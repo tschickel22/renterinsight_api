@@ -68,14 +68,17 @@ module CreditApplications
       data = (@submission.data || {}).to_h.transform_keys(&:to_s)
       pick = ->(*keys) { keys.lazy.map { |k| data[k].to_s.strip }.find(&:present?) }
 
-      first = entity&.try(:first_name).presence || pick.call('first_name', 'firstName')
-      last  = entity&.try(:last_name).presence  || pick.call('last_name', 'lastName')
+      # What the buyer typed comes first: the form may have matched an existing
+      # record by phone or email, and the person applying is the one typing
+      # (staging 2026-12-07: Tom's number matched a demo lead named Rosa).
+      first = pick.call('first_name', 'firstName', 'First Name') || entity&.try(:first_name).presence
+      last  = pick.call('last_name', 'lastName', 'Last Name') || entity&.try(:last_name).presence
       name  = [first, last].compact.join(' ').strip.presence || pick.call('name', 'full_name', 'fullName')
       {
         name: name,
         first_name: first, last_name: last,
-        email: (pick.call('email') || entity&.try(:email)).to_s.strip.downcase.presence,
-        phone: pick.call('phone', 'mobile', 'mobile_phone', 'cell') || entity&.try(:mobile_phone).presence || entity&.try(:phone)
+        email: (pick.call('email', 'Email') || entity&.try(:email)).to_s.strip.downcase.presence,
+        phone: pick.call('phone', 'mobile', 'mobile_phone', 'cell', 'Phone', 'Phone Number', 'Mobile') || entity&.try(:mobile_phone).presence || entity&.try(:phone)
       }
     end
 

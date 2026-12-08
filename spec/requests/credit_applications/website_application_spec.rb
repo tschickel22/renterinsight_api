@@ -88,6 +88,31 @@ RSpec.describe 'Website credit application', type: :request do
       expect(agreement.merge_field_values).to include('contact.first_name' => 'Tom', 'contact.email' => 'tom.buyer@example.com')
     end
 
+    it 'addresses it to the person typing, even when the form matched someone else by phone' do
+      company.leads.create!(first_name: 'Rosa', last_name: 'Delgado', email: 'rosa@example.com', phone: '303-570-9810')
+      apply!
+
+      expect(signer.name).to eq('Tom Buyer')
+      expect(agreement.merge_field_values).to include('contact.first_name' => 'Tom')
+    end
+
+    # Tom, 2026-12-07: "this shouldn't trigger a repeat inquiry".
+    it 'tells the rep a credit application started, never a repeat inquiry' do
+      rep = User.create!(email: "rep-#{SecureRandom.hex(3)}@example.com", password: 'Pass1234!', company_id: company.id,
+                         role: 'sales_rep', first_name: 'R', last_name: 'P')
+      form.update!(notified_user_id: rep.id)
+      company.leads.create!(first_name: 'Rosa', last_name: 'Delgado', email: 'rosa@example.com', phone: '303-570-9810')
+      emails = []
+      allow(CommunicationService).to receive(:send_email) { |**a| emails << a; { success: true } }
+
+      apply!
+
+      subjects = emails.map { |e| e[:subject] }
+      expect(subjects).to include('Credit application started: Tom Buyer - Apply for Financing')
+      expect(subjects.grep(/Repeat Inquiry/i)).to be_empty
+      expect(emails.map { |e| e[:body] }.join).not_to include('re-submitted')
+    end
+
     it 'still takes the lead, without an application, when no mobile number was given' do
       body = apply!(phone: '')
 

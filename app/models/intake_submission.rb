@@ -510,6 +510,11 @@ class IntakeSubmission < ApplicationRecord
                   else "/"
                   end
 
+    if form.starts_credit_application?
+      return send_credit_application_started_email(record, form, user, company, frontend_url, true, path: detail_path,
+                                                                                                    label: entity_label)
+    end
+
     subject = "Existing customer inquiry: #{person_name} - #{form.name}"
     body = <<~HTML
       <h2>Existing Customer Submitted Your Intake Form</h2>
@@ -571,8 +576,17 @@ class IntakeSubmission < ApplicationRecord
     return unless notified_user
 
     is_update = (mode == :existing_lead)
-    subject_prefix = is_update ? 'Repeat Inquiry on Existing Lead' : 'New Lead from Intake Form'
-    description_prefix = is_update ? 'Existing lead re-submitted intake form' : 'Lead captured via intake form'
+    # A financing form is an application, not an inquiry (Tom, 2026-12-07): never
+    # "Repeat Inquiry", whether or not the buyer was already a lead.
+    credit = form.starts_credit_application?
+    subject_prefix = if credit then 'Credit Application Started'
+                     elsif is_update then 'Repeat Inquiry on Existing Lead'
+                     else 'New Lead from Intake Form'
+                     end
+    description_prefix = if credit then 'Started a credit application from'
+                         elsif is_update then 'Existing lead re-submitted intake form'
+                         else 'Lead captured via intake form'
+                         end
 
     # Create activity for the notified user
     activity = LeadActivity.create!(
@@ -580,7 +594,7 @@ class IntakeSubmission < ApplicationRecord
       user_id: notified_user.id,
       assigned_to_id: notified_user.id,
       activity_type: 'reminder',
-      subject: "#{subject_prefix}: #{lead.first_name} #{lead.last_name}",
+      subject: "#{subject_prefix}: #{credit ? applicant_name(lead) : "#{lead.first_name} #{lead.last_name}"}",
       description: "#{description_prefix} '#{form.name}'. Contact: #{lead.email || lead.phone || 'N/A'}",
       priority: 'high',
       status: 'pending',
@@ -604,7 +618,7 @@ class IntakeSubmission < ApplicationRecord
         recipient: follower,
         notification_type: :followed_record_activity,
         notifiable: lead,
-        message: "#{lead.first_name} #{lead.last_name} submitted '#{form.name}' again".squish,
+        message: (form.starts_credit_application? ? "#{applicant_name(lead)} started a credit application" : "#{lead.first_name} #{lead.last_name} submitted '#{form.name}' again").squish,
         deliver_now: true,
         company_id: form.company_id,
         location_id: lead.location_id
@@ -634,6 +648,8 @@ class IntakeSubmission < ApplicationRecord
     end
     
     frontend_url = ENV['FRONTEND_URL'] || Brand.app_url
+
+    return send_credit_application_started_email(lead, form, user, company, frontend_url, is_update) if form.starts_credit_application?
 
     heading = is_update ? 'Repeat Inquiry on Existing Lead' : 'New Lead from Intake Form'
     subject = if is_update
@@ -695,6 +711,48 @@ class IntakeSubmission < ApplicationRecord
     end
   end
   
+  # The name the buyer typed on a financing form. The form may have matched an
+  # existing record by phone or email whose name is someone else's.
+  def applicant_name(record = nil)
+    d = (data || {}).to_h.transform_keys(&:to_s)
+    typed = [d['first_name'] || d['First Name'], d['last_name'] || d['Last Name']].compact.join(' ').strip
+    typed.presence || [record.try(:first_name), record.try(:last_name)].compact.join(' ').strip.presence || 'A buyer'
+  end
+
+  # The dealer's notice that a buyer started a credit application from the
+  # website. Name only: the answers stay in DealerTide behind the Credit
+  # Applications permission, and a second email comes when it is signed.
+  def send_credit_application_started_email(record, form, user, company, frontend_url, existing, path: nil, label: 'lead')
+    return unless user.email.present?
+
+    esc = ->(t) { ERB::Util.html_escape(t.to_s) }
+    name = applicant_name(record)
+    path ||= "/crm/leads/#{record.id}"
+    matched = if existing
+                "<p>They were already in DealerTide, so this was added to the existing #{esc.call(label)} " \
+                "(#{esc.call([record.try(:first_name), record.try(:last_name)].compact.join(' '))}).</p>"
+              else
+                ''
+              end
+    body = <<~HTML
+      <h2>Credit Application Started</h2>
+      <p><strong>#{esc.call(name)}</strong> started a credit application from your form <strong>"#{esc.call(form.name)}"</strong>.</p>
+      #{matched}
+      <p>You will get another email when they sign it. Their answers are kept in DealerTide and are never emailed.</p>
+      <p><a href="#{frontend_url}#{path}" style="background-color: #3b82f6; color: white; padding: 12px 24px; text-decoration: none; border-radius: 5px; display: inline-block;">View in DealerTide</a></p>
+      <hr>
+      <p style="color: #6b7280; font-size: 12px;">#{esc.call(company&.name)} - Automated Notification</p>
+    HTML
+
+    CommunicationService.send_email(
+      communicable: record, to: user.email, subject: "Credit application started: #{name} - #{form.name}",
+      body: body, category: 'system', content_type: 'text/html', skip_preference_check: true,
+      metadata: { source: 'intake_form', form_id: form.id, form_name: form.name, credit_application: true }
+    )
+  rescue => e
+    Rails.logger.error "[IntakeSubmission] credit application notice failed: #{e.class} - #{e.message}"
+  end
+
   # Every inquiry, in full, to the form's outside inboxes (IntakeForm#forward_to_emails).
   #
   # For people who never sign in: The James reads its inquiries in Gmail. So

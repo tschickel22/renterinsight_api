@@ -118,7 +118,8 @@ module Public
           lead_created: submission.lead_created,
           submission_id: submission.id,
           # The buyer can keep talking with Quinn on the page (E96).
-          chat: chat_after_form(submission)
+          # Not while they go on to a credit application.
+          chat: (chat_after_form(submission) unless application)
         }.compact
       else
         Rails.logger.error "Submission failed: #{submission.errors.full_messages}"
