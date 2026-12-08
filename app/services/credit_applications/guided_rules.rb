@@ -42,6 +42,7 @@ module CreditApplications
       p.delete('helpText')
       p.delete('showWhen')
       p.delete('askFirst')
+      p.delete('required')
 
       if (help = rules['help'][base])
         p['helpText'] = help
@@ -52,6 +53,7 @@ module CreditApplications
         when_['numberAbove0'] = full.call(w['numberAbove0']) if w['numberAbove0'].present?
         p['showWhen'] = when_
       end
+      p['required'] = true if Array(rules['required']).include?(base)
       if (gate = rules['askFirst'].find { |g| g['keys'].include?(base) })
         p['askFirst'] = { 'id' => side.call(gate['id']), 'question' => gate['question'] }
       end

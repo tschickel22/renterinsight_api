@@ -2322,6 +2322,8 @@ Rails.application.routes.draw do
       # ==================== AGREEMENTS & E-SIGN ====================
       resources :agreement_categories, only: [:index, :create, :update, :destroy]
 
+      # The website's Credit Application tile finds or makes the dealer's form.
+      post 'credit_application_forms/website', to: 'credit_application_forms#website'
       resources :agreement_templates do
         collection do
           get :ai_scan_usage, action: :ai_scan_usage_info
