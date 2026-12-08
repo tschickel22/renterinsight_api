@@ -154,21 +154,50 @@ RSpec.describe Accounting::QboMigration::History do
     expect(gl_by_account).to eq({})
   end
 
-  # Easy Homesource's QuickBooks had three test accounts, entered against
-  # Opening Balance Equity in March and reversed by QuickBooks on 4/16 when
-  # they were deleted. Nothing posts until each has a DealerTide account.
-  it 'lists accounts the switch never mapped and posts once they are answered' do
+  def year_with_account_999(name, second_net: BigDecimal('-500'))
     wizard = posted_wizard
     extra = [txn(9001, Date.new(2026, 3, 9), 'Journal Entry', [['999', BigDecimal('500')], ['5', BigDecimal('-500')]]),
-             txn(9002, Date.new(2026, 4, 16), 'Journal Entry', [['999', BigDecimal('-500')], ['5', BigDecimal('500')]])]
-    extra.each { |t| t[:lines].first[:account] = '(test) Semitruck #1 (deleted)' }
+             txn(9002, Date.new(2026, 4, 16), 'Journal Entry', [['999', second_net], ['5', -second_net]])]
+    extra.each { |t| t[:lines].first[:account] = name }
     adapter = year_for(wizard, extra: extra)
-    wizard = Accounting::QboMigration::Wizard.new(wizard.import.reload)
+    [Accounting::QboMigration::Wizard.new(wizard.import.reload), adapter]
+  end
+
+  # Easy Homesource's QuickBooks had three test accounts, entered against
+  # Opening Balance Equity in March and reversed by QuickBooks on 4/16 when
+  # they were deleted. Tom: we are not bringing them over, so their
+  # transactions are left out and they are never asked about.
+  it 'leaves out a deleted test account whose entries cancel out' do
+    wizard, adapter = year_with_account_999('(test) Vehicles + Machinery (deleted):(test) Semitruck #1 (deleted)')
+    history = described_class.new(wizard, adapter: adapter)
+
+    check = history.check!
+    expect(check['unmapped']).to eq([])
+    expect(check['left_out']).to contain_exactly(include('qbo_account_id' => '999', 'transactions' => 2))
+    expect(check['can_post']).to be(true)
+
+    history.post!(user)
+    expect(JournalEntryLine.joins(:journal_entry).where(journal_entries: { company_id: company.id })
+                           .where('journal_entry_lines.memo IN (?)', ['Journal Entry 9001', 'Journal Entry 9002'])).to be_empty
+    expect(described_class.new(Accounting::QboMigration::Wizard.new(wizard.import.reload), adapter: adapter).send(:posted?)).to be(true)
+  end
+
+  it 'still asks about a deleted account whose entries do not cancel out' do
+    wizard, adapter = year_with_account_999('Old Truck (deleted)', second_net: BigDecimal('-400'))
+    check = described_class.new(wizard, adapter: adapter).check!
+    expect(check['left_out']).to eq([])
+    expect(check['unmapped']).to contain_exactly(include('qbo_account_id' => '999', 'deleted' => true))
+  end
+
+  # An account the switch never mapped that QuickBooks still has: nothing
+  # posts until it has a DealerTide account.
+  it 'lists accounts the switch never mapped and posts once they are answered' do
+    wizard, adapter = year_with_account_999('Semitruck #1')
     history = described_class.new(wizard, adapter: adapter)
 
     check = history.check!
     expect(check['can_post']).to be(false)
-    expect(check['unmapped']).to contain_exactly(include('qbo_account_id' => '999', 'lines' => 2, 'total' => '0.0', 'deleted' => true))
+    expect(check['unmapped']).to contain_exactly(include('qbo_account_id' => '999', 'lines' => 2, 'total' => '0.0', 'deleted' => false))
     expect { history.post!(user) }.to raise_error(Accounting::QboMigration::Error)
     expect(company.journal_entries.where(is_void: true)).to be_empty
 
