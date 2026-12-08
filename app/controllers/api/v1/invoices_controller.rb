@@ -324,9 +324,27 @@ class Api::V1::InvoicesController < ApplicationController
       return record_deal_invoice_payment(deal)
     end
 
+    # Every payment says which bank the money went into, as a deal payment
+    # does. Without one it reached the books only when a default bank was
+    # linked, so a wire could be marked paid and never be in the ledger.
+    bank = @company.bank_accounts.find_by(id: params[:bank_account_id]) if params[:bank_account_id].present?
+    unless bank
+      return render json: { error: 'Pick the bank account the money went into', code: 'bank_required' }, status: :unprocessable_entity
+    end
+    if (problem = DealPaymentService.bank_problem(@company, bank))
+      return render json: { error: problem, code: 'bank_problem' }, status: :unprocessable_entity
+    end
+
     amount = params[:amount]&.to_f || @invoice.amount_due
-    
-    if @invoice.record_payment!(amount, 'manual', { notes: params[:notes] })
+    payment_date = begin
+      params[:payment_date].present? ? Date.iso8601(params[:payment_date].to_s) : nil
+    rescue Date::Error
+      nil
+    end
+    metadata = { notes: params[:notes], payment_method: params[:payment_method].presence,
+                 reference_number: params[:reference_number].presence }.compact
+
+    if @invoice.record_payment!(amount, 'manual', metadata, bank_account_id: bank.id, payment_date: payment_date)
       render json: { message: 'Payment recorded', invoice: @invoice.reload }
     else
       render json: { error: 'Failed to record payment' }, status: :unprocessable_entity

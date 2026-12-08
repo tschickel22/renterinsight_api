@@ -107,6 +107,14 @@ class Api::V1::CashReceiptsController < ApplicationController
   def create
     return unless authorize_action!('accounting', 'create')
 
+    # The receipt posts to the bank it names; without one it saved and posted
+    # nothing, so the money never showed as received in the books.
+    bank = @company.bank_accounts.find_by(id: cash_receipt_params[:bank_account_id]) if cash_receipt_params[:bank_account_id].present?
+    return render(json: { error: 'Pick the bank account the money went into', code: 'bank_required' }, status: :unprocessable_entity) unless bank
+    if (problem = DealPaymentService.bank_problem(@company, bank))
+      return render json: { error: problem, code: 'bank_problem' }, status: :unprocessable_entity
+    end
+
     cr = @company.cash_receipts.build(cash_receipt_params)
     cr.created_by_id = current_user&.id
     cr.location_id ||= Current.location_id if Current.location_id.present?
