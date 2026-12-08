@@ -5,7 +5,8 @@
 # {{brand}}; it is filled in when the article is shown. No em or en dashes.
 #
 # Screen names and button labels here were checked against the switch as of
-# 2026-11-12, and the Invoices made during the trial step on 2026-11-20 (trial and go live, statement balances from bank feeds, customer and vendor
+# 2026-11-12, the Invoices made during the trial step on 2026-11-20, and employee card feeds and
+# trial or go live before posting on 2026-12-08 (trial and go live, statement balances from bank feeds, customer and vendor
 # matching, the QuickBooks sync turned off at posting). Change the
 # text with the screen. The video "Switch from QuickBooks: trial, then go live"
 # shows the same flow.
@@ -82,6 +83,8 @@ articles:
 
       Changing the date later reloads balances from QuickBooks and clears account suggestions made for the old date.
 
+      Until you post, you can also change your mind between a trial and going live: click **Trial** or **Go live** on this step. Your matches and cutover date stay as they are.
+
       ## 2. Banks and cards
 
       Each QuickBooks bank and credit card account needs its match in {{brand}}.
@@ -89,7 +92,9 @@ articles:
       - Pick the matching account from the list, or
       - Click **Add all from QuickBooks** (or **Add the other ... from QuickBooks**) to make one for each that is left and match it.
       - Choose **Closed, not moving it over** for an account you no longer use. Its balance still comes over, but no bank feed is needed.
-      - Choose **Part of** another card for an employee card the bank puts on the company card's statement (QuickBooks often keeps each employee's card as its own account under the company card). It needs no account or feed of its own: its balance goes to the company card and ties out on that card's one statement. **Add all from QuickBooks** does this for you for cards that sit under another card in QuickBooks.
+      - Choose **Part of** the company card for an employee card that is on the company card's one bill (QuickBooks often keeps each employee's card as its own account under the company card). Its balance goes to the company card and ties out on that card's one statement, so it needs no statement balance of its own. **Add all from QuickBooks** does this for you for cards that sit under another card in QuickBooks.
+        - When several employee cards sit under the same company card, click **Make all ... part of** at the top of the list to do them in one go, or **Make it part of** on one card.
+        - If the bank also sends a feed for each employee card, keep it under **Its own bank feed**. Its charges keep coming in, and when the switch posts the feed is linked to the company card's account, so they land on the bill they are paid with. Choose **None** if the bank only feeds the company card.
 
       Connect bank feeds now or later, under **Accounting > Bank Transactions**. Connecting fills in these same accounts by their last four digits. A bank shows **Feed connected** or **No bank feed**. Connect before the Uncleared items step and its statement balance fills in by itself.
 
@@ -210,6 +215,7 @@ articles:
       - Keep entering your books in QuickBooks. It is still the real set.
       - Look around {{brand}}: your accounts, bills and payments, bank transactions. Deals, invoices and payments post here as normal so you see it working.
       - Keep entering deals in {{brand}} as you normally would. When you go live you say, invoice by invoice, which ones are also in QuickBooks, so nothing has to be entered twice to be safe.
+      - Started a trial but decided to go live before posting it? Nothing to undo: on the first step of the switch click **Go live** instead of **Trial**. Your matches and cutover date stay. Once a trial is posted, use **Go live or update** below.
       - **Don't reconcile a bank or close a month in {{brand}}.** Either one stops the trial from being rolled back, and going live needs that.
       - The QuickBooks record sync stays off for the whole trial, so nothing you record here is sent to QuickBooks while you also enter it there. Bank feeds keep running.
 
