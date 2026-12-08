@@ -5,7 +5,10 @@ module Api
     # New application on a deal's or account's Agreements & Applications tab
     # (Tom, 2026-12-08). Send it to the person, or have them fill it in here.
     class CreditApplicationsController < ApplicationController
+      include FeatureGating
       before_action :set_company_scope
+      # Only for dealers with Credit Applications turned on (Tom, 2026-12-08).
+      require_module! 'finance.applications'
       before_action :set_record
 
       # GET /api/v1/credit_applications/start_options?entity_type=Deal&entity_id=1

@@ -26,6 +26,11 @@ module Api
                        .or(AgreementTemplate.where(id: platform_templates.select(:id)))
         else
           templates = AgreementTemplate.available_for_company(@company, state_code: params[:state_code])
+          # Our standard Credit Application is offered only with Credit
+          # Applications turned on (Tom, 2026-12-08).
+          unless @company.has_module?('finance.applications')
+            templates = templates.where.not(form_number: CreditApplications::StandardTemplate::FORM_NUMBER).or(templates.where(form_number: nil))
+          end
         end
 
         # Filters

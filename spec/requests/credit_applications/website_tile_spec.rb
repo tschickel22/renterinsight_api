@@ -24,6 +24,7 @@ RSpec.describe 'The standard Credit Application and its website tile', type: :re
 
   before do
     seed_rbac!
+    TenantModuleOverride.create!(company: dealer, module_key: 'finance.applications', is_enabled: true)
     allow(PrivateFiles).to receive(:copy) { |_, folder:| { ref: "private://dealertide-private-test/#{folder}/copy.pdf" } }
   end
 
@@ -72,6 +73,17 @@ RSpec.describe 'The standard Credit Application and its website tile', type: :re
 
     expect(response).to have_http_status(:ok)
     expect(dealer.intake_forms.find(JSON.parse(response.body)['id']).notified_user_id).to eq(admin.id)
+  end
+
+  it 'is not offered, as a tile or a template, to a dealer without Credit Applications' do
+    t = standard
+    TenantModuleOverride.find_by(company: dealer, module_key: 'finance.applications').update!(is_enabled: false)
+    user = connector_user(dealer, { 'websites' => %w[read update], 'agreements' => %w[read] }, connector: nil)
+
+    post '/api/v1/credit_application_forms/website', headers: app_headers(user)
+    expect(response).to have_http_status(:forbidden)
+    get '/api/v1/agreement_templates', headers: app_headers(user)
+    expect(JSON.parse(response.body).to_s).not_to include(t.name)
   end
 
   it 'is refused to someone who cannot change the website' do

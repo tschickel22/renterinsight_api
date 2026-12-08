@@ -90,8 +90,8 @@
   offered: false
   nearest: "The website's Text Us button opens a text message to your number on the visitor's phone. Replies are not routed to a rep inside {{brand}} yet."
 
-- topic: "Online finance applications from buyers (Client Applications screen)"
+- topic: "Online credit applications from buyers"
   module: finance.applications
   keywords: [finance application, credit application, client applications, loan application online, buyer applies for financing]
-  offered: false
-  nearest: "The Client Applications screen does not save applications yet. A buyer can fill in a credit application as a sensitive agreement (for example a lender's credit app template), which keeps their answers encrypted."
+  offered: true
+  nearest: "Credit Applications, turned on per dealer: a Credit Application tile for the website, New Application on a deal's or account's Agreements & Applications tab (send it, or fill it in at the desk with Sign in Person), and the Applications filter on Agreements. Answers are encrypted, and the buyer opens it with a code texted to their mobile. A dealer who does not see these asks {{brand}} to turn Credit Applications on."
