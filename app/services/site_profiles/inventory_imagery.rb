@@ -56,7 +56,7 @@ module SiteProfiles
       # photography, and older rows are likelier to carry a placeholder.
       def available_vehicles(company)
         company.vehicles
-               .where(status: %w[available available_to_order])
+               .where(status: %w[available repo available_to_order])
                .where(is_deleted: [false, nil])
                .order(created_at: :desc)
                .limit(MAX_VEHICLES)

@@ -1,7 +1,7 @@
 module Messaging
   class InventoryBlockResolver
-    AVAILABLE_STATUSES = %w[available available_to_order].freeze
-    ALLOWED_STATUSES   = %w[available available_to_order pending reserved].freeze
+    AVAILABLE_STATUSES = %w[available repo available_to_order].freeze
+    ALLOWED_STATUSES   = %w[available repo available_to_order pending reserved].freeze
     DEFAULT_MAX_UNITS  = 6
 
     def initialize(config:, recipient:, company:, base_url: nil)

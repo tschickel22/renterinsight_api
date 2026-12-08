@@ -25,7 +25,7 @@ module Websites
     PREFIX = '/homes'
     # The statuses the public inventory endpoint serves. A URL must not resolve
     # to a home the listing grid would refuse to show.
-    SERVABLE_STATUSES = %w[available available_to_order].freeze
+    SERVABLE_STATUSES = %w[available repo available_to_order].freeze
     # Long enough for "2026 Champion Homes Shoal Creek Deluxe", short enough that
     # the id stays visible in a browser's address bar.
     MAX_WORDS_LENGTH = 60

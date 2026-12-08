@@ -95,7 +95,19 @@ class Vehicle < ApplicationRecord
 
   # Vehicle types
   TYPES = %w[rv manufactured_home].freeze
-  STATUSES = %w[available reserved sold pending service available_to_order ordered rso on_order trade_in].freeze
+  STATUSES = %w[available repo reserved sold pending service available_to_order ordered rso on_order trade_in].freeze
+  # In stock: on the lot and for sale. A repo (a repossessed home the dealer
+  # is reselling) is in stock like any other, so it counts in stock totals and
+  # shows whenever a website or filter asks for In Stock (Tom, 2026-12-08).
+  IN_STOCK_STATUSES = %w[available repo].freeze
+
+  # A status list as asked for, with every in-stock status added when it asks
+  # for In Stock ('available'). Lets a website block, embed or filter saved as
+  # "available" pick up repos without being edited.
+  def self.with_in_stock(statuses)
+    list = Array(statuses).map(&:to_s)
+    list.include?('available') ? (list | IN_STOCK_STATUSES) : list
+  end
   CONDITIONS = %w[new used].freeze
 
   # Champion IMS source values:
@@ -174,7 +186,7 @@ class Vehicle < ApplicationRecord
 
   # Scopes
   scope :active, -> { where(is_deleted: false) }
-  scope :available, -> { active.where(status: 'available') }
+  scope :available, -> { active.where(status: IN_STOCK_STATUSES) }
   scope :reserved, -> { active.where(status: 'reserved') }
   scope :sold, -> { active.where(status: 'sold') }
   scope :pending, -> { active.where(status: 'pending') }
@@ -195,7 +207,7 @@ class Vehicle < ApplicationRecord
   scope :by_status, ->(status) {
     # Support comma-separated status values (e.g., 'available,available_to_order')
     statuses = status.is_a?(Array) ? status : status.to_s.split(',').map(&:strip)
-    where(status: statuses)
+    where(status: Vehicle.with_in_stock(statuses))
   }
   scope :by_year, ->(year) { where(year: year) }
   scope :by_make, ->(make) { where('LOWER(make) = ?', make.to_s.downcase) }
@@ -459,7 +471,7 @@ class Vehicle < ApplicationRecord
   # Any immutable catalog row (Champion or generic import) — these clone-on-edit.
   # Statuses that mean the home physically exists with the dealer. The others
   # (available to order, ordered, RSO, on order) are still to come from a factory.
-  ON_LOT_STATUSES = %w[available reserved pending sold service trade_in].freeze
+  ON_LOT_STATUSES = %w[available repo reserved pending sold service trade_in].freeze
 
   def on_lot? = ON_LOT_STATUSES.include?(status)
 
@@ -641,6 +653,8 @@ class Vehicle < ApplicationRecord
       'retail sold order' => 'rso',
       'trade in' => 'trade_in',
       'trade-in' => 'trade_in',
+      'repossessed' => 'repo',
+      'repossession' => 'repo',
     }
     downcased = raw.to_s.strip.downcase
     mapped[downcased] || (STATUSES.include?(downcased) ? downcased : 'available')

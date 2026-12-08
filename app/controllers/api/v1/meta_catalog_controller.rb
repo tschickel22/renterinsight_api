@@ -28,7 +28,7 @@ class Api::V1::MetaCatalogController < ApplicationController
   REQUIRED_FEED_FIELDS = %i[id title description availability condition price link image_link].freeze
 
   SETTING_KEY        = 'meta_catalog_settings'
-  ALLOWED_STATUSES   = %w[available available_to_order reserved sold pending in_transit delivered].freeze
+  ALLOWED_STATUSES   = %w[available repo available_to_order reserved sold pending in_transit delivered].freeze
   DEFAULT_STATUSES   = %w[available].freeze
 
   # GET /api/v1/meta/catalog/info
@@ -339,7 +339,7 @@ class Api::V1::MetaCatalogController < ApplicationController
   end
 
   def availability(v)
-    (v.try(:status).to_s == 'available') ? 'in stock' : 'out of stock'
+    Vehicle::IN_STOCK_STATUSES.include?(v.try(:status).to_s) ? 'in stock' : 'out of stock'
   end
 
   # The price for the home, the same figure its inventory Pricing tab shows:

@@ -337,7 +337,7 @@ class Api::V1::AdCampaignsController < ApplicationController
     return unless authorize_action!('facebook_ads', 'read')
 
     has_token     = @company.meta_catalog_token.present?
-    vehicle_count = @company.vehicles.where(is_deleted: false, status: 'available').count
+    vehicle_count = @company.vehicles.where(is_deleted: false, status: Vehicle::IN_STOCK_STATUSES).count
 
     feed_url = nil
     if has_token

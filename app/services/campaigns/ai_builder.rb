@@ -379,7 +379,7 @@ module Campaigns
 
     def inventory_summary
       return {} unless @company.respond_to?(:vehicles)
-      vehicles = @company.vehicles.where(status: 'available')
+      vehicles = @company.vehicles.where(status: Vehicle::IN_STOCK_STATUSES)
       {
         'available_count' => vehicles.count,
         'price_range' => {

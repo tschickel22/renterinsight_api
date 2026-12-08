@@ -13,7 +13,7 @@ module Websites
   # available_to_order, which is why both statuses count: filtering to
   # 'available' would show nothing at all for a lot that sells to order.
   class LotManufacturers
-    SELLABLE_STATUSES = %w[available available_to_order].freeze
+    SELLABLE_STATUSES = %w[available repo available_to_order].freeze
     MAX = 12
 
     def self.for(company)

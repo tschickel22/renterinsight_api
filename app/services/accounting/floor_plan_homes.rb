@@ -14,7 +14,7 @@ module Accounting
     # Homes the dealer holds and could be paying a lender on. Sold homes are
     # paid off; order statuses are not on the lot yet; trade-ins are owned
     # outright.
-    IN_STOCK = %w[available reserved pending service].freeze
+    IN_STOCK = %w[available repo reserved pending service].freeze
 
     Result = Struct.new(:ok, :vehicle, :error, :posted, :note, keyword_init: true)
 

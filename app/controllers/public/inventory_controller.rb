@@ -449,7 +449,7 @@ class Public::InventoryController < ApplicationController
     direction = sort_order == :asc ? 'ASC' : 'DESC'
     order = []
     if ActiveModel::Type::Boolean.new.cast(params[:in_stock_first])
-      order << Arel.sql("CASE WHEN vehicles.status = 'available' THEN 0 ELSE 1 END")
+      order << Arel.sql("CASE WHEN vehicles.status IN ('available', 'repo') THEN 0 ELSE 1 END")
     end
     order << Arel.sql("vehicles.#{sort_by} #{direction} NULLS LAST")
     order << Arel.sql('vehicles.id ASC')
@@ -619,7 +619,7 @@ class Public::InventoryController < ApplicationController
   # Homes for sale. Every template, the public inventory page and the payment
   # calculator ask for these, and the company defaults include both, so they
   # are always allowed.
-  ALWAYS_PUBLIC_STATUSES = %w[available available_to_order].freeze
+  ALWAYS_PUBLIC_STATUSES = %w[available repo available_to_order].freeze
 
   # The statuses a request may see.
   #
@@ -630,7 +630,12 @@ class Public::InventoryController < ApplicationController
   # of their website pages, or a status in their saved inventory embed. Anything
   # else is dropped from the request, not answered with an error, so a stale
   # embed shows fewer homes rather than breaking.
+  # In Stock ('available') always brings repos with it (Vehicle.with_in_stock).
   def requested_statuses
+    Vehicle.with_in_stock(requested_statuses_as_asked)
+  end
+
+  def requested_statuses_as_asked
     return get_public_statuses if params[:statuses].blank?
 
     requested = params[:statuses].to_s.split(',').map(&:strip).reject(&:blank?).uniq
