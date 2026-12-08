@@ -44,6 +44,22 @@ RSpec.describe 'Bank feed start date' do
         .with(hash_including(transacted_at: { gte: Date.new(2026, 10, 1).beginning_of_day.to_i }))
     end
 
+    # A bank can send a line days after its date. Asking only for lines dated
+    # after the last sync dropped Easy Homesource's 12/01 card charges that
+    # arrived on 12/08 (2026-12-08). Each sync looks back 30 days.
+    it 'looks back 30 days before the last sync for lines the bank sent late' do
+      bank.update_columns(feed_start_date: nil, stripe_fc_last_synced_at: Time.zone.local(2026, 10, 20, 12))
+      bank.bank_transactions.create!(company: company, transaction_date: Date.new(2026, 10, 1), amount: 25, description: 'After cutover',
+                                     stripe_txn_id: 'txn_new', status: 'unmatched', transaction_type: 'credit')
+
+      result = StripeBankFeedService.new(company).sync_transactions(bank)
+
+      expect(Stripe::FinancialConnections::Transaction).to have_received(:list)
+        .with(hash_including(transacted_at: { gte: Time.zone.local(2026, 9, 20, 12).to_i }))
+      expect(result).to eq(imported: 1, skipped: 1)
+      expect(bank.bank_transactions.where(stripe_txn_id: 'txn_new').count).to eq(1)
+    end
+
     it 'imports everything when no start date is set' do
       bank.update_column(:feed_start_date, nil)
       expect(StripeBankFeedService.new(company).sync_transactions(bank)).to eq(imported: 2, skipped: 0)

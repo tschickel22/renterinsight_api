@@ -427,7 +427,7 @@ RSpec.describe 'Api::V1 accounting import migrations', type: :request do
     end
 
     it 'fills blank statement balances from the bank and ties, a card as what was owed' do
-      allow(service).to receive(:balance_on) do |ba, date, zone:|
+      allow(service).to receive(:balance_on) do |ba, date, zone:, also: []|
         expect(date).to eq(Date.new(2026, 9, 30))
         expect(zone.name).to eq(ActiveSupport::TimeZone[company.time_zone].name)
         ba.account_type == 'credit_card' ? ready.call('-6842.17') : ready.call('181300.25')

@@ -81,6 +81,24 @@ RSpec.describe StripeBankFeedService, '#balance_on' do
     expect(result[:balance]).to eq(BigDecimal('-1800'))
   end
 
+  # Easy Homesource's company card holds the whole bill's balance and no
+  # lines of its own; the employee cards on that bill have the lines. Their
+  # charges after the cutover come off too (2026-12-08: 495.44 had not).
+  it 'takes off lines the cards on the same bill posted after the cutover' do
+    employee = company.bank_accounts.create!(bank_name: 'Mike 4863', account_type: 'credit_card', account_purpose: 'sync_only',
+                                             stripe_fc_account_id: 'fca_mike', stripe_fc_status: 'active')
+    allow(Stripe::FinancialConnections::Account).to receive(:retrieve).with('fca_card')
+      .and_return(fc_account(id: 'fca_card', category: 'credit', current: -1_727_363))
+    allow(Stripe::FinancialConnections::Transaction).to receive(:list) do |params|
+      data = params[:account] == 'fca_mike' ? [line('m1', -32_043, posted_at: '2026-11-01 09:00'), line('m0', -1_011, posted_at: '2026-10-31 09:00')] : []
+      obj(data: data, has_more: false)
+    end
+
+    result = service.balance_on(card, cutover, zone: zone, also: [employee])
+    expect(result[:balance]).to eq(BigDecimal('-16953.20'))
+    expect(result[:lines_after]).to eq(1)
+  end
+
   it 'asks the bank again when the balance is stale, and answers pending meanwhile' do
     allow(Stripe::FinancialConnections::Account).to receive(:retrieve)
       .and_return(fc_account(id: 'fca_chk', as_of: now - 2.days, txn_at: now - 2.days))

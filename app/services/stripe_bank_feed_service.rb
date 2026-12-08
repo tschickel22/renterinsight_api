@@ -79,6 +79,8 @@ class StripeBankFeedService
   # refresh: false only reads what Stripe already holds. The scheduled pull
   # (BankFeedPollJob) uses it: subscribed accounts are fetched by Stripe on
   # its own, so asking the bank again every hour would only add calls.
+  LATE_LINE_WINDOW = 30.days
+
   def sync_transactions(bank_account, refresh: true)
     return { error: 'No FC account linked' } unless bank_account.stripe_fc_account_id.present?
     return { error: 'Account disconnected' } unless bank_account.stripe_fc_status == 'active'
@@ -94,7 +96,12 @@ class StripeBankFeedService
       end
     end
 
-    since = bank_account.stripe_fc_last_synced_at || 90.days.ago
+    # Look back LATE_LINE_WINDOW before the last sync: a bank can send a line
+    # days after its date, and asking only for lines dated after the last
+    # sync skipped it for good. Easy Homesource's 12/01 card charges arrived
+    # on 12/08, after the hourly poll had moved past 12/01, and never reached
+    # the feed (2026-12-08). Lines already here are skipped by Stripe id.
+    since = bank_account.stripe_fc_last_synced_at ? bank_account.stripe_fc_last_synced_at - LATE_LINE_WINDOW : 90.days.ago
     # Lines before the feed start date are already in the opening balances
     # (set by the QuickBooks switch to the day after cutover).
     feed_start = bank_account.feed_start_date
@@ -256,7 +263,13 @@ class StripeBankFeedService
   #     posted_after: BigDecimal, lines_after: Integer, old_date: Boolean }
   #   { status: 'pending' }
   #   { status: 'unavailable', reason: String }
-  def balance_on(bank_account, date, zone: Time.zone)
+  # also: the other bank accounts on the same bill (cards that are part of
+  # this one in the QuickBooks switch). The bill's balance is on this account,
+  # but their lines are their own, so lines they posted after the date come
+  # off too. Easy Homesource's company card holds the 17,273.63 bill and no
+  # lines; its employee cards posted 495.44 after the 11/30 cutover, which
+  # the switch had not taken off (2026-12-08).
+  def balance_on(bank_account, date, zone: Time.zone, also: [])
     return unavailable('Its bank feed is not connected') unless bank_account.stripe_fc_account_id.present? && bank_account.stripe_fc_status == 'active'
 
     fc = Stripe::FinancialConnections::Account.retrieve(bank_account.stripe_fc_account_id)
@@ -293,6 +306,12 @@ class StripeBankFeedService
 
     as_of = Time.at(balance.as_of)
     after = posted_lines_after(fc.id, date, zone, as_of)
+    Array(also).each do |other|
+      next unless other.stripe_fc_account_id.present? && other.stripe_fc_status == 'active'
+      next if other.stripe_fc_account_id == fc.id
+
+      after += posted_lines_after(other.stripe_fc_account_id, date, zone, as_of)
+    end
     after_cents = after.sum(&:amount)
     {
       status: 'ready',

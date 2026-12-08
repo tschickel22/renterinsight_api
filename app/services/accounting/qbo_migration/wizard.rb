@@ -1014,7 +1014,8 @@ module Accounting
               { status: 'not_connected' }
             else
               begin
-                (service ||= StripeBankFeedService.new(@company)).balance_on(ba, cutover_date, zone: zone)
+                parts = @company.bank_accounts.where(id: parts_of(bank['qbo_account_id']).filter_map { |p| p.dig('match', 'bank_account_id') }).to_a
+                (service ||= StripeBankFeedService.new(@company)).balance_on(ba, cutover_date, zone: zone, also: parts)
               rescue StandardError => e
                 Rails.logger.warn("[QboMigration] bank balance for bank account #{ba.id}: #{e.message}")
                 { status: 'unavailable', reason: 'Bank balances are not available right now' }
