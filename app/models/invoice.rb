@@ -150,14 +150,20 @@ class Invoice < ApplicationRecord
   # Record a manual payment for this invoice. Creates a Payment plus a
   # PaymentApplication tying it back — the application is what
   # update_status_based_on_payments reads to compute amount_paid.
-  def record_payment!(amount, payment_type = 'manual', metadata = {})
+  #
+  # bank_account_id is where the money went; without one the payment posts to
+  # the location's or company's default bank, and with neither linked to the
+  # books it posts nothing. Easy Homesource's 74,548.20 wire (2026-11-18)
+  # was entered that way and never reached the ledger.
+  def record_payment!(amount, payment_type = 'manual', metadata = {}, bank_account_id: nil, payment_date: nil)
     Payment.transaction do
       payment = company.payments.create!(
         payer_type: 'Contact',
         payer_id: contact_id,
         amount: amount,
         payment_type: 'one_time',
-        payment_date: Date.current,
+        payment_date: payment_date || Date.current,
+        bank_account_id: bank_account_id,
         status: 'completed',
         gateway_name: payment_type,
         location_id: location_id,
