@@ -298,6 +298,14 @@ module Leads
           follower_ids = @lead.follower_ids_list
           [account, contact, deal].compact.each { |rec| rec.add_followers!(follower_ids, by: @user) }
 
+          # 5b. AGREEMENTS AND CREDIT APPLICATIONS the lead started go with them
+          # (Tom, 2026-12-08). ConvertLead passes no contact when it joins one
+          # that already exists, and files them itself.
+          if contact
+            @lead.agreements.where(contact_id: nil)
+                 .update_all(contact_id: contact.id, account_id: account.id, updated_at: Time.current)
+          end
+
           # 6. MARK LEAD AS CONVERTED
           @lead.update!(
             is_converted: true,

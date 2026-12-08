@@ -113,9 +113,11 @@ module Public
         render json: { 
           success: true, 
           message: @form.thank_you_message || 'Thank you for your submission!',
-          redirect_url: application&.signing_url || @form.redirect_url,
+          redirect_url: (application&.code_failed ? nil : application&.signing_url) || @form.redirect_url,
           # token: the page opens the application in place, on the dealer's site.
-          credit_application: (application ? { next_url: application.signing_url, token: application.token } : nil),
+          # code_failed: the code could not be texted; the page says the dealership
+          # will reach out instead of a plain Thank you.
+          credit_application: credit_application_answer(application),
           lead_created: submission.lead_created,
           submission_id: submission.id,
           # The buyer can keep talking with Quinn on the page (E96).
@@ -136,6 +138,13 @@ module Public
     end
     
     private
+
+    def credit_application_answer(application)
+      return nil unless application
+      return { code_failed: true, message: "We could not text your code. #{@form.company.name} will contact you to finish your application." } if application.code_failed
+
+      { next_url: application.signing_url, token: application.token }
+    end
 
     def start_credit_application(submission)
       return nil unless @form.starts_credit_application?

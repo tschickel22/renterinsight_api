@@ -15,6 +15,9 @@ class Agreement < ApplicationRecord
   belongs_to :contact, optional: true
   belongs_to :account, optional: true
   belongs_to :deal, optional: true
+  # A credit application a lead started (website or Agreements page); moves to
+  # the contact when the finished application converts the lead.
+  belongs_to :lead, optional: true
 
   has_many :versions, class_name: 'Agreement', foreign_key: :parent_agreement_id, dependent: :nullify
   has_many :agreement_signers, dependent: :destroy
@@ -118,6 +121,7 @@ class Agreement < ApplicationRecord
       contact_ids = Contact.where(account_id: id, is_deleted: [false, nil]).select(:id)
       where(account_id: id).or(where(contact_id: contact_ids))
     when 'Deal' then where(deal_id: id)
+    when 'Lead' then where(lead_id: id)
     else none
     end
   }
@@ -193,6 +197,7 @@ class Agreement < ApplicationRecord
     update!(status: STATUS_COMPLETED, completed_at: Time.current)
     AgreementAuditLog.log!(self, AgreementAuditLog::ACTION_COMPLETED)
     deal_sheet_completed
+    convert_lead_when_finished
 
     # Seal the signed PDF: async in production/staging, sync in dev/test
     if Rails.env.production? || Rails.env.staging?
@@ -201,6 +206,21 @@ class Agreement < ApplicationRecord
       SealAgreementJob.perform_now(id)
     end
     true
+  end
+
+  # A lead who finishes a credit application becomes a customer (Tom,
+  # 2026-12-08). In a job: the buyer's signature must not wait on it or fail
+  # with it.
+  def convert_lead_when_finished
+    return unless lead_id && credit_application?
+
+    if Rails.env.production? || Rails.env.staging?
+      CreditApplicationConvertLeadJob.perform_later(id)
+    else
+      CreditApplicationConvertLeadJob.perform_now(id)
+    end
+  rescue StandardError => e
+    Rails.logger.error("[Agreement #{id}] lead conversion not started: #{e.class}: #{e.message}")
   end
 
   def void!(user, reason = nil)

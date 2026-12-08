@@ -1687,6 +1687,8 @@ module Api
         }
 
         data[:credit_application] = agreement.credit_application?
+        # A website application whose code could not be texted: Send again (Tom, 2026-12-08).
+        data[:code_not_sent] = agreement.metadata.to_h['code_not_sent'] == true
         data[:can_open_credit_application] = CreditApplications::Access.open?(current_user, agreement)
 
         if detailed

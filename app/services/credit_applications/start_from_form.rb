@@ -14,7 +14,9 @@ module CreditApplications
   # types its owner's email would hand over their answers. The texted code
   # (PhoneCheck) goes to the phone stored on the signer, not to whoever asks.
   class StartFromForm
-    Result = Struct.new(:agreement, :signer, :signing_url, :token, keyword_init: true)
+    # code_failed: the code could not be texted, so the page cannot open it; the
+    # buyer is told the dealership will reach out and the rep is told why.
+    Result = Struct.new(:agreement, :signer, :signing_url, :token, :code_failed, keyword_init: true)
 
     def self.call(...) = new(...).call
 
@@ -46,13 +48,42 @@ module CreditApplications
       # own tablet), so the code goes now and the page asks for it. No "please
       # sign" email or text: the link is sent when they choose Finish later,
       # and in reminders (CreditApplications::Messages).
-      PhoneCheck.new(signer).send_code!
+      unless code_sent?(signer)
+        code_failed!(agreement, signer)
+        return Result.new(agreement: agreement, signer: signer, code_failed: true)
+      end
 
       Result.new(agreement: agreement, signer: signer, token: signer.access_token,
                  signing_url: OpenApplication.link_for(agreement, signer))
     end
 
     private
+
+    def code_sent?(signer)
+      PhoneCheck.new(signer).send_code![:success] == true
+    rescue StandardError => e
+      Rails.logger.error("[CreditApplications::StartFromForm] code not texted for signer #{signer.id}: #{e.class}: #{e.message}")
+      false
+    end
+
+    # The application stays on the lead. The rep is told, and on the
+    # application's menu Send again lets them fix the mobile or email and send
+    # it (Tom, 2026-12-08: without this the buyer saw a plain Thank you).
+    def code_failed!(agreement, signer)
+      agreement.update_columns(metadata: agreement.metadata.to_h.merge('code_not_sent' => true).deep_stringify_keys)
+      rep = owner
+      return unless rep
+
+      NotificationService.create(
+        recipient: rep, notification_type: :credit_application_code_failed, notifiable: agreement,
+        message: "#{signer.name} started a credit application on your website, but we could not text their code to #{signer.phone}. " \
+                 'Open it and use Send again to fix the mobile number, or call them.',
+        action_url: "/agreements/#{agreement.id}", deliver_now: true,
+        company_id: @company.id, location_id: agreement.location_id
+      )
+    rescue StandardError => e
+      Rails.logger.error("[CreditApplications::StartFromForm] code failure notice failed: #{e.class}: #{e.message}")
+    end
 
     # The lead the form made, or the lead or contact it matched.
     def entity

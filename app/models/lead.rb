@@ -103,6 +103,7 @@ class Lead < ApplicationRecord
   # lead does. A task about a deleted lead has nothing to point at, and its
   # lead_id is NOT NULL, so it goes.
   has_many :intake_submissions, dependent: :nullify
+  has_many :agreements, dependent: :nullify
   has_many :lead_tasks,         dependent: :destroy
 
   has_many :tag_assignments, as: :entity, dependent: :destroy

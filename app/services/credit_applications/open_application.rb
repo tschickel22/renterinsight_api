@@ -33,6 +33,7 @@ module CreditApplications
           contact_id: contact&.id,
           account_id: links[:account]&.id,
           deal_id: links[:deal]&.id,
+          lead_id: links[:lead]&.id,
           location_id: location_id,
           prepared_by: owner,
           delivery_method: 'both',
