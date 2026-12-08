@@ -601,10 +601,12 @@ class IntakeSubmission < ApplicationRecord
       reminder_time: Time.current,
       reminder_sent: false
     )
-    
-    # Send popup + bell notification (real-time toast in browser)
-    ActivityReminderService.send_reminder(activity)
-    
+
+    # Creating the activity IS the bell notice and pop-up. LeadActivity's
+    # after_create :schedule_reminders sees a reminder_time of now and calls
+    # ActivityReminderService.send_reminder at once, so calling it again here
+    # gave the rep two identical bell items and two pop-ups for every lead.
+
     # ALWAYS send email for intake form leads, regardless of user notification
     # preferences. This is a direct lead notification the dealer configured.
     send_intake_lead_email(lead, form, notified_user, is_update: is_update)
