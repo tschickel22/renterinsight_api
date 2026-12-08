@@ -4,15 +4,15 @@ module Api
 
       # GET /api/portal/agreements
       def index
-        signer_agreement_ids = AgreementSigner
-          .where(email: current_contact.email)
-          .pluck(:agreement_id)
-          .uniq
-
-        agreements = Agreement.where(id: signer_agreement_ids).active.order(created_at: :desc)
+        agreements = my_agreements.order(created_at: :desc)
 
         # Filter by status
         agreements = agreements.where(status: params[:status]) if params[:status].present?
+        # The Applications page shows credit applications (Tom, 2026-12-08).
+        case params[:kind]
+        when 'applications' then agreements = agreements.credit_applications
+        when 'agreements' then agreements = agreements.not_credit_applications
+        end
 
         # Paginate
         page = (params[:page] || 1).to_i
@@ -34,6 +34,7 @@ module Api
       # GET /api/portal/agreements/:id
       def show
         agreement = find_portal_agreement
+        return if performed?
 
         signers = agreement.agreement_signers.order(:signing_order)
         audit_logs = agreement.agreement_audit_logs.order(created_at: :asc)
@@ -52,6 +53,13 @@ module Api
       # GET /api/portal/agreements/:id/download
       def download
         agreement = find_portal_agreement
+        return if performed?
+
+        # A credit application's signed copy is the dealer's to share (as on
+        # the signing page): it carries the buyer's SSN and income.
+        if agreement.sensitive?
+          return render json: { error: 'The dealership keeps your signed application. Ask them for a copy.' }, status: :forbidden
+        end
 
         if agreement.status == Agreement::STATUS_COMPLETED
           unless agreement.sealed_document_url.present?
@@ -86,18 +94,23 @@ module Api
 
       private
 
-      def find_portal_agreement
-        signer_agreement_ids = AgreementSigner
-          .where(email: current_contact.email)
-          .pluck(:agreement_id)
+      # Agreements this buyer signs, at this dealer only. Signers are matched
+      # by email, so without the company a buyer of two dealers saw both
+      # dealers' agreements in either portal (found 2026-12-08).
+      def my_agreements
+        ids = AgreementSigner.where('LOWER(email) = ?', current_contact.email.to_s.downcase).select(:agreement_id)
+        @company.agreements.where(id: ids).active
+      end
 
-        Agreement.where(id: signer_agreement_ids).active.find(params[:id])
+      def find_portal_agreement
+        my_agreements.find(params[:id])
       rescue ActiveRecord::RecordNotFound
         render json: { error: 'Agreement not found' }, status: :not_found
       end
 
       def portal_agreement_json(agreement)
-        my_signer = agreement.agreement_signers.find_by(email: current_contact.email)
+        my_signer = agreement.agreement_signers.where('LOWER(email) = ?', current_contact.email.to_s.downcase).order(:signing_order).first
+        application = agreement.credit_application?
 
         effective_doc_url = if agreement.status == Agreement::STATUS_COMPLETED && agreement.sealed_document_url.present?
           agreement.sealed_document_url
@@ -111,7 +124,9 @@ module Api
           agreement_number: agreement.agreement_number,
           status: agreement.status,
           category: agreement.category,
-          document_url: PrivateFiles.url(effective_doc_url),
+          # No copy of a credit application here: it is the dealer's to share.
+          document_url: agreement.sensitive? ? nil : PrivateFiles.url(effective_doc_url),
+          credit_application: application,
           sent_at: agreement.sent_at,
           completed_at: agreement.completed_at,
           expires_at: agreement.expires_at,
@@ -122,7 +137,9 @@ module Api
 
         # Include signing URL if the signer still needs to sign
         if my_signer && %w[pending viewed].include?(my_signer.status)
-          json[:signing_url] = my_signer.signing_url
+          # Applications open step by step, behind the texted code, as their link does.
+          json[:signing_url] = application ? "#{my_signer.signing_url}?view=steps" : my_signer.signing_url
+          json[:started] = my_signer.draft_answers.present? if application
           json[:signing_access_token] = my_signer.access_token
         end
 
