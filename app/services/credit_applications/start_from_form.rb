@@ -14,7 +14,7 @@ module CreditApplications
   # types its owner's email would hand over their answers. The texted code
   # (PhoneCheck) goes to the phone stored on the signer, not to whoever asks.
   class StartFromForm
-    Result = Struct.new(:agreement, :signer, :signing_url, keyword_init: true)
+    Result = Struct.new(:agreement, :signer, :signing_url, :token, keyword_init: true)
 
     def self.call(...) = new(...).call
 
@@ -49,12 +49,14 @@ module CreditApplications
 
       AgreementAuditLog.log!(agreement, AgreementAuditLog::ACTION_CREATED,
                              metadata: { 'source' => 'website', 'intake_form_id' => @form.id })
-      # The link to finish later, by email and text (SendAgreementJob). It opens
-      # nothing without the code texted to this phone.
-      SendAgreementJob.perform_later(agreement.id)
+      # They fill it in right there (on the dealer's website or the dealer's
+      # own tablet), so the code goes now and the page asks for it. No "please
+      # sign" email or text: the link is sent when they choose Finish later,
+      # and in reminders (CreditApplications::Messages).
+      PhoneCheck.new(signer).send_code!
 
-      Result.new(agreement: agreement, signer: signer,
-                 signing_url: "#{CreditApplications.frontend_base(agreement)}#{signer.signing_url}")
+      Result.new(agreement: agreement, signer: signer, token: signer.access_token,
+                 signing_url: "#{CreditApplications.frontend_base(agreement)}#{signer.signing_url}?view=steps")
     end
 
     private

@@ -127,6 +127,15 @@ Rails.application.config.middleware.insert_before 0, Rack::Cors do
                credentials: false
     end
 
+    # A credit application filled in on the dealer's own website (Tom,
+    # 2026-12-07): the form opens the signing page in place, so its calls come
+    # from the dealer's hostname. The signer token in the path and the texted
+    # code (X-Signer-Pass) are the authorisation; no cookies are read.
+    resource '/sign/*',
+             headers: :any,
+             methods: %i[get post options head],
+             credentials: false
+
     # Blog posts and categories rendered into a site's pages.
     resource '/api/public/*',
              headers: :any,

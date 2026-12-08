@@ -7,6 +7,7 @@ module Public
     abuse_limit to: 5, within: 10.minutes, only: :send_code, name: 'sign-send-code', by: -> { params[:token].to_s }
     abuse_limit to: 30, within: 10.minutes, only: :send_code, name: 'sign-send-code-ip'
     abuse_limit to: 30, within: 10.minutes, only: :verify_code, name: 'sign-verify-code'
+    abuse_limit to: 3, within: 10.minutes, only: :finish_later, name: 'sign-finish-later', by: -> { params[:token].to_s }
 
     before_action :find_signer
     before_action :validate_agreement_status, except: [:show, :download]
@@ -173,11 +174,19 @@ module Public
     def save_progress
       return render(json: { error: 'Not available for this document' }, status: :unprocessable_entity) unless @agreement.phone_check_required?
 
-      raw = params[:field_values].respond_to?(:to_unsafe_h) ? params[:field_values].to_unsafe_h : params[:field_values].to_h
-      mine = own_field_keys
-      values = raw.to_h.select { |k, _| mine.include?(k.to_s) }.transform_values(&:to_s)
-      @signer.save_draft!(values) if values.any?
+      values = save_progress_values
       render json: { success: true, saved: values.size, saved_at: Time.current }
+    end
+
+    # POST /sign/:token/finish_later
+    # Saves what they have and sends the link to finish, by email and text,
+    # in plain words (CreditApplications::Messages).
+    def finish_later
+      return render(json: { error: 'Not available for this document' }, status: :unprocessable_entity) unless @agreement.phone_check_required?
+
+      save_progress_values
+      result = CreditApplications::Messages.new(@signer).finish_later!
+      render json: { success: true, sent: result[:sent] }
     end
 
     # POST /sign/:token/decline
@@ -286,6 +295,14 @@ module Public
                      status: @agreement.status }, status: :gone
     end
 
+    def save_progress_values
+      raw = params[:field_values].respond_to?(:to_unsafe_h) ? params[:field_values].to_unsafe_h : params[:field_values].to_h
+      mine = own_field_keys
+      values = raw.to_h.select { |k, _| mine.include?(k.to_s) }.transform_values(&:to_s)
+      @signer.save_draft!(values) if values.any?
+      values
+    end
+
     def phone_passed?
       return true if @signer.in_person_until&.future? # at the dealer's desk, signed in there
 
@@ -303,7 +320,10 @@ module Public
     def phone_check_page
       branding = resolve_branding(@agreement.company, @agreement.location_id)
       render json: {
-        phone_check: { required: true, phone_hint: CreditApplications::PhoneCheck.masked(@signer.phone) },
+        phone_check: { required: true, phone_hint: CreditApplications::PhoneCheck.masked(@signer.phone),
+                       # A code went out moments ago (the form sends one): ask for it straight away.
+                       code_sent: @signer.phone_code_digest.present? &&
+                                  @signer.phone_code_sent_at&.after?(CreditApplications::PhoneCheck::CODE_MINUTES.minutes.ago) || false },
         agreement: { id: @agreement.id, title: @agreement.title, status: @agreement.status },
         signer: { id: @signer.id, first_name: @signer.name.to_s.split.first, status: @signer.status },
         company: { name: branding[:company_name], logo: branding[:logo_url], primary_color: branding[:primary_color] }
