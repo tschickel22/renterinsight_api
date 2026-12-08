@@ -192,8 +192,11 @@ articles:
       Open the **Agreements & Applications** tab and click **New Application**.
 
       1. Pick **Who is applying**. The deal's Buyer is chosen first; their email and mobile come from the record.
-      2. Pick who is **Applying with them**, or **No one**. A Co-Buyer with a mobile number is picked for you.
-      3. Click **Send it to them** to email and text each person their own link, or **Fill it in here** when they are with you. The code is texted now, and **Open the application** opens it in a new browser tab for them.
+      2. Pick who is **Applying with them**: someone on the record, **Someone else** (type their name and mobile, and they are saved as a contact and as the deal's Co-Buyer), or **No one**. A Co-Buyer with a mobile number is picked for you.
+      3. Click **Send it to them** to email and text each person their own link. The window says who it went to and closes.
+      4. Or click **Fill it in here** when they are with you. The **Sign in Person** screen opens on your device, step by step, with the code already texted to the applicant. Hand them the screen; when they are done, the co-applicant can go next. You enter your password to get your screen back.
+
+      To pick it up later at the desk, open the application's **...** menu on the tab and click **Sign in Person**. **View PDF** opens the document and **View / Edit** opens the agreement.
 
       Everyone on the application needs a mobile number, because the code goes to it.
 

@@ -1659,6 +1659,8 @@ module Api
             .map(&:name),
           custom_field_values: agreement.custom_field_values,
           sensitive: agreement.sensitive,
+          # Opens step by step at the desk (Sign in Person).
+          credit_application: agreement.credit_application?,
           template_sensitive: agreement.agreement_template&.sensitive || false,
           share_until: agreement.share_open_until,
           optional_equipment_snapshot: agreement.optional_equipment_snapshot,

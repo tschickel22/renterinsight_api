@@ -12,10 +12,12 @@ module Api
       def start_options
         return unless authorize_action!('agreements', 'create')
 
+        # One application, the one the dealer's website uses, else the standard
+        # (Tom, 2026-12-08: offering two was confusing).
         templates = CreditApplications::StartForRecord.templates_for(@company).to_a
         default = CreditApplications::StartForRecord.default_template(@company, templates)
         render json: {
-          templates: templates.map do |t|
+          templates: [default].compact.map do |t|
             { id: t.id, name: t.name,
               co_applicant: CreditApplications::CoApplicant.slot?(t) }
           end,
@@ -41,17 +43,22 @@ module Api
         contact = @company.contacts.find_by(id: params[:contact_id]) if allowed.include?(params[:contact_id].to_i)
         return render(json: { error: 'Choose who is applying.' }, status: :unprocessable_entity) unless contact
 
-        co_contact = nil
-        if params[:co_contact_id].present?
-          co_contact = @company.contacts.find_by(id: params[:co_contact_id]) if allowed.include?(params[:co_contact_id].to_i)
-          return render(json: { error: 'Choose who is applying with them.' }, status: :unprocessable_entity) unless co_contact
-        end
+        # A typed-in co-applicant is saved only if the application opens.
+        result = ActiveRecord::Base.transaction do
+          co_contact = nil
+          if params[:co_new].present?
+            co_contact = CreditApplications::StartForRecord.new_co_applicant!(@record, **params.require(:co_new).permit(:first_name, :last_name, :email, :phone).to_h.symbolize_keys)
+          elsif params[:co_contact_id].present?
+            co_contact = @company.contacts.find_by(id: params[:co_contact_id]) if allowed.include?(params[:co_contact_id].to_i)
+            raise CreditApplications::StartForRecord::Problem, 'Choose who is applying with them.' unless co_contact
+          end
 
-        result = CreditApplications::StartForRecord.call(record: @record, template: template, contact: contact,
-                                                         delivery: params[:delivery].to_s, user: current_user, co_contact: co_contact)
-        render json: { agreement_id: result.agreement.id, sent: result.sent, signing_url: result.signing_url,
+          CreditApplications::StartForRecord.call(record: @record, template: template, contact: contact,
+                                                  delivery: params[:delivery].to_s, user: current_user, co_contact: co_contact)
+        end
+        render json: { agreement_id: result.agreement.id, signer_id: result.signer.id, sent: result.sent, signing_url: result.signing_url,
                        co_applicant: result.co_signer && { name: result.co_signer.name, sent: result.co_sent,
-                                                           signing_url: result.co_signing_url } }
+                                                           signer_id: result.co_signer.id, signing_url: result.co_signing_url } }
       rescue CreditApplications::StartForRecord::Problem => e
         render json: { error: e.message }, status: :unprocessable_entity
       end
