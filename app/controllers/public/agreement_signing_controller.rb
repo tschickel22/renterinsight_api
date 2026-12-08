@@ -338,8 +338,13 @@ module Public
         p = p.to_h.stringify_keys
         next unless p['isSignerField'] && p['signerIndex'].to_i == index
 
-        (p['fieldKey'].presence || p['id']).to_s
-      end.to_set
+        keys = [(p['fieldKey'].presence || p['id']).to_s]
+        # A step-by-step yes/no that is not on the PDF ("Do you have a second
+        # job?"), kept with the saved answers so it comes back on return.
+        gate = p['askFirst'].is_a?(Hash) ? p['askFirst']['id'].to_s : ''
+        keys << "gate.#{gate}" if gate.match?(/\A[a-z0-9_]+\z/)
+        keys
+      end.flatten.to_set
     end
 
     def find_signer
