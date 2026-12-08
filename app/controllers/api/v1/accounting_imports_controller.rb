@@ -138,15 +138,25 @@ class Api::V1::AccountingImportsController < ApplicationController
     render json: { migration: wizard.migration_json }
   end
 
-  # PATCH /api/v1/accounting_imports/:id/migration { cutover_date }
+  # PATCH /api/v1/accounting_imports/:id/migration { cutover_date, trial }
+  # Either or both: trial switches a draft between a trial and going live.
   def update_migration
     return unless authorize_action!('accounting', 'create')
     return unless (wizard = load_wizard)
 
+    trial_given = params.key?(:trial)
     date = parse_cutover(params[:cutover_date])
-    return render(json: { error: 'Choose a cutover date' }, status: :unprocessable_entity) unless date
+    if !date && (!trial_given || params[:cutover_date].present?)
+      return render(json: { error: 'Choose a cutover date' }, status: :unprocessable_entity)
+    end
 
-    with_migration_errors { wizard.change_cutover!(date) } or return
+    if trial_given
+      trial = ActiveModel::Type::Boolean.new.cast(params[:trial]) || false
+      with_migration_errors { wizard.change_trial!(trial) } or return
+    end
+    if date
+      with_migration_errors { wizard.change_cutover!(date) } or return
+    end
     render json: { migration: wizard_for(wizard.import.reload).migration_json }
   end
 
