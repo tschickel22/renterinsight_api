@@ -42,6 +42,12 @@ class Agreement < ApplicationRecord
     sensitive? || metadata.to_h['credit_application'] == true
   end
 
+  # The same test as credit_application?, for lists (the Applications filter).
+  scope :credit_applications, -> { where("agreements.sensitive = TRUE OR agreements.metadata->>'credit_application' = 'true'") }
+  scope :not_credit_applications, lambda {
+    where("COALESCE(agreements.sensitive, FALSE) = FALSE AND COALESCE(agreements.metadata->>'credit_application', '') <> 'true'")
+  }
+
   # Started from a website: the signer proves the phone with a texted code
   # before the signing page shows or takes anything (CreditApplications::PhoneCheck).
   def phone_check_required?

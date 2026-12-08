@@ -30,6 +30,7 @@ RSpec.describe 'New credit application from a deal or account', type: :request d
 
   before do
     seed_rbac!
+    TenantModuleOverride.create!(company: company, module_key: 'finance.applications', is_enabled: true)
     template
     allow(CommunicationService).to receive(:send_sms) { |**a| texts << a; { success: true, communication: nil } }
     allow(CommunicationService).to receive(:send_email) { |**a| emails << a; { success: true } }
@@ -110,6 +111,26 @@ RSpec.describe 'New credit application from a deal or account', type: :request d
     expect(body['co_applicant']['signing_url']).to end_with('?view=steps')
     expect(body['co_applicant']['signing_url']).not_to eq(body['signing_url'])
     expect(texts).to be_empty
+  end
+
+  # Tom, 2026-12-08: credit applications are for dealers who use them.
+  it 'is refused to a dealer without Credit Applications turned on' do
+    TenantModuleOverride.find_by(company: company, module_key: 'finance.applications').update!(is_enabled: false)
+    options(deal, 'Deal')
+    expect(response).to have_http_status(:forbidden)
+    expect(JSON.parse(response.body)['code']).to eq('module_not_enabled')
+  end
+
+  it 'lists applications apart from agreements' do
+    start(deal, 'Deal', buyer, 'here')
+    company.agreements.create!(title: 'Purchase Agreement', status: 'draft', content_type: 'editor', content: 'x')
+
+    admin = company.users.create!(email: "a-#{SecureRandom.hex(3)}@example.com", first_name: 'Ad', last_name: 'Min',
+                                  password: 'Pass1234!', role: 'company_admin', status: 'active')
+    get '/api/v1/agreements', params: { kind: 'applications' }, headers: app_headers(admin)
+    expect(JSON.parse(response.body)['items'].map { |a| a['title'] }).to eq([template.name])
+    get '/api/v1/agreements', params: { kind: 'agreements' }, headers: app_headers(admin)
+    expect(JSON.parse(response.body)['items'].map { |a| a['title'] }).to eq(['Purchase Agreement'])
   end
 
   it 'offers the co-applicant only on an application that has a part for one' do

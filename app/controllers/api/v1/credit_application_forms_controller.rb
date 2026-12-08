@@ -6,7 +6,10 @@ module Api
     # finds or makes the dealer's own "Apply for Financing" form: name, email
     # and mobile, then the standard Credit Application opens in place.
     class CreditApplicationFormsController < ApplicationController
+      include FeatureGating
       before_action :set_company_scope
+      # Only for dealers with Credit Applications turned on (Tom, 2026-12-08).
+      require_module! 'finance.applications'
 
       FORM_NAME = 'Apply for Financing'
 

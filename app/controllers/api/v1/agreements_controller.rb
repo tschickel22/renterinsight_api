@@ -44,6 +44,11 @@ module Api
         # Category & prepared_by filters (apply before stats)
         agreements = agreements.by_category(params[:category]) if params[:category].present?
         agreements = agreements.where(prepared_by_id: params[:prepared_by_id]) if params[:prepared_by_id].present?
+        # Agreements or Applications (credit applications), before stats too.
+        case params[:kind]
+        when 'applications' then agreements = agreements.credit_applications
+        when 'agreements' then agreements = agreements.not_credit_applications
+        end
 
         # Date range filters (apply before stats — tiles reflect date range)
         if params[:created_after].present?

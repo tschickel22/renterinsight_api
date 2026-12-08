@@ -95,7 +95,11 @@ class PlatformModule
     'finance.agreements' => { name: 'Agreement Vault', category: 'Finance & Agreements', icon: 'FileSignature', description: 'Digital contract management' },
     'finance.invoices' => { name: 'Invoice & Payments', category: 'Finance & Agreements', icon: 'Receipt', description: 'Billing and payment processing' },
     'finance.documents' => { name: 'Document Management', category: 'Finance & Agreements', icon: 'FolderOpen', description: 'Client document storage and management' },
-    'finance.applications' => { name: 'Finance Applications', category: 'Finance & Agreements', icon: 'FileCheck', description: 'Customer finance application processing' },
+    # Credit applications (Tom, 2026-12-08): the website's Credit Application
+    # tile, New Application on deals and accounts, and the Applications filter
+    # on Agreements. Turned on per dealer that uses them. The key once named a
+    # Client Applications page that ran on sample data and was never built.
+    'finance.applications' => { name: 'Credit Applications', category: 'Finance & Agreements', icon: 'FileCheck', description: 'Credit applications: the website tile, New Application on deals and accounts, and the Applications filter on Agreements' },
     'finance.accounting' => { name: 'Accounting', category: 'Finance & Agreements', icon: 'Calculator', description: 'Chart of accounts, journal entries, bank reconciliation, and financial reporting' },
     
     # Service & Support
