@@ -332,6 +332,7 @@ module Accounting
 
         # 2. Every transaction of the year, as QuickBooks posted it.
         txns = start_date > cutover ? [] : adapter.fetch_journal(start_date, cutover)
+        txns, left_out = leave_out_deleted_test_accounts(txns, unmapped.keys)
         drafts = []
         unbalanced = []
         by_type = Hash.new(0)
@@ -402,6 +403,7 @@ module Accounting
             'start_date' => start_date.iso8601, 'opening_date' => opening_date.iso8601, 'cutover_date' => cutover.iso8601,
             'transactions' => drafts.size, 'by_type' => by_type, 'lines' => drafts.sum { |d| d[:lines].size },
             'opening_accounts' => opening_lines.size, 'unmapped' => unmapped_list, 'unbalanced' => unbalanced,
+            'left_out' => left_out,
             'differences' => differences, 'problems' => problems,
             'reconciliations' => recs.map do |r|
               { 'bank' => r[:bank], 'statement_balance' => r[:statement].to_s('F'), 'cleared' => r[:cleared].to_s('F'),
@@ -410,6 +412,43 @@ module Accounting
             'can_post' => can_post
           }.deep_stringify_keys
         }
+      end
+
+      # A QuickBooks account deleted during the year, with nothing on it at the
+      # start, that is not mapped and whose lines for the year add to 0 (test
+      # accounts entered and then reversed when deleted): its transactions are
+      # left out, so it never appears here. Only when those transactions add
+      # to 0 on every account they touch, so no balance moves; otherwise they
+      # stay and the account is asked about. Easy Homesource (2026-12-08):
+      # (test) Kubota Loan and (test) Semitruck #1 and #2, entered against
+      # Opening Balance Equity 3/1 and 3/9 and reversed by QuickBooks 4/16.
+      # Tom: "aren't we not bringing these test accounts over".
+      def leave_out_deleted_test_accounts(txns, unmapped_at_opening)
+        net_of = ->(l) { money(l[:debit]) - money(l[:credit]) }
+        totals = Hash.new(BigDecimal('0'))
+        names = {}
+        txns.each do |t|
+          t[:lines].each do |l|
+            id = l[:account_id].to_s
+            next if account_ids[l[:account_id]] || !l[:account].to_s.include?('(deleted)') || unmapped_at_opening.include?(id)
+
+            totals[id] += net_of.(l)
+            names[id] ||= l[:account]
+          end
+        end
+        dropped_ids = totals.select { |_, v| v.zero? }.keys
+        return [txns, []] if dropped_ids.empty?
+
+        dropped = txns.select { |t| t[:lines].any? { |l| dropped_ids.include?(l[:account_id].to_s) } }
+        effect = Hash.new(BigDecimal('0'))
+        dropped.each { |t| t[:lines].each { |l| effect[l[:account_id].to_s] += net_of.(l) } }
+        return [txns, []] unless effect.values.all?(&:zero?)
+
+        left_out = dropped_ids.map do |id|
+          { 'qbo_account_id' => id, 'name' => names[id],
+            'transactions' => dropped.count { |t| t[:lines].any? { |l| l[:account_id].to_s == id } } }
+        end
+        [txns - dropped, left_out]
       end
 
       # Each opening reconciliation keeps its statement balance. Every new line
