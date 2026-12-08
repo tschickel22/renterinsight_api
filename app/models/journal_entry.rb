@@ -56,9 +56,23 @@ class JournalEntry < ApplicationRecord
     where(is_void: false).where.not(id: unscoped.where(is_void: true).where.not(reversed_by_id: nil).select(:reversed_by_id))
   }
   scope :voided, -> { where(is_void: true) }
+  # What a list shows by default: no voided entry and no reversal of one
+  # (Tom, 2026-12-08: Easy Homesource's books should look clean). Balances
+  # still count both halves through in_ledger.
+  scope :without_voids, lambda {
+    where(is_void: false).where.not(id: unscoped.where(is_void: true).where.not(reversed_by_id: nil).select(:reversed_by_id))
+  }
   scope :manual, -> { where(source_type: 'manual') }
   scope :for_period, ->(year, period) { where(fiscal_year: year, fiscal_period: period) }
   scope :for_date_range, ->(start_date, end_date) { where(entry_date: start_date..end_date) }
+
+  # Brought in by the QuickBooks switch (its opening entries and the year's
+  # transactions). The books tie to QuickBooks through them, so they are not
+  # edited, voided or deleted one by one: rolling the switch back removes them.
+  def imported_from_quickbooks
+    source_entity_type == 'AccountingImport'
+  end
+  alias imported_from_quickbooks? imported_from_quickbooks
 
   # Closing a period only locked the entries already in it; new or backdated
   # entries still landed there, so a closed year's profit changed after its
@@ -250,6 +264,8 @@ class JournalEntry < ApplicationRecord
   # too, paid, like Record Expense. Other auto entries (bills, receipts,
   # reversals) keep their own cost lines or have none.
   def job_cost_entry?
+    return false if imported_from_quickbooks? # QuickBooks' year, not a project's cost
+
     JOB_COST_SOURCES.include?(source_type) || bank_feed_entry?
   end
 

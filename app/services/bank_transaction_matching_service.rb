@@ -60,6 +60,7 @@ class BankTransactionMatchingService
     exact = find_exact_matches(bank_transaction).select(:journal_entry_id)
     nearby = find_fuzzy_matches(bank_transaction, days_range: NEARBY_DAYS)
              .where('journal_entries.source_type = ? OR journal_entries.source_entity_type = ?', 'quick_entry', 'Bill')
+             .where('journal_entries.source_entity_type IS DISTINCT FROM ?', 'AccountingImport') # QuickBooks' year matches only exactly
              .select(:journal_entry_id)
     JournalEntry.where(id: exact).or(JournalEntry.where(id: nearby)).order(:id).to_a
   end

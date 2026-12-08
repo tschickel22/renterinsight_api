@@ -6,6 +6,9 @@ class Api::V1::JournalEntriesController < ApplicationController
   before_action :set_company_scope
   before_action :set_journal_entry, only: [:show, :update, :void, :destroy]
 
+  IMPORTED_REFUSAL = 'Imported from QuickBooks: it cannot be changed here. The books tie to QuickBooks through it; ' \
+                     'to change it, roll back the switch under Accounting, Import Data.'
+
   def index
     return unless authorize_action!('journal_entries', 'read')
 
@@ -47,6 +50,7 @@ class Api::V1::JournalEntriesController < ApplicationController
       entries = entries.where(source_type: params[:source_type])
     end
     entries = entries.where(is_void: params[:is_void]) if params[:is_void].present?
+    entries = entries.without_voids if ActiveModel::Type::Boolean.new.cast(params[:hide_voided])
     if params[:start_date].present? && params[:end_date].present?
       entries = entries.for_date_range(params[:start_date], params[:end_date])
     end
@@ -71,6 +75,7 @@ class Api::V1::JournalEntriesController < ApplicationController
 
     render json: {
       items: entries.as_json(
+        methods: [:imported_from_quickbooks],
         include: {
           journal_entry_lines: {
             include: { chart_of_account: { only: [:id, :account_number, :name, :account_type] } }
@@ -92,6 +97,7 @@ class Api::V1::JournalEntriesController < ApplicationController
     return unless authorize_action!('journal_entries', 'read')
 
     render json: @journal_entry.as_json(
+      methods: [:imported_from_quickbooks],
       include: {
         journal_entry_lines: {
           include: {
@@ -128,6 +134,10 @@ class Api::V1::JournalEntriesController < ApplicationController
   def update
     return unless authorize_action!('journal_entries', 'update')
 
+    if @journal_entry.imported_from_quickbooks?
+      return render json: { error: IMPORTED_REFUSAL }, status: :unprocessable_entity
+    end
+
     if @journal_entry.locked?
       return render json: { error: 'Cannot edit a locked journal entry' }, status: :unprocessable_entity
     end
@@ -149,6 +159,10 @@ class Api::V1::JournalEntriesController < ApplicationController
   def void
     return unless authorize_action!('journal_entries', 'update')
 
+    if @journal_entry.imported_from_quickbooks?
+      return render json: { error: IMPORTED_REFUSAL }, status: :unprocessable_entity
+    end
+
     if @journal_entry.is_void?
       return render json: { error: 'Entry is already voided' }, status: :unprocessable_entity
     end
@@ -162,6 +176,10 @@ class Api::V1::JournalEntriesController < ApplicationController
   # DELETE /api/v1/journal_entries/:id
   def destroy
     return unless authorize_action!('journal_entries', 'delete')
+
+    if @journal_entry.imported_from_quickbooks?
+      return render json: { error: IMPORTED_REFUSAL }, status: :unprocessable_entity
+    end
 
     # If voided, also delete the reversing entry
     if @journal_entry.is_void? && @journal_entry.reversed_by_id.present?

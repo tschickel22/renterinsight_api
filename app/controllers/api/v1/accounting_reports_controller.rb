@@ -37,6 +37,7 @@ class Api::V1::AccountingReportsController < ApplicationController
       start_date: start_date,
       end_date: end_date,
       location_id: params[:location_id],
+      show_voided: ActiveModel::Type::Boolean.new.cast(params[:show_voided]) || false,
       basis: report_basis
     )
 
