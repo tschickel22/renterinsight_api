@@ -10,8 +10,9 @@ module CreditApplications
     # @param person [Hash] name, first_name, last_name, email, phone
     # @param links [Hash] contact:, account:, deal:, lead: (any may be nil)
     # @param metadata [Hash] extra agreement metadata (source and its ids)
-    # @return [Array(Agreement, AgreementSigner)]
-    def self.call(company:, template:, person:, owner:, links: {}, location_id: nil, metadata: {})
+    # @return [Array(Agreement, AgreementSigner)] the applicant's signer
+    # @param co_person [Hash, nil] the co-applicant (second signer), with :contact
+    def self.call(company:, template:, person:, owner:, links: {}, location_id: nil, metadata: {}, co_person: nil)
       contact = links[:contact]
       agreement = nil
       signer = nil
@@ -47,6 +48,7 @@ module CreditApplications
           name: person[:name], email: person[:email], phone: person[:phone],
           signable: links[:lead] || contact
         )
+        CoApplicant.add!(agreement, co_person, signable: co_person[:contact]) if co_person
         agreement.send_to_signers!(nil)
       end
       [agreement, signer]

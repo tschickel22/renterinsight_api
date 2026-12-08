@@ -8,7 +8,7 @@ module CreditApplications
   class StartForRecord
     class Problem < StandardError; end
 
-    Result = Struct.new(:agreement, :signer, :signing_url, :sent, keyword_init: true)
+    Result = Struct.new(:agreement, :signer, :signing_url, :sent, :co_signer, :co_signing_url, :co_sent, keyword_init: true)
 
     DELIVERIES = %w[send here].freeze
 
@@ -48,8 +48,9 @@ module CreditApplications
 
     def self.call(...) = new(...).call
 
-    def initialize(record:, template:, contact:, delivery:, user:)
+    def initialize(record:, template:, contact:, delivery:, user:, co_contact: nil)
       @record = record
+      @co_contact = co_contact
       @company = record.company
       @template = template
       @contact = contact
@@ -66,14 +67,17 @@ module CreditApplications
 
       person = { name: name, first_name: @contact.first_name.presence, last_name: @contact.last_name.presence,
                  email: @contact.email.to_s.strip.downcase.presence, phone: @contact.phone }
+      co_person = co_applicant_person
       deal = @record if @record.is_a?(Deal)
       account = @record.is_a?(Account) ? @record : deal&.account
       agreement, signer = OpenApplication.call(
         company: @company, template: @template, person: person, owner: @record.try(:owner) || @user,
         links: { contact: @contact, deal: deal, account: account },
         location_id: @record.try(:location_id) || @contact.location_id,
-        metadata: { 'source' => (@delivery == 'send' ? 'sent' : 'in_office'), 'started_by_user_id' => @user.id }
+        metadata: { 'source' => (@delivery == 'send' ? 'sent' : 'in_office'), 'started_by_user_id' => @user.id },
+        co_person: co_person
       )
+      co_signer = agreement.agreement_signers.where.not(id: signer.id).first
       AgreementAuditLog.log!(agreement, AgreementAuditLog::ACTION_CREATED, performed_by: @user,
                                                                          metadata: { 'source' => agreement.metadata['source'] })
 
@@ -83,13 +87,30 @@ module CreditApplications
           agreement.destroy
           raise Problem, 'We could not send it. Check the email and mobile number and try again.'
         end
+        co_sent = co_signer ? Messages.new(co_signer).co_invite!(signer.name)[:sent] : []
 
-        Result.new(agreement: agreement, signer: signer, sent: sent)
+        Result.new(agreement: agreement, signer: signer, sent: sent, co_signer: co_signer, co_sent: co_sent)
       else
-        # They are at the desk: the code goes now, so the page asks for it as it opens.
+        # They are at the desk: the applicant's code goes now, so the page asks
+        # for it as it opens. The co-applicant's part opens on its own button
+        # and texts their code when they ask for it.
         PhoneCheck.new(signer).send_code!
-        Result.new(agreement: agreement, signer: signer, sent: [], signing_url: OpenApplication.link_for(agreement, signer))
+        Result.new(agreement: agreement, signer: signer, sent: [], signing_url: OpenApplication.link_for(agreement, signer),
+                   co_signer: co_signer, co_signing_url: co_signer && OpenApplication.link_for(agreement, co_signer), co_sent: [])
       end
+    end
+
+    private
+
+    def co_applicant_person
+      return nil unless @co_contact
+      raise Problem, 'Choose two different people.' if @co_contact.id == @contact.id
+      raise Problem, 'This application has no co-applicant part.' unless CoApplicant.slot?(@template)
+
+      name = [@co_contact.first_name, @co_contact.last_name].compact.join(' ').strip
+      raise Problem, "Add a mobile number for #{name} first. We text a code to it so only they can open their part." if @co_contact.phone.blank?
+
+      { name: name, email: @co_contact.email, phone: @co_contact.phone, contact: @co_contact }
     end
   end
 end

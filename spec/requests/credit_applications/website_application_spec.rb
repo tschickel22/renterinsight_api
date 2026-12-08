@@ -277,6 +277,65 @@ RSpec.describe 'Website credit application', type: :request do
     end
   end
 
+  # Tom, 2026-12-08: the co-applicant is the second signer on the same
+  # application, added by the applicant before they sign.
+  describe 'adding a co-applicant' do
+    before { apply! }
+
+    def add_co!(pass, **over)
+      post "/sign/#{token}/co_applicant", headers: { 'X-Signer-Pass' => pass },
+                                          params: { first_name: 'Pat', last_name: 'Buyer', email: 'pat@example.com', phone: '303-555-0100' }.merge(over)
+      JSON.parse(response.body)
+    end
+
+    it 'asks the applicant, and makes the co-applicant the second signer with their own link' do
+      pass = pass!
+      get "/sign/#{token}", headers: { 'X-Signer-Pass' => pass }
+      expect(JSON.parse(response.body)['co_applicant']).to eq('can_add' => true, 'name' => nil)
+
+      allow(CommunicationService).to receive(:send_email).and_return({ success: true })
+      body = add_co!(pass)
+
+      expect(response).to have_http_status(:ok)
+      expect(body).to include('name' => 'Pat Buyer', 'phone' => '(***) ***-0100')
+      co = agreement.agreement_signers.order(:signing_order).last
+      expect(co).to have_attributes(name: 'Pat Buyer', signing_order: 2)
+      expect(texts.last.dig(:metadata, 'type')).to eq('credit_application_co_invite')
+      expect(texts.last[:body]).to include('Tom Buyer added you as co-applicant')
+
+      get "/sign/#{token}", headers: { 'X-Signer-Pass' => pass }
+      expect(JSON.parse(response.body)['co_applicant']).to eq('can_add' => false, 'name' => 'Pat Buyer')
+    end
+
+    it 'gives the co-applicant the second part, behind their own code' do
+      allow(CommunicationService).to receive(:send_email).and_return({ success: true })
+      add_co!(pass!)
+      co = agreement.agreement_signers.order(:signing_order).last
+
+      get "/sign/#{co.access_token}"
+      expect(JSON.parse(response.body)['phone_check']).to be_present
+      travel 31.seconds
+      post "/sign/#{co.access_token}/send_code"
+      code = texts.last[:body][/(\d{6}) is your code/, 1]
+      post "/sign/#{co.access_token}/verify_code", params: { code: code }
+      get "/sign/#{co.access_token}", headers: { 'X-Signer-Pass' => JSON.parse(response.body)['pass'] }
+      expect(JSON.parse(response.body)['signer']['signer_index']).to eq(1)
+    end
+
+    it 'adds only one, never without the code, and checks the mobile number' do
+      post "/sign/#{token}/co_applicant", params: { first_name: 'Pat', last_name: 'Buyer', phone: '3035550100' }
+      expect(response).to have_http_status(:forbidden).or have_http_status(:unauthorized)
+
+      pass = pass!
+      expect(add_co!(pass, phone: '555')['error']).to include('mobile number')
+      allow(CommunicationService).to receive(:send_email).and_return({ success: true })
+      add_co!(pass)
+      add_co!(pass, first_name: 'Sam')
+      expect(response).to have_http_status(:unprocessable_entity)
+      expect(agreement.agreement_signers.count).to eq(2)
+    end
+  end
+
   describe 'when the dealer switched the template’s sensitive flag off' do
     let(:sensitive) { false }
 

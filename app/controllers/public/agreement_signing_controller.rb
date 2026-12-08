@@ -8,6 +8,7 @@ module Public
     abuse_limit to: 30, within: 10.minutes, only: :send_code, name: 'sign-send-code-ip'
     abuse_limit to: 30, within: 10.minutes, only: :verify_code, name: 'sign-verify-code'
     abuse_limit to: 3, within: 10.minutes, only: :finish_later, name: 'sign-finish-later', by: -> { params[:token].to_s }
+    abuse_limit to: 5, within: 10.minutes, only: :add_co_applicant, name: 'sign-co-applicant', by: -> { params[:token].to_s }
 
     before_action :find_signer
     before_action :validate_agreement_status, except: [:show, :download]
@@ -69,6 +70,9 @@ module Public
         # Answers this signer saved part-way (finish later). Only a website
         # application keeps them, and only past the phone code.
         saved_values: (@agreement.phone_check_required? ? @signer.draft_answers : nil),
+        # A credit application with a co-applicant part asks the applicant,
+        # before they sign, whether anyone is applying with them.
+        co_applicant: co_applicant_json(ordered_signers, current_signer_index),
         all_signers: ordered_signers.map { |s|
           { id: s.id, name: s.name, role: s.role, status: s.status, signing_order: s.signing_order, signed_at: s.signed_at }
         },
@@ -189,6 +193,23 @@ module Public
       render json: { success: true, sent: result[:sent] }
     end
 
+    # POST /sign/:token/co_applicant
+    # The applicant adds the person applying with them, before signing. They
+    # become the second signer and get their own link and code.
+    def add_co_applicant
+      unless CreditApplications::CoApplicant.can_add?(@agreement, @signer)
+        return render json: { error: 'A co-applicant cannot be added to this application.' }, status: :unprocessable_entity
+      end
+
+      name = [params[:first_name], params[:last_name]].map { |v| v.to_s.strip }.compact_blank.join(' ')
+      co = CreditApplications::CoApplicant.add!(@agreement, { name: name, email: params[:email], phone: params[:phone] })
+      AgreementAuditLog.log!(@agreement, 'co_applicant_added', agreement_signer: @signer, ip_address: request.remote_ip)
+      result = CreditApplications::Messages.new(co).co_invite!(@signer.name)
+      render json: { success: true, name: co.name, phone: CreditApplications::PhoneCheck.masked(co.phone), sent: result[:sent] }
+    rescue CreditApplications::CoApplicant::Problem => e
+      render json: { error: e.message }, status: :unprocessable_entity
+    end
+
     # POST /sign/:token/decline
     def decline
       reason = params[:decline_reason] || params[:reason]
@@ -293,6 +314,14 @@ module Public
     def sensitive_closed
       render json: { error: "This document has been signed. #{@agreement.company.name} has the signed copy; ask them if you need one.",
                      status: @agreement.status }, status: :gone
+    end
+
+    def co_applicant_json(ordered_signers, index)
+      return nil unless @agreement.phone_check_required? && CreditApplications::CoApplicant.slot?(@agreement)
+
+      co = ordered_signers[CreditApplications::CoApplicant::INDEX]
+      { can_add: CreditApplications::CoApplicant.can_add?(@agreement, @signer),
+        name: (co&.name if index.zero?) }
     end
 
     def save_progress_values

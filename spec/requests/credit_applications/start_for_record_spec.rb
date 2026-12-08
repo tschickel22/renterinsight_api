@@ -13,7 +13,9 @@ RSpec.describe 'New credit application from a deal or account', type: :request d
     AgreementTemplate.create!(company: company, name: 'Credit Application', template_type: 'upload', status: 'active',
                               document_url: 'private://dealertide-private-test/t/credit.pdf', sensitive: true,
                               field_placements: [{ 'id' => 'p1', 'fieldKey' => 'credit_app.ssn', 'fieldType' => 'text_input',
-                                                   'isSignerField' => true, 'signerIndex' => 0 }])
+                                                   'isSignerField' => true, 'signerIndex' => 0 },
+                                                 { 'id' => 'p2', 'fieldKey' => 'credit_app.b_ssn', 'fieldType' => 'text_input',
+                                                   'isSignerField' => true, 'signerIndex' => 1 }])
   end
   let!(:other_template) do
     AgreementTemplate.create!(company: company, name: 'Purchase Agreement', template_type: 'upload', status: 'active')
@@ -76,6 +78,41 @@ RSpec.describe 'New credit application from a deal or account', type: :request d
     expect(company.agreements.find(body['agreement_id'])).to have_attributes(account_id: account.id, contact_id: co_buyer.id)
     expect(texts.map { |t| t.dig(:metadata, 'type') }).to eq(['credit_application_code'])
     expect(emails).to be_empty
+  end
+
+  # Tom, 2026-12-08: the co-buyer is the second signer on the same
+  # application and fills in only their own part.
+  it 'puts the co-buyer on the same application as its second signer, each sent their own link' do
+    post '/api/v1/credit_applications/start',
+         params: { entity_type: 'Deal', entity_id: deal.id, template_id: template.id, contact_id: buyer.id,
+                   co_contact_id: co_buyer.id, delivery: 'send' },
+         headers: app_headers(user)
+
+    body = JSON.parse(response.body)
+    expect(response).to have_http_status(:ok)
+    a = company.agreements.find(body['agreement_id'])
+    expect(a.agreement_signers.order(:signing_order).map(&:name)).to eq(['Tom Buyer', 'Pat Buyer'])
+    expect(body['co_applicant']).to include('name' => 'Pat Buyer', 'sent' => %w[email sms])
+    expect(texts.map { |t| t.dig(:metadata, 'type') }).to eq(%w[credit_application_invite credit_application_co_invite])
+    expect(texts.last[:body]).to include('Tom Buyer added you as co-applicant')
+    expect(company.agreements.count).to eq(1)
+  end
+
+  it 'fills it in here for both: a page for each, only the applicant texted now' do
+    post '/api/v1/credit_applications/start',
+         params: { entity_type: 'Deal', entity_id: deal.id, template_id: template.id, contact_id: buyer.id,
+                   co_contact_id: co_buyer.id, delivery: 'here' },
+         headers: app_headers(user)
+
+    body = JSON.parse(response.body)
+    expect(body['signing_url']).to end_with('?view=steps')
+    expect(body['co_applicant']['signing_url']).to end_with('?view=steps')
+    expect(body['co_applicant']['signing_url']).not_to eq(body['signing_url'])
+    expect(texts.map { |t| t.dig(:metadata, 'type') }).to eq(['credit_application_code'])
+  end
+
+  it 'offers the co-applicant only on an application that has a part for one' do
+    expect(options(deal, 'Deal')['templates'].first['co_applicant']).to be(true)
   end
 
   it 'asks for a mobile number first' do

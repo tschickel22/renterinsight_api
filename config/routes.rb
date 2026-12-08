@@ -131,6 +131,7 @@ Rails.application.routes.draw do
   post 'sign/:token/verify_code', to: 'public/agreement_signing#verify_code'
   post 'sign/:token/progress',    to: 'public/agreement_signing#save_progress'
   post 'sign/:token/finish_later', to: 'public/agreement_signing#finish_later'
+  post 'sign/:token/co_applicant', to: 'public/agreement_signing#add_co_applicant'
   get  'sign/:token/download', to: 'public/agreement_signing#download'
   # The agreement as it stands, filled in, for a signer to print and read before signing.
   get  'sign/:token/print',    to: 'public/agreement_signing#print_copy'
