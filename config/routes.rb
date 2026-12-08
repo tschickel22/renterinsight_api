@@ -2324,6 +2324,8 @@ Rails.application.routes.draw do
 
       # The website's Credit Application tile finds or makes the dealer's form.
       post 'credit_application_forms/website', to: 'credit_application_forms#website'
+      get 'credit_applications/start_options', to: 'credit_applications#start_options'
+      post 'credit_applications/start', to: 'credit_applications#start'
       resources :agreement_templates do
         collection do
           get :ai_scan_usage, action: :ai_scan_usage_info

@@ -61,6 +61,19 @@ RSpec.describe 'The standard Credit Application and its website tile', type: :re
     expect(form.schema.map { |f| f['leadField'] }).to eq(%w[first_name last_name email phone])
   end
 
+  it 'works for a platform admin viewing the dealer, telling the dealer admin' do
+    standard
+    admin = dealer.users.create!(email: "a-#{SecureRandom.hex(3)}@example.com", first_name: 'Ad', last_name: 'Min',
+                                 password: 'Pass1234!', role: 'company_admin', status: 'active')
+    platform = owner.users.create!(email: "p-#{SecureRandom.hex(3)}@example.com", first_name: 'Plat', last_name: 'Form',
+                                   password: 'Pass1234!', role: 'platform_admin', status: 'active')
+
+    post '/api/v1/credit_application_forms/website', headers: app_headers(platform).merge('X-Company-ID' => dealer.id.to_s)
+
+    expect(response).to have_http_status(:ok)
+    expect(dealer.intake_forms.find(JSON.parse(response.body)['id']).notified_user_id).to eq(admin.id)
+  end
+
   it 'is refused to someone who cannot change the website' do
     standard
     user = connector_user(dealer, { 'websites' => %w[read] }, connector: nil)

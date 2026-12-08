@@ -1,0 +1,59 @@
+# frozen_string_literal: true
+
+module Api
+  module V1
+    # New application on a deal's or account's Agreements & Applications tab
+    # (Tom, 2026-12-08). Send it to the person, or have them fill it in here.
+    class CreditApplicationsController < ApplicationController
+      before_action :set_company_scope
+      before_action :set_record
+
+      # GET /api/v1/credit_applications/start_options?entity_type=Deal&entity_id=1
+      def start_options
+        return unless authorize_action!('agreements', 'create')
+
+        templates = CreditApplications::StartForRecord.templates_for(@company).to_a
+        default = CreditApplications::StartForRecord.default_template(@company, templates)
+        render json: {
+          templates: templates.map { |t| { id: t.id, name: t.name } },
+          default_template_id: default&.id,
+          people: CreditApplications::StartForRecord.people_for(@record).map do |p|
+            c = p[:contact]
+            { contact_id: c.id, name: [c.first_name, c.last_name].compact.join(' '), role: p[:role],
+              email: c.email, phone: c.phone }
+          end
+        }
+      end
+
+      # POST /api/v1/credit_applications/start
+      #   entity_type, entity_id, template_id, contact_id, delivery (send|here)
+      def start
+        return unless authorize_action!('agreements', 'create')
+
+        templates = CreditApplications::StartForRecord.templates_for(@company)
+        template = templates.find_by(id: params[:template_id])
+        return render(json: { error: 'Choose a credit application.' }, status: :unprocessable_entity) unless template
+
+        allowed = CreditApplications::StartForRecord.people_for(@record).map { |p| p[:contact].id }
+        contact = @company.contacts.find_by(id: params[:contact_id]) if allowed.include?(params[:contact_id].to_i)
+        return render(json: { error: 'Choose who is applying.' }, status: :unprocessable_entity) unless contact
+
+        result = CreditApplications::StartForRecord.call(record: @record, template: template, contact: contact,
+                                                         delivery: params[:delivery].to_s, user: current_user)
+        render json: { agreement_id: result.agreement.id, sent: result.sent, signing_url: result.signing_url }
+      rescue CreditApplications::StartForRecord::Problem => e
+        render json: { error: e.message }, status: :unprocessable_entity
+      end
+
+      private
+
+      def set_record
+        @record = case params[:entity_type].to_s
+                  when 'Deal' then @company.deals.find_by(id: params[:entity_id])
+                  when 'Account' then @company.accounts.find_by(id: params[:entity_id])
+                  end
+        render json: { error: 'Not found' }, status: :not_found unless @record
+      end
+    end
+  end
+end

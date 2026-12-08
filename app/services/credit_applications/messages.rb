@@ -2,7 +2,7 @@
 
 module CreditApplications
   # What a buyer receives about a credit application they started on a
-  # dealer's website, in plain words (Tom, 2026-12-07: "please sign a document"
+  # dealer's website (or that the dealer sent from a deal or account), in plain words (Tom, 2026-12-07: "please sign a document"
   # on starting an application was confusing).
   #
   # Nothing goes out when they start: they are filling it in right there, and
@@ -15,7 +15,7 @@ module CreditApplications
       @agreement = signer.agreement
       sender = SendAgreementJob.new
       @branding = sender.send(:load_branding, @agreement)
-      @link = "#{CreditApplications.frontend_base(@agreement)}#{signer.signing_url}?view=steps"
+      @link = OpenApplication.link_for(@agreement, signer)
     end
 
     def self.code_text(company_name, code, minutes)
@@ -32,6 +32,20 @@ module CreditApplications
                 'When you are ready, open it to pick up where you left off. ' \
                 "We will text a code to #{PhoneCheck.masked(@signer.phone) || 'your mobile'} to open it."],
         button: 'Finish my application', kind: 'credit_application_saved'
+      )
+    end
+
+    # Sent from a deal or account (New application, Send it). The dealer chose
+    # to send it, so it says who asked and what to expect.
+    def invite!
+      deliver(
+        sms: "#{dealer}: here is your credit application. Fill it in step by step: #{@link} We will text you a code to open it.",
+        subject: "Your credit application with #{dealer}",
+        heading: 'Your credit application',
+        lines: ["Hi #{first_name}, #{dealer} sent you a credit application to fill in.",
+                'It goes step by step, and you can save it and finish later. ' \
+                "We will text a code to #{PhoneCheck.masked(@signer.phone) || 'your mobile'} to open it, so only you can see your answers."],
+        button: 'Start my application', kind: 'credit_application_invite'
       )
     end
 
