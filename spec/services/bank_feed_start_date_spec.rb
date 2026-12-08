@@ -60,6 +60,30 @@ RSpec.describe 'Bank feed start date' do
       expect(bank.bank_transactions.where(stripe_txn_id: 'txn_new').count).to eq(1)
     end
 
+    # Easy Homesource's card sent a charge as pending, then voided it and
+    # sent the posted charge as a new line; both came in (2026-12-08).
+    it 'never imports a voided line, and excludes one already here that nobody matched' do
+      bank.update_columns(feed_start_date: nil)
+      pending = Struct.new(:id, :transacted_at, :status_transitions, :description, :amount, :status)
+                      .new('txn_pending', Time.zone.local(2026, 10, 1, 9).to_i, nil, 'MAIL/TELEPHONE ORDER', -32_043, 'void')
+      posted = Struct.new(:id, :transacted_at, :status_transitions, :description, :amount, :status)
+                     .new('txn_posted', Time.zone.local(2026, 10, 1, 9).to_i, nil, 'Google ADS', -32_043, 'posted')
+      matched_void = Struct.new(:id, :transacted_at, :status_transitions, :description, :amount, :status)
+                           .new('txn_matched', Time.zone.local(2026, 10, 1, 9).to_i, nil, 'Old', -100, 'void')
+      allow(Stripe::FinancialConnections::Transaction).to receive(:list)
+        .and_return(Struct.new(:data, :has_more).new([pending, posted, matched_void], false))
+      line = ->(id, status) { bank.bank_transactions.create!(company: company, transaction_date: Date.new(2026, 10, 1), amount: -1, description: id, stripe_txn_id: id, status: status, transaction_type: 'debit') }
+      line.call('txn_pending', 'unmatched')
+      line.call('txn_matched', 'matched')
+
+      result = StripeBankFeedService.new(company).sync_transactions(bank)
+
+      expect(result).to include(imported: 1, replaced: 1)
+      expect(bank.bank_transactions.find_by(stripe_txn_id: 'txn_pending')).to have_attributes(status: 'excluded', excluded_reason: /replaced this pending line/)
+      expect(bank.bank_transactions.find_by(stripe_txn_id: 'txn_matched').status).to eq('matched')
+      expect(bank.bank_transactions.where(stripe_txn_id: 'txn_posted').count).to eq(1)
+    end
+
     it 'imports everything when no start date is set' do
       bank.update_column(:feed_start_date, nil)
       expect(StripeBankFeedService.new(company).sync_transactions(bank)).to eq(imported: 2, skipped: 0)
