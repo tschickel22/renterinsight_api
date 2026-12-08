@@ -13,7 +13,8 @@ RSpec.describe 'Website credit application', type: :request do
   let(:placements) do
     [
       { 'id' => 'p1', 'fieldKey' => 'credit_app.ssn', 'fieldType' => 'text_input', 'isSignerField' => true, 'signerIndex' => 0 },
-      { 'id' => 'p2', 'fieldKey' => 'credit_app.income', 'fieldType' => 'text_input', 'isSignerField' => true, 'signerIndex' => 0 },
+      { 'id' => 'p2', 'fieldKey' => 'credit_app.income', 'fieldType' => 'text_input', 'isSignerField' => true, 'signerIndex' => 0,
+        'askFirst' => { 'id' => 'a_second_job', 'question' => 'Do you have a second job?' } },
       { 'id' => 'p3', 'fieldKey' => 'credit_app.co_ssn', 'fieldType' => 'text_input', 'isSignerField' => true, 'signerIndex' => 1 },
       { 'id' => 'sig', 'fieldKey' => 'signer.signature', 'fieldType' => 'signature', 'isSignerField' => true, 'signerIndex' => 0 }
     ]
@@ -251,6 +252,15 @@ RSpec.describe 'Website credit application', type: :request do
       expect(sms[:body]).to include('not finished yet', '?view=steps')
       expect(emails.map { |e| e[:subject] }.join).to include('is not finished')
       expect(emails.map { |e| e[:subject] }.join).not_to include('signature')
+    end
+
+    it 'keeps their yes/no answers with the saved answers, and no one else’s' do
+      pass = pass!
+      post "/sign/#{token}/progress", headers: { 'X-Signer-Pass' => pass },
+                                      params: { field_values: { 'gate.a_second_job' => 'no', 'gate.b_second_job' => 'yes' } }
+
+      get "/sign/#{token}", headers: { 'X-Signer-Pass' => pass }
+      expect(JSON.parse(response.body)['saved_values']).to eq('gate.a_second_job' => 'no')
     end
 
     it 'drops the part-way copy once they sign' do
