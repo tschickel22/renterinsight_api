@@ -314,6 +314,23 @@ module Accounting
         end
       end
 
+      # Trial or go live can change until the switch posts. It is picked on
+      # the first screen, and a dealer who started a trial and then decided
+      # to go live before posting had no way back short of deleting the
+      # draft and redoing every match (Easy Homesource, 2026-12-08). Nothing
+      # is read differently for a trial before posting: the flag only decides
+      # what posting does and whether going live settles trial activity.
+      def change_trial!(value)
+        ensure_draft!
+        value = value ? true : false
+        return self if trial? == value
+
+        config['trial'] = value
+        config.delete('preview_viewed_at')
+        save!
+        self
+      end
+
       def change_cutover!(new_date)
         ensure_draft!
         return self if new_date == cutover_date

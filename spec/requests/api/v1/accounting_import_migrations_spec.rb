@@ -628,6 +628,36 @@ RSpec.describe 'Api::V1 accounting import migrations', type: :request do
                                ])
     end
 
+    # Easy Homesource (2026-12-08) started a trial, never posted it, and
+    # decided to go live: the only way out was deleting the draft and redoing
+    # every match.
+    it 'switches a draft between trial and go live without losing its matches or date' do
+      post "#{base}/migrations", params: { cutover_date: '2026-09-30', trial: true }, headers: headers, as: :json
+      id = json.dig('migration', 'id')
+      patch "#{base}/#{id}/banks", params: { matches: [{ qbo_account_id: '1', bank_account_id: books[:banks][:chase].id }] },
+                                   headers: headers, as: :json
+
+      patch "#{base}/#{id}/migration", params: { trial: false }, headers: headers, as: :json
+      expect(response).to have_http_status(:ok)
+      expect(json['migration']).to include('trial' => false, 'cutover_date' => '2026-09-30')
+      wizard = Accounting::QboMigration::Wizard.new(company.accounting_imports.find(id))
+      expect(wizard.matched_banks.map { |b| b['qbo_account_id'] }).to eq(['1'])
+
+      patch "#{base}/#{id}/migration", params: { trial: true, cutover_date: '2026-08-31' }, headers: headers, as: :json
+      expect(json['migration']).to include('trial' => true, 'cutover_date' => '2026-08-31')
+
+      drive_to_ready(Accounting::QboMigration::Wizard.new(company.accounting_imports.find(id)), books)
+      patch "#{base}/#{id}/migration", params: { trial: false }, headers: headers, as: :json
+      expect(json['migration']['trial']).to be(false)
+    end
+
+    it 'refuses to change trial or go live once the switch has posted' do
+      trial_id = post_trial
+      patch "#{base}/#{trial_id}/migration", params: { trial: false }, headers: headers, as: :json
+      expect(response).to have_http_status(:unprocessable_entity)
+      expect(json['error']).to include('already been posted')
+    end
+
     it 'goes live from a trial with every match carried, settling trial activity by the cutover date' do
       older = entry(Date.new(2026, 10, 10), 'Kept here before the trial')
       older.update_column(:created_at, 2.days.ago)
