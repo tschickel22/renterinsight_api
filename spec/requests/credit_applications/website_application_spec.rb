@@ -62,7 +62,7 @@ RSpec.describe 'Website credit application', type: :request do
   let(:token) { signer.access_token }
 
   def code_from_text
-    texts.find { |t| t.dig(:metadata, 'type') == 'credit_application_code' }[:body][/\b\d{6}\b/]
+    texts.find { |t| t.dig(:metadata, 'type') == 'credit_application_code' }[:body][/(\d{6}) is your code/, 1]
   end
 
   def pass!
@@ -72,13 +72,20 @@ RSpec.describe 'Website credit application', type: :request do
   end
 
   describe 'starting from the website form' do
-    it 'makes the lead, opens the application and sends the buyer to it' do
+    # Tom, 2026-12-07: in the dealer's office the buyer fills it in right there.
+    # The code goes at once; no "please sign a document" email or text.
+    it 'makes the lead, opens the application in place and texts the code, nothing else' do
       body = nil
       expect { body = apply! }.to change(company.leads, :count).by(1)
-                              .and have_enqueued_job(SendAgreementJob)
+      expect(enqueued_jobs.map { |j| j['job_class'] }).not_to include('SendAgreementJob')
 
-      expect(body['credit_application']['next_url']).to end_with("/sign/#{token}")
+      expect(body['credit_application']['token']).to eq(token)
+      expect(body['credit_application']['next_url']).to end_with("/sign/#{token}?view=steps")
       expect(body['redirect_url']).to eq(body['credit_application']['next_url'])
+      expect(texts.map { |t| t.dig(:metadata, 'type') }).to eq(['credit_application_code'])
+      expect(texts.first[:body]).to match(/\A.+: \d{6} is your code for your credit application\./)
+      get "/sign/#{token}"
+      expect(JSON.parse(response.body)['phone_check']).to include('code_sent' => true)
       expect(agreement).to have_attributes(title: 'Credit Application', status: 'sent', sensitive: true,
                                            delivery_method: 'both')
       expect(agreement.metadata).to include('credit_application' => true, 'verify_phone' => true, 'source' => 'website',
@@ -154,8 +161,13 @@ RSpec.describe 'Website credit application', type: :request do
 
     it 'texts a code to the phone on file, kept only as a digest and blanked from the saved text' do
       post "/sign/#{token}/send_code"
+      expect(response).to have_http_status(:unprocessable_entity) # one just went with the form
 
+      travel 31.seconds do
+        post "/sign/#{token}/send_code"
+      end
       expect(response).to have_http_status(:ok)
+      expect(texts.count { |t| t.dig(:metadata, 'type') == 'credit_application_code' }).to eq(2)
       sms = texts.find { |t| t.dig(:metadata, 'type') == 'credit_application_code' }
       expect(sms[:to]).to eq('303-570-9810')
       expect(sms[:saved_body]).to include('[code removed after sending]')
@@ -206,6 +218,39 @@ RSpec.describe 'Website credit application', type: :request do
 
       get "/sign/#{token}", headers: { 'X-Signer-Pass' => pass }
       expect(JSON.parse(response.body)['saved_values']).to eq('credit_app.ssn' => '123-45-6789')
+    end
+
+    it 'sends the link to finish, in plain words, only when they choose Finish later' do
+      emails = []
+      allow(CommunicationService).to receive(:send_email) { |**a| emails << a; { success: true } }
+      pass = pass!
+      post "/sign/#{token}/finish_later", headers: { 'X-Signer-Pass' => pass },
+                                          params: { field_values: { 'credit_app.income' => '5000' } }
+
+      expect(response).to have_http_status(:ok)
+      expect(signer.reload.draft_answers).to eq('credit_app.income' => '5000')
+      sms = texts.find { |t| t.dig(:metadata, 'type') == 'credit_application_saved' }
+      expect(sms[:body]).to include('your credit application is saved', "/sign/#{token}?view=steps")
+      email = emails.find { |e| e.dig(:metadata, 'type') == 'credit_application_saved' }
+      expect(email[:subject]).to start_with('Your credit application with')
+      expect([sms[:body], email[:subject], email[:body]].join).not_to match(/sign(ature)? (this|the|a) document|waiting for your signature/i)
+      expect(email[:body]).not_to include('5000')
+    end
+
+    it 'will not send the finish link without the code' do
+      post "/sign/#{token}/finish_later"
+      expect(response).to have_http_status(:forbidden)
+    end
+
+    it 'reminds them in plain words, not "waiting for your signature"' do
+      emails = []
+      allow(CommunicationService).to receive(:send_email) { |**a| emails << a; { success: true } }
+
+      expect(SendAgreementReminderJob.perform_now(agreement.id, signer.id)).to be(true)
+      sms = texts.find { |t| t.dig(:metadata, 'type') == 'credit_application_reminder' }
+      expect(sms[:body]).to include('not finished yet', '?view=steps')
+      expect(emails.map { |e| e[:subject] }.join).to include('is not finished')
+      expect(emails.map { |e| e[:subject] }.join).not_to include('signature')
     end
 
     it 'drops the part-way copy once they sign' do

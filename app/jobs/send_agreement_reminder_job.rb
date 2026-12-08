@@ -13,6 +13,10 @@ class SendAgreementReminderJob < ApplicationJob
     return false unless signer
     return false if signer.status == AgreementSigner::STATUS_SIGNED || signer.status == AgreementSigner::STATUS_DECLINED
 
+    # A credit application started on a website gets its own plain wording
+    # (CreditApplications::Messages), not "waiting for your signature".
+    return credit_application_reminder(agreement, signer, reminder_id) if agreement.phone_check_required?
+
     # Reuse SendAgreementJob's branding/email infrastructure
     sender = SendAgreementJob.new
     branding = sender.send(:load_branding, agreement)
@@ -67,6 +71,18 @@ class SendAgreementReminderJob < ApplicationJob
   end
 
   private
+
+  def credit_application_reminder(agreement, signer, reminder_id)
+    result = CreditApplications::Messages.new(signer).reminder!
+    reminder = reminder_id ? agreement.agreement_reminders.find_by(id: reminder_id, agreement_signer_id: signer.id) : nil
+    if result[:sent].any?
+      reminder&.update(sent_at: Time.current, status: 'sent')
+      true
+    else
+      reminder&.update(status: 'failed', error_message: 'Not sent')
+      false
+    end
+  end
 
   def as_result((success, error))
     { success: success, error: error }

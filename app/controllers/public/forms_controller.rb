@@ -114,7 +114,8 @@ module Public
           success: true, 
           message: @form.thank_you_message || 'Thank you for your submission!',
           redirect_url: application&.signing_url || @form.redirect_url,
-          credit_application: (application ? { next_url: application.signing_url } : nil),
+          # token: the page opens the application in place, on the dealer's site.
+          credit_application: (application ? { next_url: application.signing_url, token: application.token } : nil),
           lead_created: submission.lead_created,
           submission_id: submission.id,
           # The buyer can keep talking with Quinn on the page (E96).

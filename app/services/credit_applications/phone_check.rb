@@ -40,8 +40,7 @@ module CreditApplications
       @signer.update!(phone_code_digest: digest(code), phone_code_sent_at: Time.current, phone_code_attempts: 0)
 
       company = @agreement.company
-      text = "#{company.name}: your code to open your #{@agreement.title} is #{code}. It works for #{CODE_MINUTES} minutes. " \
-             'If you did not ask for it, you can ignore this text.'
+      text = Messages.code_text(company.name, code, CODE_MINUTES)
       result = CommunicationService.send_sms(
         communicable: @signer.signable || @agreement.contact || @agreement, to: @signer.phone, body: text,
         category: 'agreements', portal_visible: false, send_async: false, skip_preference_check: true,
