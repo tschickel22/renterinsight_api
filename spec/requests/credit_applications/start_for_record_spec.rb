@@ -70,13 +70,14 @@ RSpec.describe 'New credit application from a deal or account', type: :request d
     expect(emails.first[:subject]).to include('credit application')
   end
 
-  it 'fills it in here: answers with the page to open and texts the code at once' do
+  # Tom, 2026-12-08: at the desk Sign in Person needs no code, so none is texted.
+  it 'fills it in here: answers with the page to open and texts nothing' do
     body = start(account, 'Account', co_buyer, 'here')
 
     expect(response).to have_http_status(:ok)
     expect(body['signing_url']).to end_with('?view=steps')
     expect(company.agreements.find(body['agreement_id'])).to have_attributes(account_id: account.id, contact_id: co_buyer.id)
-    expect(texts.map { |t| t.dig(:metadata, 'type') }).to eq(['credit_application_code'])
+    expect(texts).to be_empty
     expect(emails).to be_empty
   end
 
@@ -98,7 +99,7 @@ RSpec.describe 'New credit application from a deal or account', type: :request d
     expect(company.agreements.count).to eq(1)
   end
 
-  it 'fills it in here for both: a page for each, only the applicant texted now' do
+  it 'fills it in here for both: a page for each, no one texted' do
     post '/api/v1/credit_applications/start',
          params: { entity_type: 'Deal', entity_id: deal.id, template_id: template.id, contact_id: buyer.id,
                    co_contact_id: co_buyer.id, delivery: 'here' },
@@ -108,7 +109,7 @@ RSpec.describe 'New credit application from a deal or account', type: :request d
     expect(body['signing_url']).to end_with('?view=steps')
     expect(body['co_applicant']['signing_url']).to end_with('?view=steps')
     expect(body['co_applicant']['signing_url']).not_to eq(body['signing_url'])
-    expect(texts.map { |t| t.dig(:metadata, 'type') }).to eq(['credit_application_code'])
+    expect(texts).to be_empty
   end
 
   it 'offers the co-applicant only on an application that has a part for one' do

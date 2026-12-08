@@ -111,10 +111,9 @@ module CreditApplications
 
         Result.new(agreement: agreement, signer: signer, sent: sent, co_signer: co_signer, co_sent: co_sent)
       else
-        # They are at the desk: the applicant's code goes now, so the page asks
-        # for it as it opens. The co-applicant's part opens on its own button
-        # and texts their code when they ask for it.
-        PhoneCheck.new(signer).send_code!
+        # They are at the desk: Sign in Person opens it on the dealer's screen
+        # without the code (staff are there, the screen is locked), so no code
+        # is texted. Finish later, or any link opened elsewhere, asks for one.
         Result.new(agreement: agreement, signer: signer, sent: [], signing_url: OpenApplication.link_for(agreement, signer),
                    co_signer: co_signer, co_signing_url: co_signer && OpenApplication.link_for(agreement, co_signer), co_sent: [])
       end

@@ -61,6 +61,11 @@ module Public
           id: @signer.id,
           name: @signer.name,
           email: @signer.email,
+          # Shown on Finish later, to confirm where the link goes. Past the
+          # code (or at the desk) only, so it is their own number.
+          phone: @signer.phone,
+          # At the dealer's desk now: Finish later may correct the mobile too.
+          in_person: @signer.in_person_until.present? && @signer.in_person_until.future?,
           role: @signer.role,
           status: @signer.status,
           signing_order: @signer.signing_order,
@@ -189,8 +194,16 @@ module Public
       return render(json: { error: 'Not available for this document' }, status: :unprocessable_entity) unless @agreement.phone_check_required?
 
       save_progress_values
+      problem = update_finish_later_contact
+      return render(json: { error: problem }, status: :unprocessable_entity) if problem
+
       result = CreditApplications::Messages.new(@signer).finish_later!
-      render json: { success: true, sent: result[:sent] }
+      # Back to the texted code from here on (Tom, 2026-12-08). Saved at the
+      # desk, the half-hour in-person window used to stay open, so the link
+      # just emailed would open without the code from anywhere until it lapsed.
+      @signer.update_columns(in_person_until: nil) if @signer.in_person_until.present?
+      render json: { success: true, sent: result[:sent], email: @signer.email,
+                     phone: CreditApplications::PhoneCheck.masked(@signer.phone) }
     end
 
     # POST /sign/:token/co_applicant
@@ -330,6 +343,42 @@ module Public
       values = raw.to_h.select { |k, _| mine.include?(k.to_s) }.transform_values(&:to_s)
       @signer.save_draft!(values) if values.any?
       values
+    end
+
+    # Finish later asks where to send the link (Tom, 2026-12-08): the record's
+    # details can be old or wrong, and the link is how they get back in.
+    # The email can change any time, since they are already past the code.
+    # The mobile changes only at the dealer's desk, where staff are there:
+    # from a link, a new number would move the code to someone else's phone.
+    # At the desk the contact on file is corrected too.
+    # @return [String, nil] what is wrong, or nil
+    def update_finish_later_contact
+      email = params[:email].to_s.strip.downcase.presence
+      phone = params[:phone].to_s.strip.presence
+      return nil if email.nil? && phone.nil?
+      return 'Enter an email address like name@example.com.' if email && !email.match?(URI::MailTo::EMAIL_REGEXP)
+
+      in_person = @signer.in_person_until.present? && @signer.in_person_until.future?
+      digits = ->(v) { v.to_s.gsub(/\D/, '').sub(/\A1(?=\d{10}\z)/, '') }
+      changes = {}
+      changes[:email] = email if email && email != @signer.email.to_s.downcase
+      if phone && digits.call(phone) != digits.call(@signer.phone)
+        return 'Enter a 10-digit mobile number.' unless digits.call(phone).length == 10
+        return 'To change your mobile number, ask the dealership.' unless in_person
+
+        changes.merge!(phone: phone, phone_code_digest: nil, phone_code_sent_at: nil, phone_code_attempts: 0)
+      end
+      return nil if changes.empty?
+
+      @signer.update!(changes)
+      contact = @signer.signable
+      if in_person && contact.is_a?(Contact) && contact.company_id == @agreement.company_id
+        contact.update(changes.slice(:email, :phone))
+      end
+      AgreementAuditLog.log!(@agreement, 'signer_contact_updated', agreement_signer: @signer, ip_address: request.remote_ip,
+                                                                   metadata: { 'fields' => changes.slice(:email, :phone).keys.map(&:to_s),
+                                                                               'in_person' => in_person })
+      nil
     end
 
     def phone_passed?

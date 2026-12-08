@@ -238,6 +238,48 @@ RSpec.describe 'Website credit application', type: :request do
       expect(email[:body]).not_to include('5000')
     end
 
+    # Tom, 2026-12-08: the record's details were fake demo data, so the link
+    # went nowhere. Finish later now says, and lets them fix, where it goes.
+    describe 'where the finish link goes' do
+      let(:staff) { company.users.create!(email: "s-#{SecureRandom.hex(3)}@example.com", first_name: 'S', last_name: 'T', password: 'Pass1234!', role: 'company_admin', status: 'active') }
+
+      it 'at the desk: takes a corrected email and mobile, fixes the contact, and asks for the code again after' do
+        allow(CommunicationService).to receive(:send_email).and_return(success: true)
+        signer.start_in_person!(staff)
+        contact = Contact.create!(company: company, first_name: 'Tom', last_name: 'Buyer', email: 'old@example.com', phone: '303-555-0113')
+        signer.update!(signable: contact)
+
+        post "/sign/#{token}/finish_later", params: { field_values: {}, email: 'New@Example.com', phone: '(720) 555-0142' }
+
+        expect(response).to have_http_status(:ok)
+        expect(JSON.parse(response.body)).to include('email' => 'new@example.com', 'phone' => '(***) ***-0142')
+        expect(signer.reload).to have_attributes(email: 'new@example.com', phone: '(720) 555-0142', in_person_until: nil)
+        expect(contact.reload.email).to eq('new@example.com')
+        expect(contact.phone.gsub(/\D/, '')).to eq('7205550142')
+        expect(texts.last[:to]).to eq('(720) 555-0142')
+        expect(AgreementAuditLog.where(agreement: agreement, action: 'signer_contact_updated')).to exist
+
+        get "/sign/#{token}"
+        expect(JSON.parse(response.body)).to include('phone_check')
+      end
+
+      it 'from their own link: the email may change, the mobile may not' do
+        pass = pass!
+        post "/sign/#{token}/finish_later", headers: { 'X-Signer-Pass' => pass }, params: { email: 'me@example.com', phone: '720-555-0142' }
+        expect(response).to have_http_status(:unprocessable_entity)
+        expect(JSON.parse(response.body)['error']).to include('ask the dealership')
+
+        post "/sign/#{token}/finish_later", headers: { 'X-Signer-Pass' => pass }, params: { email: 'me@example.com', phone: signer.phone }
+        expect(response).to have_http_status(:ok)
+        expect(signer.reload.email).to eq('me@example.com')
+      end
+
+      it 'refuses an email that is not one' do
+        post "/sign/#{token}/finish_later", headers: { 'X-Signer-Pass' => pass! }, params: { email: 'nope' }
+        expect(response).to have_http_status(:unprocessable_entity)
+      end
+    end
+
     it 'will not send the finish link without the code' do
       post "/sign/#{token}/finish_later"
       expect(response).to have_http_status(:forbidden)
