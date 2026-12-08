@@ -102,6 +102,14 @@ articles:
 
       Only a draft can be edited or deleted. Correcting a waiting signer's email or phone retires the old link and sends a new one.
 
+      ## On a deal or an account
+
+      The **Agreements & Applications** tab lists the agreements for that deal or account. **New Agreement** starts one from a template; **New Application** starts a credit application (see [How it works: finance and credit applications](how-it-works-client-applications)).
+
+      ## Questions a template marks as needed
+
+      A template can mark questions as needed, as the Credit Application does. A signer cannot finish until those are answered, in step by step or in the full document, where needed boxes are outlined in red and **Next field** moves through them.
+
       ## Reminders
 
       Once a day at 10 am Mountain time, {{brand}} reminds signers who have not signed, spaced by the agreement's reminder frequency (3 days by default). Automatic reminders stop 30 days after sending, or after 3 per signer. **Remind All** has no limit.
@@ -166,23 +174,54 @@ articles:
     title: "How it works: finance and credit applications"
     article_type: concept
     position: 363
-    excerpt: The Client Applications page is a preview that does not save applications; collect a credit application as a sensitive agreement instead.
+    excerpt: A credit application starts from your website or from a deal or account. The buyer fills it in step by step behind a code texted to their phone, a co-applicant fills in their own part, and the answers stay encrypted.
     content: |
-      The **Client Applications** page under **Finance & Agreements** is a preview of an application screen. It does not save applications:
+      A credit application is a sensitive agreement: the buyer fills it in and signs it, and you send the signed copy to the lender. {{brand}} gives every dealer a standard **Credit Application**. Your own application template works the same way when it is ticked **Holds personal financial information**.
 
-      - The applications and templates it shows are samples, the same for every company.
-      - Applications you create, statuses you change and notes you add there are not saved to {{brand}}. They are gone when you leave the page.
-      - Nothing is sent to the customer when you invite one from that page, even though it says Invitation Sent.
+      ## From your website
 
-      Do not use it to collect a real application.
+      In the website builder, open the **Component Library** and add the **Credit Application** tile to a page, such as your financing page.
 
-      ## Collecting a credit application
+      - Adding it sets up a form called **Apply for Financing**: first name, last name, email and mobile.
+      - When a buyer sends it, they become a lead and the application opens right there on the page. No new tab and no email to go find.
+      - A 6-digit code is texted to their mobile at once, and the application opens once they type it in.
+      - The rep the form notifies is told "Credit application started", never a repeat inquiry.
 
-      Use an agreement instead, under **Finance & Agreements > Agreements**:
+      ## From a deal or an account
 
-      1. Make or pick a template for your credit application, and tick **Holds personal financial information**. Every agreement made from that template is then sensitive.
-      2. Make an agreement from it for the buyer, add the buyers as signers and click **Send**, or click **Sign in Person** at the desk.
-      3. The buyers fill in their answers and sign from their link.
+      Open the **Agreements & Applications** tab and click **New Application**.
+
+      1. Pick **Who is applying**. The deal's Buyer is chosen first; their email and mobile come from the record.
+      2. Pick who is **Applying with them**, or **No one**. A Co-Buyer with a mobile number is picked for you.
+      3. Click **Send it to them** to email and text each person their own link, or **Fill it in here** when they are with you. The code is texted now, and **Open the application** opens it in a new browser tab for them.
+
+      Everyone on the application needs a mobile number, because the code goes to it.
+
+      ## Filling it in
+
+      - The application opens **step by step**, one section at a time, and shows which sections are done.
+      - A Yes or No question hides the questions that do not apply. Answer No to a second job, for example, and its questions are skipped. Hidden answers are never saved or printed.
+      - Questions marked with a red * are needed. Everything else can be left blank. The buyer cannot sign until the needed ones are answered, and a **Still needed before you can sign** list takes them to each one.
+      - The buyer can switch to the full document. There, needed boxes are outlined in red and **Next field** moves through them.
+      - **Finish later** saves the answers, encrypted, and emails and texts a link to pick up where they left off. Reminders go out while it is unfinished.
+
+      ## The texted code
+
+      - The code works for 10 minutes. After 5 wrong tries they ask for a new one.
+      - It opens the application in that browser tab for 12 hours.
+      - It always goes to the mobile number on the application, so a forwarded link opens nothing.
+
+      ## The co-applicant
+
+      A co-applicant is the second signer on the same application, not a second application.
+
+      - They fill in only their own part, from their own link, behind a code texted to their own phone. Neither person sees the other's answers.
+      - Added from a deal or account (**Applying with them**), or by the buyer just before signing: they are asked **Is anyone applying with you?** and can add the person there.
+      - The application is complete when both have signed.
+
+      ## Who can open them
+
+      Opening a credit application takes the **Credit Applications** permission (read). Company admins can always open them.
 
       ## How the answers are protected
 
@@ -192,11 +231,22 @@ articles:
       - To send it to a lender, click **Share** on the completed agreement. It goes as a password protected PDF, and you give the password separately by phone or text.
       - Sharing stays open 30 days after signing. A company admin can click **Allow 30 more days**.
 
-      See [How it works: agreements and signing](how-it-works-agreements) for sending, reminders and statuses.
+      ## How long they are kept
+
+      - A signed application is kept 25 months after it was signed, or after its deal closed. A deal left open and untouched for 25 months counts as closed.
+      - One never signed (expired, declined or voided) loses its saved answers 30 days after it ended.
+      - When the time is up, the signed PDF and every answer are deleted. The record stays, so you can see an application existed.
+
+      ## The Client Applications page
+
+      The **Client Applications** page under **Finance & Agreements** is a preview of an application screen and does not save applications. Use the steps above instead.
+
+      See [How it works: agreements and signing](how-it-works-agreements) for statuses and reminders.
 
       ## Files from the buyer
 
       Pay stubs and other papers the buyer uploads in their customer portal appear under **Finance & Agreements > Documents**, marked **Client Uploaded**.
+
   - slug: how-it-works-reports
     module: reports
     covers_modules: [management.reports]
