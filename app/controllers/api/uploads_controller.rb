@@ -55,6 +55,9 @@ module Api
       when '.webp' then 'image/webp'
       when '.ico' then 'image/x-icon'
       when '.pdf' then 'application/pdf'
+      when '.mp4', '.m4v' then 'video/mp4'
+      when '.mov' then 'video/quicktime'
+      when '.webm' then 'video/webm'
       else 'application/octet-stream'
       end
       
@@ -104,7 +107,18 @@ module Api
         return render json: { error: 'No file provided' }, status: :unprocessable_entity
       end
 
-      uploaded_file = upload_to_storage(file, category, location_id)
+      # A video (an inventory walkthrough) gets the website media library's
+      # limit rather than the 10MB photo limit, and is refused before a byte
+      # goes to S3 so a too-big file fails at once with a plain answer.
+      video = video_file?(file)
+      if video && file.size.to_i > VIDEO_MAX_BYTES
+        return render json: {
+          error: "That video is #{ActiveSupport::NumberHelper.number_to_human_size(file.size)}. " \
+                 "Videos can be up to #{ActiveSupport::NumberHelper.number_to_human_size(VIDEO_MAX_BYTES)}."
+        }, status: :content_too_large
+      end
+
+      uploaded_file = upload_to_storage(file, category, location_id, video: video)
 
       render json: {
         url: uploaded_file[:url],
@@ -190,10 +204,22 @@ module Api
       allowed_types.include?(file.content_type)
     end
 
-    def upload_to_storage(file, category, location_id = nil)
+    # Same limit the website media library uses for videos (WebsiteMedia).
+    VIDEO_MAX_BYTES = WebsiteMedia::MAX_UPLOAD_BYTES['video']
+    VIDEO_EXTENSIONS = %w[.mp4 .m4v .mov .webm].freeze
+
+    # Browsers label a phone's .mov as video/quicktime, and some label nothing,
+    # so the extension counts too.
+    def video_file?(file)
+      type = file.try(:content_type).to_s
+      ext = File.extname(file.try(:original_filename).to_s).downcase
+      type.start_with?('video/') || VIDEO_EXTENSIONS.include?(ext)
+    end
+
+    def upload_to_storage(file, category, location_id = nil, video: false)
       raise StandardError, 'Company not found - authentication required' unless @company
       
-      max_size = 10.megabytes
+      max_size = video ? VIDEO_MAX_BYTES : 10.megabytes
       if file.size > max_size
         raise StandardError, "File size exceeds maximum allowed (#{max_size / 1.megabyte}MB)"
       end
@@ -205,7 +231,7 @@ module Api
       # Use S3 when AWS credentials are available (staging/production)
       # Fall back to local disk for development
       if s3_available?
-        upload_to_s3(file, category, folder_id)
+        upload_to_s3(file, category, folder_id, fallback: !video)
       else
         upload_to_local(file, category, folder_id)
       end
@@ -215,7 +241,10 @@ module Api
       ENV['AWS_ACCESS_KEY_ID'].present? && ENV['AWS_SECRET_ACCESS_KEY'].present? && ENV['AWS_S3_BUCKET'].present?
     end
 
-    def upload_to_s3(file, category, folder_id)
+    # fallback: false for videos. Staging and production have no disk, so a
+    # video written locally would be gone at the next deploy; better to say the
+    # upload failed than to hand back a link that stops working.
+    def upload_to_s3(file, category, folder_id, fallback: true)
       s3_service = S3UploadService.new
       folder = "uploads/#{folder_id}/#{category}"
       
@@ -228,6 +257,8 @@ module Api
         path: result[:key]
       }
     rescue => e
+      raise unless fallback
+
       Rails.logger.error "S3 upload failed, falling back to local: #{e.message}"
       upload_to_local(file, category, folder_id)
     end
