@@ -174,8 +174,13 @@ class JournalEntry < ApplicationRecord
   # entry_date: when the reversal lands, today by default. Undoing a QuickBooks
   # switch passes the opening entry's own date, so the books as of the cutover
   # and the month after it are left as if it never posted.
-  def void!(user, entry_date: Date.current)
+  # "Today" is the dealer's calendar day: the server runs on UTC, so a check
+  # voided on the evening of Dec 8 in Denver was reversed on Dec 9, and on
+  # the last evening of a month the reversal landed in the next month.
+  def void!(user, entry_date: nil)
     return if is_void?
+
+    entry_date ||= company&.today || Date.current
 
     transaction do
       reversing = company.journal_entries.build(
