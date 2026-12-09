@@ -36,7 +36,9 @@ class Api::V1::AccountingReportsController < ApplicationController
       account_id: account_id,
       start_date: start_date,
       end_date: end_date,
-      location_id: params[:location_id],
+      # Follows the Accounting View like every other report, so a Trial
+      # Balance row opens a ledger for the same location.
+      location_id: params[:location_id].presence || accounting_location_id,
       show_voided: ActiveModel::Type::Boolean.new.cast(params[:show_voided]) || false,
       basis: report_basis
     )
