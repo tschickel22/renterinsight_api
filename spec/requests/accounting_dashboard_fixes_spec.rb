@@ -100,5 +100,15 @@ RSpec.describe 'Accounting dashboard figures', type: :request do
       expect(rows['Next accrual']['overdue']).to be(false)
       expect(rows['Next accrual']['id']).to be_present
     end
+
+    it 'says why a recurring run could not post' do
+      rje = company.recurring_journal_entries.create!(name: 'Blocked accrual', frequency: 'monthly', next_run_date: company.today - 40,
+                                                      is_active: true, auto_post: true)
+      rje.record_run_problem!(code: 'closed_period', message: 'Nov 1, 2026 is in a closed month')
+
+      get '/api/v1/accounting/dashboard', headers: headers
+      row = body['upcoming_recurring'].find { |r| r['name'] == 'Blocked accrual' }
+      expect(row).to include('overdue' => true, 'auto_post' => true, 'problem' => 'Nov 1, 2026 is in a closed month')
+    end
   end
 end

@@ -170,6 +170,14 @@ default: &default
     class: CampaignStatsRollupJob
     queue: default
     schedule: every 15 minutes
+  recurring_entries:
+    # Recurring journal entries and bills with Auto-post on. Hourly, but each
+    # company posts on the first run after 6am on its own clock and catches up
+    # anything missed to its today (RecurringEntriesJob). Neither was
+    # scheduled before 2026-12-09, so templates only ever posted by hand.
+    class: RecurringEntriesJob
+    queue: default
+    schedule: every hour at minute 10
   floor_plan_daily_accrual:
     class: FloorPlanAccrualJob
     queue: default

@@ -12,7 +12,8 @@ class RecurringJournalEntry < ApplicationRecord
   scope :active, -> { where(is_active: true) }
   scope :due, -> { where('next_run_date <= ?', Date.current) }
 
-  attr_reader :last_error
+  include RecurringSchedule
+  SCHEDULE_COLUMN = :next_run_date
 
   # template_lines format:
   # [
@@ -20,23 +21,23 @@ class RecurringJournalEntry < ApplicationRecord
   #   { chart_of_account_id: 2, debit_amount: 0, credit_amount: 100.00, memo: "Rent", department: "admin" }
   # ]
 
-  # `force: true` skips the date check — used by the "Generate now" UI button.
-  # The scheduled job that runs hourly/daily still calls without force.
-  def generate_entry!(force: false)
-    return false_with_reason(:inactive, 'Template is inactive') unless is_active?
-    return false_with_reason(:no_template_lines, 'Template has no lines') if (template_lines || []).empty?
-    unless force || next_run_date <= Date.current
-      return false_with_reason(:not_due,
-        "Not due until #{next_run_date.strftime('%b %-d, %Y')}",
-        next_run_date: next_run_date)
-    end
+  # Generate now and the morning job both run through generate_entry!
+  # (RecurringSchedule): locking, the due check, closed months, the
+  # occurrence key and moving the next date on all live there.
 
-    entry_date = force && next_run_date > Date.current ? Date.current : next_run_date
+  private
 
+  def generation_refusal
+    [:no_template_lines, 'Template has no lines'] if (template_lines || []).empty?
+  end
+
+  def post_occurrence(entry_date)
     je = company.journal_entries.build(
       entry_date: entry_date,
       memo: memo.presence || "Recurring: #{name}",
-      source_type: 'recurring'
+      source_type: 'recurring',
+      # The occurrence key: which template and date this entry is the run of.
+      source_entity: self
     )
 
     # A line can name a job (E109): each run is job cost on it, with its deal,
@@ -58,36 +59,17 @@ class RecurringJournalEntry < ApplicationRecord
       )
     end
 
-    if je.save
-      advance_next_run_date!
-      update!(last_run_at: Time.current)
-      je
-    else
-      Rails.logger.error("[RecurringJE] Failed to generate entry for #{id}: #{je.errors.full_messages}")
-      false_with_reason(:invalid, je.errors.full_messages.join(', '))
-    end
+    return je if je.save
+
+    Rails.logger.error("[RecurringJE] Failed to generate entry for #{id}: #{je.errors.full_messages}")
+    false_with_reason(:invalid, je.errors.full_messages.join(', '))
   end
 
-  private
-
-  def false_with_reason(code, message, **extra)
-    @last_error = { code: code.to_s, message: message, **extra }
-    nil
+  def finish_schedule!(_next_date)
+    update!(is_active: false, next_run_date: nil)
   end
 
-  def advance_next_run_date!
-    new_date = case frequency
-               when 'daily' then next_run_date + 1.day
-               when 'weekly' then next_run_date + 1.week
-               when 'monthly' then next_run_date + 1.month
-               when 'quarterly' then next_run_date + 3.months
-               when 'yearly' then next_run_date + 1.year
-               end
-
-    if end_date.present? && new_date > end_date
-      update!(is_active: false, next_run_date: nil)
-    else
-      update!(next_run_date: new_date)
-    end
+  def stamp_generated!
+    update!(last_run_at: Time.current)
   end
 end
