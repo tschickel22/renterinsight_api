@@ -2,7 +2,14 @@
 
 class Api::V1::DealApprovalsController < ApplicationController
   before_action :set_company_scope
-  before_action :authorize_accounting_update!
+  # Looking (the pending list, Posted History, one deal, the counts) needs
+  # accounting read; saving and approving need accounting update. Neither asks
+  # for the commissions permission: approving a deal for the books is
+  # bookkeeping, and Deals and Commissions shows these tabs to anyone with
+  # Accounting.
+  LOOK_ACTIONS = %i[pending show stats].freeze
+  before_action :authorize_accounting_read!, only: LOOK_ACTIONS
+  before_action :authorize_accounting_update!, except: LOOK_ACTIONS
   before_action :load_deal, only: [:show, :update, :approve, :approve_commission]
 
   # Which stage keys count as "closed" for approval purposes. Tenant-aware —
@@ -510,8 +517,12 @@ class Api::V1::DealApprovalsController < ApplicationController
     end
   end
 
+  def authorize_accounting_read!
+    authorize_action!('accounting', 'read')
+  end
+
   def authorize_accounting_update!
-    authorize_action!('accounting', 'update') || throw(:abort)
+    authorize_action!('accounting', 'update')
   end
 
   def load_deal
