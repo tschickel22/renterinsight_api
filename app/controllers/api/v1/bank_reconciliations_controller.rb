@@ -24,6 +24,9 @@ class Api::V1::BankReconciliationsController < ApplicationController
   def show
     return unless authorize_action!('bank_reconciliation', 'read')
 
+    # Pick up entries posted into the period since the reconciliation started.
+    BankReconciliationService.new(@company).sync_items(@reconciliation)
+
     items = @reconciliation.bank_reconciliation_items
       .includes(journal_entry_line: { journal_entry: :posted_by })
       .order('journal_entry_lines.id')
@@ -84,7 +87,7 @@ class Api::V1::BankReconciliationsController < ApplicationController
     return unless authorize_action!('bank_reconciliation', 'update')
 
     service = BankReconciliationService.new(@company)
-    service.clear_all(@reconciliation)
+    service.clear_all(@reconciliation, item_ids: bulk_item_ids)
 
     @reconciliation.reload
     render_reconciliation_detail
@@ -95,7 +98,7 @@ class Api::V1::BankReconciliationsController < ApplicationController
     return unless authorize_action!('bank_reconciliation', 'update')
 
     service = BankReconciliationService.new(@company)
-    service.unclear_all(@reconciliation)
+    service.unclear_all(@reconciliation, item_ids: bulk_item_ids)
 
     @reconciliation.reload
     render_reconciliation_detail
@@ -165,6 +168,13 @@ class Api::V1::BankReconciliationsController < ApplicationController
   end
 
   private
+
+  # The rows the screen shows after its filters. Absent means every item.
+  def bulk_item_ids
+    return nil unless params.key?(:item_ids)
+
+    Array(params[:item_ids]).map(&:to_i)
+  end
 
   def render_reconciliation_detail
     items = @reconciliation.bank_reconciliation_items
