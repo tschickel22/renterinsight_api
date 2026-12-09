@@ -86,8 +86,13 @@ class CashReceipt < ApplicationRecord
           journal_entry_lines_attributes: [
             { chart_of_account_id: held_in, debit_amount: amount, credit_amount: 0, location_id: location_id,
               memo: "Deposit applied: #{display_customer}", deal_id: deal_id, project_id: project_id, contact_id: contact_id },
-            { chart_of_account_id: ar_account.id, debit_amount: 0, credit_amount: amount, location_id: location_id,
-              memo: "Deposit applied to #{invoice.invoice_number}: #{display_customer}", contact_id: contact_id }
+            # The receivable sits where the invoice booked it (its location
+            # and contact, Accounting::InvoicePostingService), so it is
+            # cleared there.
+            { chart_of_account_id: ar_account.id, debit_amount: 0, credit_amount: amount,
+              location_id: invoice.location_id || location_id,
+              memo: "Deposit applied to #{invoice.invoice_number}: #{display_customer}",
+              contact_id: invoice.contact_id || contact_id }
           ]
         )
         application.update_column(:journal_entry_id, je.id)
@@ -97,6 +102,78 @@ class CashReceipt < ApplicationRecord
       DealInvoiceService.refresh_draws!(invoice)
       application
     end
+  end
+
+  class ApplyError < StandardError; end
+
+  # Apply to invoice on the Cash Receipts list: the person picks an open
+  # invoice and an amount. Unlike apply_deposit_to! (deal approval applies
+  # all it can), an amount over what is available is refused, not trimmed.
+  # The entry itself is apply_deposit_to!'s.
+  def apply_unapplied_to!(invoice, amount, user: nil)
+    amount = amount.to_d.round(2)
+    raise ApplyError, 'That invoice is not one of yours.' unless invoice && invoice.company_id == company_id
+
+    with_lock do
+      raise ApplyError, 'This receipt is voided.' unless status == STATUS_POSTED && !is_deleted
+      raise ApplyError, 'Enter an amount greater than zero.' unless amount.positive?
+      raise ApplyError, 'That invoice is not open.' unless invoice.amount_due.to_d.positive? && %w[sent viewed partial overdue].include?(invoice.status)
+      raise ApplyError, 'That invoice awaits accounting approval of its deal. Approving the deal applies its deposits.' if invoice.awaiting_deal_approval?
+      if cash_receipt_applications.exists?(invoice_id: invoice.id)
+        raise ApplyError, "This receipt is already applied to #{invoice.invoice_number}. Undo that application first, then apply the new amount."
+      end
+
+      available = [amount_unapplied.to_d, invoice.amount_due.to_d].min
+      if amount > available
+        raise ApplyError, "Only #{format('%.2f', available)} can be applied: the receipt has #{format('%.2f', amount_unapplied.to_d)} unapplied " \
+                          "and #{invoice.invoice_number} has #{format('%.2f', invoice.amount_due.to_d)} due."
+      end
+
+      apply_deposit_to!(invoice, amount, user: user, entry_date: company.today)
+    end
+  rescue ActiveRecord::RecordInvalid => e
+    raise ApplyError, e.record.errors.full_messages.to_sentence
+  end
+
+  # Takes an application back off its invoice: the Dr deposits / Cr AR entry
+  # is voided, the invoice owes the amount again and the money is unapplied
+  # on the receipt, held where it was before.
+  def unapply!(application, user: nil)
+    raise ApplyError, 'That application is not on this receipt.' unless application && application.cash_receipt_id == id
+
+    with_lock do
+      raise ApplyError, 'This receipt is voided.' unless status == STATUS_POSTED && !is_deleted
+      unless unappliable?(application)
+        raise ApplyError, 'That amount was applied when the receipt was recorded, so its entry is the receipt\'s own. ' \
+                          'Void the receipt and record it again to change it.'
+      end
+
+      invoice = application.invoice
+      je = company.journal_entries.find_by(id: application.journal_entry_id) if application.journal_entry_id
+      je.void!(user || Current.user) if je && !je.is_void?
+      application.destroy!
+      recalculate_applied_amounts!
+      if invoice
+        invoice.update_status_based_on_payments
+        DealInvoiceService.refresh_draws!(invoice)
+      end
+      true
+    end
+  rescue ActiveRecord::RecordInvalid => e
+    raise ApplyError, e.record.errors.full_messages.to_sentence
+  end
+
+  # An application with its own entry (applied later, from held money) can
+  # be undone by voiding it. One without can only be undone when unapplied
+  # money is held in AR itself (no deposits account), since then nothing on
+  # the books moves. An amount applied as the receipt was recorded, with a
+  # deposits account set, is in the receipt's own entry.
+  def unappliable?(application)
+    return true if application.journal_entry_id.present?
+
+    ar = resolve_ar_account
+    held = resolve_unapplied_deposits_account
+    ar.present? && (held.nil? || held.id == ar.id)
   end
 
   def void!

@@ -200,6 +200,38 @@ class Api::V1::CashReceiptsController < ApplicationController
     render json: cash_receipt_detail_json(cr.reload)
   end
 
+  # POST /api/v1/cash_receipts/:id/apply_to_invoice { invoice_id, amount }
+  # Applies money the receipt holds unapplied (in the deposits account) to
+  # one open invoice. Same permission as recording a receipt.
+  def apply_to_invoice
+    return unless authorize_action!('accounting', 'create')
+
+    cr = @company.cash_receipts.not_deleted.find_by(id: params[:id])
+    return render(json: { error: 'Not found' }, status: :not_found) unless cr
+    invoice = @company.invoices.where(is_deleted: [false, nil]).find_by(id: params[:invoice_id])
+    return render(json: { error: 'That invoice is not one of yours.' }, status: :not_found) unless invoice
+
+    cr.apply_unapplied_to!(invoice, params[:amount], user: current_user)
+    render json: cash_receipt_detail_json(cr.reload)
+  rescue CashReceipt::ApplyError => e
+    render json: { error: e.message }, status: :unprocessable_entity
+  end
+
+  # POST /api/v1/cash_receipts/:id/unapply { application_id }
+  def unapply
+    return unless authorize_action!('accounting', 'create')
+
+    cr = @company.cash_receipts.not_deleted.find_by(id: params[:id])
+    return render(json: { error: 'Not found' }, status: :not_found) unless cr
+    application = cr.cash_receipt_applications.find_by(id: params[:application_id])
+    return render(json: { error: 'That application is not on this receipt.' }, status: :not_found) unless application
+
+    cr.unapply!(application, user: current_user)
+    render json: cash_receipt_detail_json(cr.reload)
+  rescue CashReceipt::ApplyError => e
+    render json: { error: e.message }, status: :unprocessable_entity
+  end
+
   def destroy
     return unless authorize_action!('accounting', 'delete')
 
@@ -261,6 +293,7 @@ class Api::V1::CashReceiptsController < ApplicationController
       customerName: cr.display_customer,
       accountId: cr.account_id,
       accountName: cr.account&.name,
+      contactId: cr.contact_id,
       bankAccountName: cr.bank_account&.bank_name,
       journalEntryId: cr.journal_entry_id,
       createdAt: cr.created_at
@@ -276,7 +309,9 @@ class Api::V1::CashReceiptsController < ApplicationController
         invoiceNumber: app.invoice&.invoice_number,
         invoiceTotalAmount: app.invoice&.total,
         invoiceBalanceDue: app.invoice&.amount_due,
-        amountApplied: app.amount_applied
+        amountApplied: app.amount_applied,
+        journalEntryId: app.journal_entry_id,
+        canUnapply: cr.status == CashReceipt::STATUS_POSTED && cr.unappliable?(app)
       }
     }
     base
