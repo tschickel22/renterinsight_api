@@ -76,10 +76,12 @@ class Api::V1::JournalEntriesController < ApplicationController
 
     page = (params[:page] || 1).to_i
     per_page = [(params[:per_page] || 50).to_i, 200].min
-    entries = entries.offset((page - 1) * per_page).limit(per_page)
-
-    render json: {
-      items: entries.as_json(
+    entries = entries.offset((page - 1) * per_page).limit(per_page).to_a
+    # deletable: whether the server would take a Delete, so the screens show
+    # it only where it works (closed months are known only here).
+    closed_periods = @company.fiscal_periods.where(status: %w[closed locked]).to_a
+    items = entries.map do |je|
+      je.as_json(
         methods: [:imported_from_quickbooks],
         include: {
           journal_entry_lines: {
@@ -87,7 +89,11 @@ class Api::V1::JournalEntriesController < ApplicationController
           },
           posted_by: { only: [:id, :email, :first_name, :last_name] }
         }
-      ),
+      ).merge('deletable' => je.deletable?(closed_periods: closed_periods))
+    end
+
+    render json: {
+      items: items,
       meta: {
         total: filtered_count,
         page: page,
@@ -118,7 +124,7 @@ class Api::V1::JournalEntriesController < ApplicationController
         voided_by: { only: [:id, :email, :first_name, :last_name] },
         reversed_by: { only: [:id, :entry_number] }
       }
-    )
+    ).merge('deletable' => @journal_entry.deletable?)
   end
 
   def create
@@ -175,6 +181,13 @@ class Api::V1::JournalEntriesController < ApplicationController
       return render json: { error: 'Entry is already voided' }, status: :unprocessable_entity
     end
 
+    # Voiding a Year-End Close entry reopens the year, which would let anyone
+    # past the admin-only reopen of a closed year's months.
+    if @journal_entry.is_closing? && !current_user.effective_admin?
+      return render json: { error: 'This is a Year-End Close entry. Only a company admin can void it and reopen the year.' },
+                    status: :forbidden
+    end
+
     @journal_entry.void!(current_user)
     render json: { message: 'Journal entry voided', journal_entry: @journal_entry }
   rescue => e
@@ -189,25 +202,15 @@ class Api::V1::JournalEntriesController < ApplicationController
       return render json: { error: IMPORTED_REFUSAL }, status: :unprocessable_entity
     end
 
-    # Auto-posted, locked (reversals, closed months) and closed-period
-    # entries are refused. A reversal used to be deletable, and deleting it
-    # quietly un-voided the original.
+    # Voided, auto-posted, locked (reversals, closed months) and
+    # closed-period entries are refused. A reversal used to be deletable, and
+    # deleting it quietly un-voided the original; deleting a voided entry
+    # took its reversal with it and erased the void.
     if (refusal = @journal_entry.deletion_refusal)
       return render json: { error: refusal }, status: :unprocessable_entity
     end
 
-    JournalEntry.transaction do
-      # If voided, also delete the reversing entry
-      if @journal_entry.is_void? && @journal_entry.reversed_by_id.present?
-        reversing_id = @journal_entry.reversed_by_id
-        # Clear FK reference BEFORE deleting the reversing entry
-        @journal_entry.update_columns(reversed_by_id: nil)
-        reversing = @company.journal_entries.find_by(id: reversing_id)
-        reversing&.destroy!
-      end
-
-      @journal_entry.destroy!
-    end
+    @journal_entry.destroy!
     head :no_content
   rescue => e
     render json: { error: e.message }, status: :unprocessable_entity

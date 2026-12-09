@@ -14,8 +14,10 @@ module Reports
       )
       net_income = pnl[:net_income]
 
+      # Without Year-End Close, like net income above: the close only moves
+      # profit into Retained Earnings and moves no cash.
       period_balances = balance_service.period_balances(
-        start_date: start_date, end_date: end_date, location_id: location_id, basis: basis
+        start_date: start_date, end_date: end_date, location_id: location_id, basis: basis, exclude_closing: true
       )
       accounts = @company.chart_of_accounts.reportable.ordered.index_by(&:id)
 

@@ -101,12 +101,15 @@ class AccountBalanceService
     balances
   end
 
-  def period_balances(start_date:, end_date:, location_id: nil, department: nil, basis: 'accrual')
+  # exclude_closing: leave out Year-End Close entries (and reversals of voided
+  # ones), for reports of what a period earned. Balance sheets keep them.
+  def period_balances(start_date:, end_date:, location_id: nil, department: nil, basis: 'accrual', exclude_closing: false)
     scope = JournalEntryLine
       .joins(:journal_entry)
       .merge(JournalEntry.in_ledger)
       .where(journal_entries: { company_id: @company.id })
       .where(journal_entries: { entry_date: start_date..end_date })
+    scope = scope.merge(JournalEntry.excluding_closing) if exclude_closing
 
     scope = scope.where(location_id: location_id) if location_id
     scope = scope.where(department: department) if department

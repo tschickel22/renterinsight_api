@@ -106,6 +106,7 @@ class BudgetService
     scope = JournalEntryLine
               .joins(:journal_entry, :chart_of_account)
               .merge(JournalEntry.in_ledger)
+              .merge(JournalEntry.excluding_closing) # actuals are what the year earned, before its close
               .where(journal_entries: { company_id: company.id,
                                         entry_date: start_date..end_date })
     # Location lives on the line (see data_coverage); unlocated lines are
