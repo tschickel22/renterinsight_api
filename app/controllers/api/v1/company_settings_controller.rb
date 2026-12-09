@@ -586,7 +586,7 @@ module Api
             late_fee_amount: 25.0,
             late_fee_grace_days: 15
           },
-          payments_enabled: @company.external_payments_id.present?
+          payments_enabled: OnlinePayments.enabled?(@company)
         }
       end
 

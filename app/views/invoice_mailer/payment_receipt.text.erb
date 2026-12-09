@@ -31,7 +31,7 @@ Total Paid: <%= number_to_currency(@invoice.amount_paid) %>
 Remaining Balance: <%= number_to_currency(@invoice.amount_due) %>
 
 <% if @invoice.amount_due > 0 %>
-You can make another payment at: <%= @invoice.payment_url %>
+<% if @payments_enabled %>You can make another payment at: <%= @invoice.payment_url %><% end %>
 <% else %>
 ✓ INVOICE PAID IN FULL
 <% end %>

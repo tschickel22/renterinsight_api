@@ -70,7 +70,7 @@ class Api::V1::Public::InvoicePaymentsController < ApplicationController
       contact: @invoice.contact.as_json(only: [:id, :first_name, :last_name, :email, :phone, :street, :city, :state, :zip]),
       branding: branding,
       payment_url: @invoice.payment_url,
-      payments_enabled: @invoice.company.external_payments_id.present? && !@invoice.awaiting_deal_approval?
+      payments_enabled: OnlinePayments.for_invoice?(@invoice)
     }
   end
   
@@ -78,8 +78,8 @@ class Api::V1::Public::InvoicePaymentsController < ApplicationController
     if @invoice.awaiting_deal_approval?
       return render json: { error: 'This invoice is not ready for payment yet. Please contact the business directly.' }, status: :unprocessable_entity
     end
-    unless @invoice.company.external_payments_id.present?
-      return render json: { error: 'Online payments are not enabled for this account. Please contact the business directly.' }, status: :unprocessable_entity
+    unless OnlinePayments.enabled?(@invoice.company)
+      return render json: { error: OnlinePayments::NOT_ENABLED_MESSAGE }, status: :unprocessable_entity
     end
 
     payment_method_params = params.require(:payment_method).permit(

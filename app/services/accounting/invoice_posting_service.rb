@@ -233,6 +233,24 @@ module Accounting
       buckets.reject { |_acct, b| b[:amount] <= 0 }
     end
 
+    # With no line or Location mapping, a line sold with a home (setup and
+    # delivery, skirting, labor, land, a doc fee) goes to the revenue account
+    # deal closing would credit for it, found by name the same way
+    # (Accounting::SaleLineRevenue). Before this every stand-alone invoice
+    # line landed on the default sales revenue account (Tom, 2026-12-09).
+    # The home itself, a down payment and F&I products stay on the default.
+    # Service ticket and warranty claim invoices are service revenue, not a
+    # home sale, so they keep their mapping or the default.
+    def sale_line_account(item)
+      return nil if @invoice.source_type.to_s.in?(%w[ServiceTicket WarrantyClaim])
+      return nil if item.try(:item_type).to_s.in?(%w[inventory down_payment])
+      return nil if item.try(:category).to_s == 'home'
+      return nil if item.try(:itemable_type).to_s.in?(%w[Vehicle Part])
+      return nil if Accounting::SaleLineRevenue.fi_line?(name: item.try(:description), category: item.try(:category))
+
+      Accounting::SaleLineRevenue.account_for(company: @company, name: item.try(:description), category: item.try(:category))
+    end
+
     def build_revenue_lines
       settings = AccountingSettings.for_company(@company)
       default_revenue = settings.default_sales_revenue_account
@@ -247,7 +265,7 @@ module Accounting
             entity: entity,
             purpose: 'revenue',
             location_id: @invoice.location_id
-          ) || default_revenue
+          ) || sale_line_account(item) || default_revenue
 
           next unless revenue_account
 

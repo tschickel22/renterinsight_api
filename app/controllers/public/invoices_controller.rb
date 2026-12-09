@@ -33,7 +33,11 @@ class Public::InvoicesController < ActionController::Base
             methods: [:display_name]
           }
         },
-        methods: [:payment_url, :is_overdue]
+        methods: [:is_overdue]
+      ).merge(
+        # No pay link until a payment processor is live (OnlinePayments).
+        'payment_url' => (OnlinePayments.for_invoice?(@invoice) ? @invoice.payment_url : nil),
+        'payments_enabled' => OnlinePayments.for_invoice?(@invoice)
       )
     }
   rescue ActiveRecord::RecordNotFound
