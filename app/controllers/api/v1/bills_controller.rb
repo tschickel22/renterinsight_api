@@ -38,6 +38,17 @@ class Api::V1::BillsController < ApplicationController
     bills = bills.where(bill_date: params[:start_date]..) if params[:start_date].present?
     bills = bills.where(bill_date: ..params[:end_date]) if params[:end_date].present?
 
+    # Owed and due by this day, overdue ones included, whenever the bill was
+    # entered. The dashboard's Bills Due This Week asks for these; it used to
+    # ask by bill date, so a bill entered last month and due this week (or
+    # already overdue) never counted (outline issue 5). A bill with no due
+    # date is due on its bill date, as AP Aging reads it.
+    due_by = params[:due_by].presence && (Date.parse(params[:due_by]) rescue nil)
+    if due_by
+      bills = bills.unpaid.where('bills.balance_due > 0')
+                   .where('COALESCE(bills.due_date, bills.bill_date) <= ?', due_by)
+    end
+
     # Paid in a date range: the bill's last payment still standing fell in it.
     # Bills Paid (MTD) on the Bills and Payments Summary counts these, not
     # every paid bill, and goes by the payment date, not the bill date.
@@ -63,6 +74,7 @@ class Api::V1::BillsController < ApplicationController
     bills = bills.order(bill_date: :desc, created_at: :desc)
 
     filtered_count = bills.count
+    balance_due_total = bills.sum(:balance_due).round(2) if due_by
     page = (params[:page] || 1).to_i
     per_page = [(params[:per_page] || 50).to_i, 200].min
     bills = bills.offset((page - 1) * per_page).limit(per_page)
@@ -87,7 +99,7 @@ class Api::V1::BillsController < ApplicationController
         per_page: per_page,
         total_pages: (filtered_count.to_f / per_page).ceil,
         stats: stats
-      }
+      }.tap { |meta| meta[:balance_due_total] = balance_due_total if due_by }
     }
   end
 
