@@ -123,6 +123,7 @@ class Api::V1::JournalEntriesController < ApplicationController
     entry = @company.journal_entries.build(journal_entry_params)
     entry.posted_by = current_user
     entry.source_type = 'manual'
+    entry.hand_entered = true
 
     if entry.save
       render json: entry.as_json(
@@ -148,6 +149,7 @@ class Api::V1::JournalEntriesController < ApplicationController
       return render json: { error: 'Cannot edit a voided journal entry' }, status: :unprocessable_entity
     end
 
+    @journal_entry.hand_entered = true
     if @journal_entry.update(journal_entry_params)
       render json: @journal_entry.as_json(
         include: { journal_entry_lines: { include: { chart_of_account: { only: [:id, :account_number, :name] } } } }

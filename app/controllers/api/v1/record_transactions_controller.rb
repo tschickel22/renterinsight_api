@@ -108,6 +108,7 @@ class Api::V1::RecordTransactionsController < ApplicationController
       source_type: 'quick_entry',
       posted_by: current_user
     )
+    je.hand_entered = true
     if type == 'expense'
       je.job_cost_vendor = vendor
       je.job_cost_phase_id = phase_id
