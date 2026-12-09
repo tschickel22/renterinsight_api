@@ -5,7 +5,8 @@ class BillLineItem < ApplicationRecord
   belongs_to :chart_of_account
   belongs_to :location, optional: true
   # The job this line is for (E68). Defaults to the bill's project; one bill
-  # can split across jobs line by line.
+  # can split across jobs line by line. no_project marks a line that is for no
+  # job at all (a showroom expense on a bill for a job).
   belongs_to :project, optional: true
 
   validates :amount, presence: true, numericality: { greater_than: 0 }
@@ -14,15 +15,21 @@ class BillLineItem < ApplicationRecord
 
   before_validation :default_project_from_bill
 
-  # The line's own job, else the bill's.
+  # The line's own job, else the bill's, unless the line is for no job.
   def effective_project_id
+    return nil if no_project?
+
     project_id || bill&.project_id
   end
 
   private
 
   def default_project_from_bill
-    self.project_id ||= bill&.project_id if new_record?
+    if no_project?
+      self.project_id = nil
+    elsif new_record?
+      self.project_id ||= bill&.project_id
+    end
   end
 
   def project_belongs_to_company
