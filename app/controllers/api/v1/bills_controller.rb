@@ -53,7 +53,7 @@ class Api::V1::BillsController < ApplicationController
     # Bills Paid (MTD) on the Bills and Payments Summary counts these, not
     # every paid bill, and goes by the payment date, not the bill date.
     if params[:paid_from].present? || params[:paid_to].present?
-      paid_ids = BillPayment.active.where(company_id: @company.id).group(:bill_id)
+      paid_ids = BillPayment.counted.where(company_id: @company.id).group(:bill_id)
       paid_ids = paid_ids.having('MAX(payment_date) >= ?', params[:paid_from].to_date) if params[:paid_from].present?
       paid_ids = paid_ids.having('MAX(payment_date) <= ?', params[:paid_to].to_date) if params[:paid_to].present?
       bills = bills.where(id: paid_ids.select(:bill_id))
@@ -89,9 +89,9 @@ class Api::V1::BillsController < ApplicationController
           bill_line_items: {
             include: { chart_of_account: { only: [:id, :account_number, :name] } }
           },
-          bill_payments: { only: [:id, :amount, :payment_date, :payment_method, :check_number] }
+          bill_payments: { only: [:id, :amount, :payment_date, :payment_method, :check_number, :awaiting_print] }
         },
-        methods: [:vendor_display_name]
+        methods: [:vendor_display_name, :amount_awaiting_print]
       ),
       meta: {
         total: filtered_count,
@@ -127,7 +127,7 @@ class Api::V1::BillsController < ApplicationController
         },
         journal_entry: { only: [:id, :entry_number] }
       },
-      methods: [:vendor_display_name]
+      methods: [:vendor_display_name, :amount_awaiting_print]
     )
   end
 
@@ -214,6 +214,30 @@ class Api::V1::BillsController < ApplicationController
                     status: :unprocessable_entity
     end
 
+    # A check queued for this bill that has not printed has not paid it yet,
+    # but it will: paying past it would pay the vendor twice.
+    awaiting = @bill.amount_awaiting_print
+    if awaiting.positive? && attrs[:amount].to_d > @bill.balance_due.to_d - awaiting + BigDecimal('0.005')
+      left = [@bill.balance_due.to_d - awaiting, 0].max
+      return render json: { error: "A check for #{format('$%.2f', awaiting)} is already queued for this bill and has not printed. " \
+                                   "Print or void that check first, or pay no more than #{format('$%.2f', left)}." },
+                    status: :unprocessable_entity
+    end
+
+    # A bill paid by credit card is owed to the card now: the payment credits
+    # the card's liability account, never a bank account.
+    if method == 'credit_card'
+      card = attrs[:bank_account_id].present? && company_bank_accounts.find_by(id: attrs[:bank_account_id])
+      unless card && card.account_type == 'credit_card'
+        return render json: { error: 'Choose the credit card the bill was paid with' }, status: :unprocessable_entity
+      end
+      unless card.chart_of_account_id
+        return render json: { error: "#{card.bank_name} is not linked to a ledger account yet. Link it under Accounting, Banking, then pay the bill." },
+                      status: :unprocessable_entity
+      end
+      attrs = attrs.except(:chart_of_account_id)
+    end
+
     if method == BillPayment::PAYMENT_METHOD_PRINT_CHECK
       if attrs[:bank_account_id].blank?
         return render json: { error: 'bank_account_id is required for print_check payments' },
@@ -241,7 +265,7 @@ class Api::V1::BillsController < ApplicationController
     queued_check = payment.printed_checks.first if method == BillPayment::PAYMENT_METHOD_PRINT_CHECK
 
     render json: {
-      message: queued_check ? 'Payment recorded — check queued for printing' : 'Payment recorded',
+      message: queued_check ? 'Check queued for printing. The bill is paid when the check prints.' : 'Payment recorded',
       payment: payment.as_json(include: { journal_entry: { only: [:id, :entry_number] } }),
       printed_check_id: queued_check&.id,
       bill: serialize_bill(@bill.reload)
@@ -330,12 +354,18 @@ class Api::V1::BillsController < ApplicationController
             bill.update!(status: 'pending')
             bill.send(:auto_post_bill_je) if bill.journal_entry_id.nil?
           end
+          # Checks already queued for it count against what is left to pay,
+          # or queuing twice would print two checks for one bill.
+          to_queue = bill.balance_due.to_d - bill.amount_awaiting_print
           if bill.balance_due.to_d <= 0
             results[:errors] << "#{bill.bill_number}: No balance due"
             results[:failed] += 1
+          elsif to_queue <= 0
+            results[:errors] << "#{bill.bill_number}: A check is already queued for this bill"
+            results[:failed] += 1
           else
-            payment = bill.record_payment!(
-              amount: bill.balance_due,
+            bill.record_payment!(
+              amount: to_queue,
               payment_date: @company.today,
               payment_method: 'print_check',
               bank_account_id: bank_account.id,
@@ -488,10 +518,10 @@ class Api::V1::BillsController < ApplicationController
         bill_line_items: {
           include: { chart_of_account: { only: [:id, :account_number, :name] } }
         },
-        bill_payments: { only: [:id, :amount, :payment_date, :payment_method, :check_number] },
+        bill_payments: { only: [:id, :amount, :payment_date, :payment_method, :check_number, :awaiting_print] },
         journal_entry: { only: [:id, :entry_number] }
       },
-      methods: [:vendor_display_name]
+      methods: [:vendor_display_name, :amount_awaiting_print]
     ).merge(
       # E109: cost lines typed on a job before this bill, now paid through it
       # instead of counted a second time.

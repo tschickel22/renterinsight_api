@@ -9,7 +9,7 @@ class PrintedCheck < ApplicationRecord
   belongs_to :bill, optional: true
   belongs_to :bill_payment, optional: true
   # The account a check written by hand (Write Check) pays for. A check queued
-  # from a bill has none: the bill payment already posted it.
+  # from a bill has none: its bill payment posts when the check prints.
   belongs_to :expense_account, class_name: 'ChartOfAccount', optional: true
 
   STATUS_QUEUED = 'queued'
@@ -59,6 +59,7 @@ class PrintedCheck < ApplicationRecord
         printed_on: company.today
       )
       post_written_check!
+      post_bill_payment!
     end
 
     if bank_account.check_number.to_i < check_number.to_i
@@ -73,9 +74,11 @@ class PrintedCheck < ApplicationRecord
       update!(status: STATUS_VOIDED)
       journal_entry&.void!(voider) if journal_entry && !journal_entry.is_void?
 
-      # Cascade-void the linked bill payment (if this check was queued from a bill).
+      # Cascade-void the linked bill payment (if this check was queued from a
+      # bill). One still waiting to print posted nothing, so the bill simply
+      # stays unpaid.
       if bill_payment.present? && !bill_payment.voided?
-        bill_payment.update!(voided: true, voided_at: Time.current)
+        bill_payment.update!(voided: true, voided_at: Time.current, awaiting_print: false)
         bp_je = bill_payment.journal_entry
         bp_je.void!(voider) if bp_je && !bp_je.is_void?
         bill_payment.bill&.recalculate_balance!
@@ -121,6 +124,21 @@ class PrintedCheck < ApplicationRecord
       ]
     )
     update!(journal_entry: je)
+  end
+
+  # A bill paid by a queued check is paid when the check prints: the payment
+  # takes the check's number and date, posts (debit AP, credit the bank), and
+  # the bill counts it. A payment from before this rule already posted when it
+  # was queued, so it is left alone.
+  def post_bill_payment!
+    return unless bill_payment&.awaiting_print? && !bill_payment.voided?
+
+    bill_payment.update!(awaiting_print: false, check_number: check_number.to_s, payment_date: printed_on)
+    payment_bill = bill_payment.bill
+    return unless payment_bill
+
+    payment_bill.post_payment!(bill_payment)
+    payment_bill.refresh_payment_status!
   end
 
   def check_number_unique
