@@ -126,6 +126,8 @@ class Api::V1::CashReceiptsController < ApplicationController
     end
 
     invoices = invoices.where(contact_id: params[:contact_id]) if params[:contact_id].present?
+    # Apply to invoice leaves out loan installments: loan payments are recorded on the loan.
+    invoices = invoices.where(loan_id: nil) if params[:exclude_loans].present?
 
     if params[:search].present?
       term = "%#{params[:search]}%"

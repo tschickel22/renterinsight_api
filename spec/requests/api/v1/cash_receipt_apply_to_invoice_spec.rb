@@ -89,6 +89,28 @@ RSpec.describe 'Cash receipt apply to invoice', type: :request do
     expect(invoice.reload).to have_attributes(amount_paid: 0, amount_due: 2500, status: 'sent')
   end
 
+  # Staging INV-001003 was saved before every invoice needed a location, and
+  # applying to it failed on that check (2026-12-09).
+  it 'applies to an old invoice that has no location' do
+    receipt = take_receipt(100)
+    invoice = open_invoice(500)
+    invoice.update_column(:location_id, nil)
+    apply(receipt, invoice, 100)
+    expect(response).to have_http_status(:ok), response.body
+    expect(invoice.reload.amount_due).to eq(400)
+  end
+
+  it 'leaves loan installments out: they are paid on the loan' do
+    receipt = take_receipt(100)
+    invoice = open_invoice(500)
+    invoice.update_column(:loan_id, 987_654)
+    get '/api/v1/cash_receipts/open_invoices?exclude_loans=1', headers: headers
+    expect(body.map { |i| i['id'] }).not_to include(invoice.id)
+    apply(receipt, invoice, 100)
+    expect(response).to have_http_status(:unprocessable_entity)
+    expect(body['error']).to include('loan')
+  end
+
   it 'refuses more than the receipt holds or the invoice owes' do
     receipt = take_receipt(1000)
     small = open_invoice(300)

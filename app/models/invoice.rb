@@ -95,7 +95,11 @@ class Invoice < ApplicationRecord
   validates :invoice_number, presence: true, uniqueness: { scope: :company_id }
   validates :invoice_date, presence: true
   validates :status, inclusion: { in: %w[draft finalized sent viewed partial paid overdue cancelled] }
-  validates :location_id, presence: { message: 'must be assigned — every invoice must have a location' }
+  # Checked when an invoice is made or its location changes, so a payment or
+  # status update never fails on an old invoice saved before locations were
+  # required (staging INV-001003 could not take a receipt, 2026-12-09).
+  validates :location_id, presence: { message: 'must be assigned. Every invoice needs a location' },
+                          if: -> { new_record? || will_save_change_to_location_id? }
   validate :draw_schedule_sub_items_within_parent
   validate :awaiting_deal_approval_stays_draft
 

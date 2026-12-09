@@ -118,6 +118,7 @@ class CashReceipt < ApplicationRecord
       raise ApplyError, 'This receipt is voided.' unless status == STATUS_POSTED && !is_deleted
       raise ApplyError, 'Enter an amount greater than zero.' unless amount.positive?
       raise ApplyError, 'That invoice is not open.' unless invoice.amount_due.to_d.positive? && %w[sent viewed partial overdue].include?(invoice.status)
+      raise ApplyError, 'That is a loan payment. Record it on the loan.' if invoice.loan_id.present?
       raise ApplyError, 'That invoice awaits accounting approval of its deal. Approving the deal applies its deposits.' if invoice.awaiting_deal_approval?
       if cash_receipt_applications.exists?(invoice_id: invoice.id)
         raise ApplyError, "This receipt is already applied to #{invoice.invoice_number}. Undo that application first, then apply the new amount."
