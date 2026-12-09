@@ -189,24 +189,25 @@ class Api::V1::JournalEntriesController < ApplicationController
       return render json: { error: IMPORTED_REFUSAL }, status: :unprocessable_entity
     end
 
-    # If voided, also delete the reversing entry
-    if @journal_entry.is_void? && @journal_entry.reversed_by_id.present?
-      reversing_id = @journal_entry.reversed_by_id
-      # Clear FK reference BEFORE deleting the reversing entry
-      @journal_entry.update_columns(reversed_by_id: nil)
-      reversing = @company.journal_entries.find_by(id: reversing_id)
-      reversing&.destroy!
+    # Auto-posted, locked (reversals, closed months) and closed-period
+    # entries are refused. A reversal used to be deletable, and deleting it
+    # quietly un-voided the original.
+    if (refusal = @journal_entry.deletion_refusal)
+      return render json: { error: refusal }, status: :unprocessable_entity
     end
 
-    # If this IS a reversing entry (locked), clear the original's reference first
-    if @journal_entry.locked?
-      original = @company.journal_entries.find_by(reversed_by_id: @journal_entry.id)
-      if original
-        original.update_columns(is_void: false, voided_at: nil, voided_by_id: nil, reversed_by_id: nil)
+    JournalEntry.transaction do
+      # If voided, also delete the reversing entry
+      if @journal_entry.is_void? && @journal_entry.reversed_by_id.present?
+        reversing_id = @journal_entry.reversed_by_id
+        # Clear FK reference BEFORE deleting the reversing entry
+        @journal_entry.update_columns(reversed_by_id: nil)
+        reversing = @company.journal_entries.find_by(id: reversing_id)
+        reversing&.destroy!
       end
-    end
 
-    @journal_entry.destroy!
+      @journal_entry.destroy!
+    end
     head :no_content
   rescue => e
     render json: { error: e.message }, status: :unprocessable_entity

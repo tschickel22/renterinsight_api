@@ -93,6 +93,41 @@ class JournalEntry < ApplicationRecord
                             'Reopen the period or date the entry in an open one.')
   end
 
+  # Only entries a person made can be deleted: a manual entry, Record Expense
+  # or Income, or one run of a recurring template. Postings from deals,
+  # bills, payments and the bank feed belong to those records (void or undo
+  # them there), a reversal is the other half of a void, and nothing in a
+  # closed period may change. Deleting a voided entry removes its reversal
+  # too, so the reversal's period must be open as well.
+  DELETABLE_SOURCES = %w[manual quick_entry recurring].freeze
+
+  # nil when the entry may be deleted, otherwise why not.
+  def deletion_refusal
+    if locked?
+      return 'This entry is locked: it is a void reversal or its period is closed. It cannot be deleted.'
+    end
+    unless DELETABLE_SOURCES.include?(source_type)
+      return 'This entry was posted automatically. Void it, or undo the deal, bill, payment or bank line that posted it.'
+    end
+
+    [self, (reversed_by if is_void?)].compact.each do |je|
+      period = je.closed_period
+      next unless period
+
+      return "#{je.entry_date} is in a closed period (FY#{period.fiscal_year} period #{period.period_number}). " \
+             'Reopen the period to delete this entry.'
+    end
+    nil
+  end
+
+  def closed_period
+    return if entry_date.blank? || company_id.blank?
+
+    FiscalPeriod.where(company_id: company_id, status: %w[closed locked])
+                .where('start_date <= ? AND end_date >= ?', entry_date, entry_date)
+                .first
+  end
+
   def lines_balance
     return if journal_entry_lines.empty?
 
