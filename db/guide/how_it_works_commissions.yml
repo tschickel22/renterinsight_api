@@ -129,6 +129,8 @@ articles:
       2. **Mark as paid**, choosing the payment method (Check, ACH, Direct Deposit, Cash, Wire Transfer or Payroll), the date paid and an optional reference. Paying less than the full amount leaves it **Partly paid**; **Pay the balance** finishes it.
       3. **Reverse** a payment that was approved or paid, giving a reason.
 
+      Approving, marking paid and reversing each need their own commission payment permission. The **Finance Staff** role has all three, so a bookkeeper can pay commissions. The commission tabs need the Commissions permission; the **Pending GL Approval** tab needs only Accounting (read to look, update to approve).
+
       ## When the deal changes afterward
 
       If a closed deal is corrected, each person's commission follows it. An unpaid payment takes the new amount, and if the amount changed it goes back to Pending to be approved again. A paid payment stands: if more is owed a new payment is made, and if less is owed it is noted on the paid payment for a manager to settle.

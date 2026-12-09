@@ -865,7 +865,7 @@ ARTICLES = [
     excerpt: 'Build invoices with line items, taxes, and payment terms.',
     content: <<~MD
       ## Overview
-      Invoices capture money owed to you. Every invoice has line items, totals, payment terms, and a sendable PDF plus a secure online payment link.
+      Invoices capture money owed to you. Every invoice has line items, totals, payment terms, and a sendable PDF. The email or text you send links to a page where the customer can view and print the invoice. Customers cannot pay invoices online right now, so record their payments with **Record Payment**.
 
       ## Getting There
       1. Click **Accounting** in the sidebar
@@ -910,7 +910,7 @@ ARTICLES = [
     excerpt: 'Email invoices to customers with delivery tracking and open confirmations.',
     content: <<~MD
       ## Overview
-      Email delivery attaches a PDF and includes a secure payment link. You'll see open tracking and (if a payment gateway is configured) one-click online payment.
+      Email delivery attaches a PDF and includes a link to view the invoice online. You'll see open tracking. Customers cannot pay invoices online right now, so record their payments with **Record Payment** on the invoice.
 
       ## Getting There
       1. Click **Accounting** > **Invoices** in the sidebar
@@ -931,7 +931,7 @@ ARTICLES = [
       - **Sent** — when you clicked Send
       - **Delivered** — SMTP confirmed handoff
       - **Opened** — customer opened the email (first time + all subsequent opens)
-      - **Link clicked** — customer opened the payment page
+      - **Link clicked**: customer opened the invoice page
       - **Paid** — payment completed
 
       ### Resending
@@ -941,7 +941,7 @@ ARTICLES = [
       Configure automatic reminders in **Finance settings > Dunning**. The system can email friendly reminders at 7, 14, and 30 days past due.
 
       ## Tips & Best Practices
-      > **Tip:** Customize the default email body to include your payment link front-and-center — customers pay faster when they don't have to hunt for it.
+      > **Tip:** Say in the email body how to pay you (check, wire or in person). The invoice link is for viewing and printing, not paying.
 
       > **Note:** Sent invoices are locked — to change them, void and re-issue or create a credit memo.
 
@@ -955,7 +955,7 @@ ARTICLES = [
     excerpt: 'Record payments, handle partial payments, and process refunds on invoices.',
     content: <<~MD
       ## Overview
-      Payments close the loop on invoices. They arrive via the public payment link (card or ACH), via your integrated payment provider, or manually recorded from checks and cash.
+      Payments close the loop on invoices. Customers cannot pay invoices online right now, so each payment is recorded here by hand: checks, cash, wires and the rest.
 
       ## Getting There
       1. Click **Accounting** > **Invoices** in the sidebar
@@ -1698,6 +1698,8 @@ ARTICLES = [
       3. Add **rules** (see below)
       4. Assign reps to the plan
       5. Click **Save**
+
+      Plans are company-wide. A plan pays at every location, and the plans list shows every plan whichever location is picked at the top of the screen.
 
       ### Plan types
       - **Flat** — fixed dollar amount per deal (e.g. $500 per new unit)
