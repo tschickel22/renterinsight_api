@@ -208,7 +208,8 @@ module Api
       end
 
       def available_plans
-        plans = @company.commission_plans.active.current.where(location_id: [nil, @deal.location_id]).order(:display_order, :name).to_a
+        # Plans are company-wide: every active, current plan can pay a deal at any location.
+        plans = @company.commission_plans.active.current.order(:display_order, :name).to_a
         plans |= [@deal.commission_plan] if @deal.commission_plan
         plans.map { |p| { id: p.id, name: p.name, isActive: p.is_active && p.valid_for_date? } }
       end

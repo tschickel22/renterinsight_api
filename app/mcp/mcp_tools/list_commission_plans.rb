@@ -5,7 +5,7 @@ module McpTools
     tool_name 'list_commission_plans'
     title 'List commission plans'
     description 'List commission plans: status (inactive, current, future, expired), who each applies to (a person, ' \
-                'a role, or the company default), location, and each component in plain words. Plan design only; ' \
+                'a role, or the company default) and each component in plain words. Plan design only; ' \
                 'what any person earned is not available here.'
     input_schema(
       properties: {
@@ -16,7 +16,8 @@ module McpTools
 
     def self.perform(ctx, status: 'any', limit: 20)
       CommissionPlanSupport.require!(ctx, 'read')
-      rel = ctx.scope_locations(ctx.company.commission_plans, include_unlocated: true)
+      # Plans are company-wide (Tom, 2026-12-09), so location never hides one.
+      rel = ctx.company.commission_plans
                .includes(:commission_components).order(:display_order, created_at: :desc)
       rows = rel.limit(ctx.row_limit(limit)).to_a
       rows = rows.select { |p| CommissionPlanSupport.status(p) == status } if status.present? && status != 'any'

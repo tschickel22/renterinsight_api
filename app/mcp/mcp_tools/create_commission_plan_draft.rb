@@ -21,7 +21,6 @@ module McpTools
         wants_default: { type: 'boolean', description: 'The user wants this to be the company default plan' },
         effective_date: { type: 'string', description: '2026-11-01' },
         expiration_date: { type: 'string' },
-        location_id: { type: 'integer', description: 'Leave out for all locations' },
         components: CommissionPlanSupport::COMPONENT_SCHEMA
       },
       required: %w[name components]

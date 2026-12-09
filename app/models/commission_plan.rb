@@ -16,10 +16,8 @@ class CommissionPlan < ApplicationRecord
   scope :defaults, -> { where(is_default: true) }
   scope :current, -> { where('(effective_date IS NULL OR effective_date <= ?) AND (expiration_date IS NULL OR expiration_date >= ?)', Date.today, Date.today) }
   
-  # Location filtering scope (standard pattern)
-  scope :for_current_location, -> {
-    Current.location_filtered? ? where(location_id: Current.location_id) : all
-  }
+  # No for_current_location scope: plans are company-wide (Tom, 2026-12-09).
+  # location_id is left in the table until a later release removes it.
   
   # The plan that applies to a salesperson's deals. Priority: assigned to the
   # person, then to one of their roles, then the company default. Roles are the

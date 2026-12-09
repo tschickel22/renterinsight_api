@@ -10,10 +10,10 @@ module Api
       def index
         return unless authorize_action!('commission_plans', 'read')
         
+        # Plans are company-wide: the header location does not narrow them,
+        # since a plan pays at every location (CommissionPlan.for_salesperson
+        # never looks at location). Tom, 2026-12-09.
         plans = @company.commission_plans
-        
-        # Apply location filter
-        plans = plans.for_current_location if plans.respond_to?(:for_current_location)
         
         # Filter by status
         case params[:status]
@@ -41,7 +41,7 @@ module Api
           plans = plans.where('name ILIKE ?', "%#{params[:search]}%")
         end
         
-        plans = plans.includes(:commission_components, :location).order(display_order: :asc, created_at: :desc)
+        plans = plans.includes(:commission_components).order(display_order: :asc, created_at: :desc)
         
         render json: {
           plans: plans.map { |plan| serialize_plan(plan, detailed: false) }
@@ -59,11 +59,9 @@ module Api
       def create
         return unless authorize_action!('commission_plans', 'create')
         
+        # Plans are company-wide, so no location is stamped from the header.
         plan = @company.commission_plans.new(plan_params)
-        
-        # Auto-assign location from selector if present
-        plan.location_id ||= Current.location_id if Current.location_id.present?
-        
+
         if plan.save
           render json: serialize_plan(plan, detailed: true), status: :created
         else
@@ -139,7 +137,6 @@ module Api
         return unless authorize_action!('commission_plans', 'read')
         
         plans = @company.commission_plans
-        plans = plans.for_current_location if Current.location_filtered?
         
         active_plans = plans.active
         current_plans = active_plans.current
@@ -427,7 +424,6 @@ module Api
           :expiration_date,
           :assigned_user_id,
           :assigned_role,
-          :location_id,
           :display_order,
           metadata: {}
         )
@@ -445,8 +441,6 @@ module Api
           assignedUserId: plan.assigned_user_id,
           assignedUserName: plan.assigned_user&.name,
           assignedRole: plan.assigned_role,
-          locationId: plan.location_id,
-          locationName: plan.location&.name,
           displayOrder: plan.display_order,
           status: plan_status(plan),
           componentCount: plan.commission_components.count,

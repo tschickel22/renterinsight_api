@@ -8,8 +8,8 @@ module Guide
     #
     # Guide::SetupAreas has already checked the module is on the plan and the
     # person can read commission plans (Tom, 2026-11-24: no plan read, no
-    # answer, not even their own plan). Plans are narrowed to the person's
-    # locations exactly as the connector narrows them.
+    # answer, not even their own plan). Plans are company-wide (Tom,
+    # 2026-12-09): a plan pays at every location, so none is hidden by location.
     class Commissions
       MAX_PLANS = 8
 
@@ -19,7 +19,7 @@ module Guide
       end
 
       def to_h
-        plans = @ctx.scope_locations(@company.commission_plans, include_unlocated: true)
+        plans = @company.commission_plans
                     .includes(:commission_components).order(:name).to_a
         live = plans.select { |p| %w[current future].include?(McpTools::CommissionPlanSupport.status(p)) }
         shown = live.first(MAX_PLANS)
