@@ -56,7 +56,11 @@ module McpTools
       }
     }.freeze
 
+    # location_id stays in the snapshot so Undo records written before plans
+    # became company-wide still compare and restore, but it is no longer taken
+    # as input: plans are company-wide (Tom, 2026-12-09).
     PLAN_FIELDS = %w[name description assigned_user_id assigned_role effective_date expiration_date location_id].freeze
+    INPUT_FIELDS = (PLAN_FIELDS - %w[location_id]).freeze
 
     module_function
 
@@ -73,7 +77,7 @@ module McpTools
       raw = id.to_s.delete_prefix('commission_plan:')
       raise UserError, "Plan ids look like commission_plan:4, not #{id.inspect}." unless raw.match?(/\A\d+\z/)
 
-      plan = ctx.scope_locations(ctx.company.commission_plans, include_unlocated: true).find_by(id: raw.to_i)
+      plan = ctx.company.commission_plans.find_by(id: raw.to_i)
       raise ActiveRecord::RecordNotFound unless plan
 
       plan
@@ -118,7 +122,6 @@ module McpTools
       base = {
         id: "commission_plan:#{plan.id}", name: plan.name, status: status(plan), assignment: assignment(ctx, plan),
         effective_date: plan.effective_date&.iso8601, expiration_date: plan.expiration_date&.iso8601,
-        location: plan.location_id ? ctx.location_names[plan.location_id] : 'All locations',
         components: plan.commission_components.ordered.map { |c| component_json(c) },
         url: plan_url(ctx, plan)
       }
@@ -172,7 +175,7 @@ module McpTools
           attrs['gross_type'] = 'addon'
         end
         ctx.company.commission_components.new(
-          attrs.merge('rate' => rate, 'commission_plan' => plan, 'location_id' => plan.location_id,
+          attrs.merge('rate' => rate, 'commission_plan' => plan,
                       'is_active' => true, 'sequence' => index + 1)
         )
       end
@@ -196,13 +199,10 @@ module McpTools
     end
 
     def plan_attrs(ctx, input)
-      attrs = input.slice(*PLAN_FIELDS).compact
+      attrs = input.slice(*INPUT_FIELDS).compact
       WriteHelpers.no_dashes!(attrs['name'], attrs['description'])
       if attrs['assigned_user_id'].present?
         attrs['assigned_user_id'] = WriteHelpers.assignable_user!(ctx, attrs['assigned_user_id']).id
-      end
-      if attrs['location_id'].present? && !ctx.location_allowed?(attrs['location_id'])
-        raise UserError, "Location #{attrs['location_id']} is not one you can use. See get_reference_data."
       end
       %w[effective_date expiration_date].each do |f|
         attrs[f] = ListTool.parse_date(attrs[f], f) if attrs.key?(f)

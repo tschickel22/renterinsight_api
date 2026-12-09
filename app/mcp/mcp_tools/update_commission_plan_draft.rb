@@ -7,7 +7,7 @@ module McpTools
     tool_name 'update_commission_plan_draft'
     title 'Edit a draft commission plan'
     description 'Change an INACTIVE commission plan that no deal uses yet: name, description, assignment, dates, ' \
-                'location, and its components (the list given replaces the current components; read the plan with ' \
+                'and its components (the list given replaces the current components; read the plan with ' \
                 'get_commission_plan first and send the full list). Active plans and plans already on deals are ' \
                 'changed in DealerTide. If anything is not valid you get every fix and nothing is saved.'
     input_schema(
@@ -19,7 +19,6 @@ module McpTools
         assigned_role: { type: 'string' },
         effective_date: { type: 'string' },
         expiration_date: { type: 'string' },
-        location_id: { type: 'integer' },
         components: CommissionPlanSupport::COMPONENT_SCHEMA
       },
       required: %w[id]
