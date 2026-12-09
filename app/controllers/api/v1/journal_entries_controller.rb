@@ -70,6 +70,9 @@ class Api::V1::JournalEntriesController < ApplicationController
     entries = entries.order(sort_by => sort_order)
 
     filtered_count = entries.count
+    # Expenses & Income summed only the page it had loaded, so its Total
+    # Expenses, Total Income and Net cards changed with the page.
+    quick_totals = quick_entry_totals(entries) if params[:source_type] == 'quick_entry'
 
     page = (params[:page] || 1).to_i
     per_page = [(params[:per_page] || 50).to_i, 200].min
@@ -90,8 +93,9 @@ class Api::V1::JournalEntriesController < ApplicationController
         page: page,
         per_page: per_page,
         total_pages: (filtered_count.to_f / per_page).ceil,
-        stats: stats
-      }
+        stats: stats,
+        quick_totals: quick_totals
+      }.compact
     }
   end
 
@@ -252,6 +256,29 @@ class Api::V1::JournalEntriesController < ApplicationController
   end
 
   private
+
+  # Totals for Expenses & Income over every entry the filters match, not one
+  # page. An entry counts the way the screen reads it (deriveTx in
+  # RecordTransactionPage): its first expense line with a debit is an
+  # expense, otherwise its first revenue line with a credit is income.
+  # Voided entries and their reversals are left out, as the cards always did.
+  def quick_entry_totals(entries)
+    ids = entries.without_voids.unscope(:includes, :order).select(:id)
+    rows = JournalEntryLine.joins(:chart_of_account)
+                           .where(journal_entry_id: ids)
+                           .order(:journal_entry_id, :id)
+                           .pluck(:journal_entry_id, 'chart_of_accounts.account_type', :debit_amount, :credit_amount)
+    expenses = 0.to_d
+    income = 0.to_d
+    rows.group_by(&:first).each_value do |lines|
+      if (line = lines.find { |_, type, debit, _| type == 'expense' && debit.to_d.positive? })
+        expenses += line[2].to_d
+      elsif (line = lines.find { |_, type, _, credit| type == 'revenue' && credit.to_d.positive? })
+        income += line[3].to_d
+      end
+    end
+    { total_expenses: expenses.to_f, total_income: income.to_f, net: (income - expenses).to_f }
+  end
 
   def set_journal_entry
     @journal_entry = @company.journal_entries.find(params[:id])
