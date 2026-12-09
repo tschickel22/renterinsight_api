@@ -114,7 +114,12 @@ class CashReceipt < ApplicationRecord
     end
   end
 
+  # A receipt taken on a deal carries the deal's typed customer name, and the
+  # deal shows that name first (Deal#customer_display_name), so the receipt
+  # and its journal entry do too. Other receipts keep the account first.
   def display_customer
+    return customer_name if deal_id.present? && customer_name.present?
+
     account&.name || contact&.full_name || customer_name || 'Unknown'
   end
 
