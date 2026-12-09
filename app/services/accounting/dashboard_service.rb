@@ -30,11 +30,10 @@ module Accounting
 
     def ar_ap_summary
       ar_report = Reports::ArAgingReportService.new(@company).generate(location_id: @location_id)
-      ap_report = begin
-        Reports::ApAgingReportService.new(@company).generate(location_id: @location_id)
-      rescue StandardError
-        { grand_total: 0 }
-      end
+      # No rescue: a failed AP report used to show Total AP as 0, a figure the
+      # books never said (outline issue 3). A failure now shows the page's
+      # error, as a failed AR report already did.
+      ap_report = Reports::ApAgingReportService.new(@company).generate(location_id: @location_id)
       {
         total_ar: ar_report[:grand_total],
         total_ap: ap_report[:grand_total],
