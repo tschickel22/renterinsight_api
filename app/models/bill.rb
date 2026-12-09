@@ -39,6 +39,8 @@ class Bill < ApplicationRecord
   validate :total_covers_payments, if: -> { will_save_change_to_total_amount? && persisted? }
 
   before_validation :compute_totals
+  # Net 30 and the like set the due date when none was typed.
+  before_validation :due_date_from_terms, if: -> { due_date.blank? && payment_terms.present? && bill_date.present? }
   before_create :assign_bill_number
   after_create :auto_post_bill_je, if: -> { status != 'draft' && status != 'void' }
   # A bill saved as a draft and approved later never posted, since posting
@@ -187,6 +189,21 @@ class Bill < ApplicationRecord
     self.total_amount = subtotal + tax_amount.to_d
     self.amount_paid ||= 0
     self.balance_due = total_amount - amount_paid.to_d
+  end
+
+  # Days after the bill date a payment term allows: due_on_receipt is 0,
+  # net_30 (or "Net 30" read off a scanned invoice) is 30. Nil for a term that
+  # names no number of days, which leaves the due date blank.
+  def self.terms_days(terms)
+    t = terms.to_s.downcase
+    return 0 if t.include?('receipt')
+
+    t[/\bnet[\s_-]*(\d{1,3})\b/, 1]&.to_i
+  end
+
+  def due_date_from_terms
+    days = self.class.terms_days(payment_terms)
+    self.due_date = bill_date.to_date + days if days
   end
 
   def assign_bill_number
