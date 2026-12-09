@@ -92,10 +92,12 @@ class Api::V1::DealApprovalsController < ApplicationController
       closed_at: @deal.try(:won_at),
       gl_preview: gl_preview_for(@deal),
       # Top-level editable financials so the modal's fromDeal() hydrates on first open
-      # (it reads these flat, not from `editable`). unit_cost falls back to the home line
-      # item cost mirror so closed deals whose home_cost wasn't snapshotted still show it.
+      # (it reads these flat, not from `editable`). unit_cost is the home cost approval
+      # will post (Deal#vehicle_landed_cost, the same figure closing_lines relieves), so
+      # a closed deal whose home_cost was never snapshotted shows the home's cost
+      # instead of 0.
       selling_price: @deal.try(:selling_price),
-      unit_cost: (@deal.try(:home_cost).presence || @deal.try(:unit_cost)),
+      unit_cost: approval_home_cost(@deal),
       reconditioning_cost: @deal.try(:reconditioning_cost),
       floor_plan_interest: @deal.try(:floor_plan_interest),
       delivery_setup_cost: @deal.try(:delivery_setup_cost),
@@ -114,6 +116,10 @@ class Api::V1::DealApprovalsController < ApplicationController
     if @deal.update(deal_update_params)
       service = Accounting::DealAccountingService.new(@deal)
       summary = service.profitability_summary
+      # Gross and net are worked out here from the saved deal, the same way the
+      # closing entry costs it, never taken from the browser's own arithmetic.
+      @deal.update_columns(front_gross: summary[:front_gross], total_gross: summary[:total_gross],
+                           net_deal_profit: summary[:net_profit])
 
       # Return full deal data so the modal can re-hydrate all fields
       contact = @deal.try(:contact)
@@ -143,7 +149,7 @@ class Api::V1::DealApprovalsController < ApplicationController
         city_tax_rate: @deal.try(:city_tax_rate),
         total_tax_amount: @deal.try(:total_tax_amount),
         commission_amount: @deal.try(:commission_amount),
-        unit_cost: @deal.try(:home_cost) || @deal.try(:unit_cost),
+        unit_cost: approval_home_cost(@deal),
         reconditioning_cost: @deal.try(:reconditioning_cost),
         floor_plan_interest: @deal.try(:floor_plan_interest),
         delivery_setup_cost: @deal.try(:delivery_setup_cost),
@@ -612,7 +618,7 @@ class Api::V1::DealApprovalsController < ApplicationController
       gl_posted_at: deal.try(:gl_posted_at)&.iso8601,
       # Financials — flat at top level for the FE table
       selling_price: deal.try(:selling_price),
-      unit_cost: deal.try(:unit_cost) || deal.try(:home_cost),
+      unit_cost: approval_home_cost(deal),
       front_gross: prof[:front_gross],
       back_gross: prof[:back_gross],
       total_gross: prof[:total_gross],
@@ -746,14 +752,19 @@ class Api::V1::DealApprovalsController < ApplicationController
       :selling_price, :home_cost, :unit_cost, :reconditioning_cost, :floor_plan_interest,
       :delivery_setup_cost, :pack_amount, :commission_amount, :commission, :delivery_state,
       :state_tax_rate, :county_tax_rate, :city_tax_rate, :total_tax_amount,
-      :front_gross, :total_gross, :net_deal_profit, :net_profit,
       :payment_type, :lender_name, :financed_amount, :delivery_date, :down_payment_due_date
     )
-    # Map aliases: unit_cost → home_cost, commission → commission_amount, net_profit → net_deal_profit
+    # Map aliases: unit_cost to home_cost, commission to commission_amount. Front
+    # gross, total gross and net profit are derived; update works them out itself.
     permitted[:home_cost] = permitted.delete(:unit_cost) if permitted.key?(:unit_cost) && !permitted.key?(:home_cost)
     permitted[:commission_amount] = permitted.delete(:commission) if permitted.key?(:commission) && !permitted.key?(:commission_amount)
-    permitted[:net_deal_profit] = permitted.delete(:net_profit) if permitted.key?(:net_profit)
     permitted
+  end
+
+  # The home cost approval posts to cost of goods (closing_lines reads
+  # vehicle_landed_cost), so the review shows and edits the figure that will post.
+  def approval_home_cost(deal)
+    deal.respond_to?(:vehicle_landed_cost) ? deal.vehicle_landed_cost : (deal.try(:home_cost) || deal.try(:unit_cost))
   end
 
   # Books the deal's commission (Accounting::DealCommissionAccrual), the same
