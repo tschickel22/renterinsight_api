@@ -31,14 +31,24 @@ class BankReconciliationService
     rec_item.bank_reconciliation.reload
   end
 
-  def clear_all(reconciliation)
-    reconciliation.bank_reconciliation_items.update_all(cleared: true)
+  # item_ids limits the change to the rows the user can see (the screen's
+  # tab, search, dates and Show filter). Without it every item changes.
+  def clear_all(reconciliation, item_ids: nil)
+    items_for(reconciliation, item_ids).update_all(cleared: true)
     reconciliation.recalculate!
   end
 
-  def unclear_all(reconciliation)
-    reconciliation.bank_reconciliation_items.update_all(cleared: false)
+  def unclear_all(reconciliation, item_ids: nil)
+    items_for(reconciliation, item_ids).update_all(cleared: false)
     reconciliation.recalculate!
+  end
+
+  # Adds entries posted or back-dated into the statement period after the
+  # reconciliation was started, so they can be ticked without starting over.
+  def sync_items(reconciliation)
+    return unless reconciliation.in_progress?
+
+    populate_items(reconciliation, reconciliation.bank_account, reconciliation.statement_date)
   end
 
   def complete(reconciliation, user)
@@ -108,6 +118,7 @@ class BankReconciliationService
              amount: amount.abs,
              memo: "Reconciliation adjustment: #{memo}",
              entry_date: reconciliation.statement_date,
+             location_id: reconciliation.bank_account.location_id,
              posted_by: user
            )
          else
@@ -117,6 +128,7 @@ class BankReconciliationService
              amount: amount.abs,
              memo: "Reconciliation adjustment: #{memo}",
              entry_date: reconciliation.statement_date,
+             location_id: reconciliation.bank_account.location_id,
              posted_by: user
            )
          end
@@ -138,6 +150,11 @@ class BankReconciliationService
   end
 
   private
+
+  def items_for(reconciliation, item_ids)
+    items = reconciliation.bank_reconciliation_items
+    item_ids.nil? ? items : items.where(id: Array(item_ids))
+  end
 
   def populate_items(reconciliation, bank_account, statement_date)
     bank_gl_account_id = bank_account.chart_of_account_id
@@ -163,6 +180,7 @@ class BankReconciliationService
       )
       .where('journal_entries.entry_date <= ?', statement_date)
       .where.not(id: cleared_line_ids)
+      .where.not(id: reconciliation.bank_reconciliation_items.select(:journal_entry_line_id))
       .includes(journal_entry: :posted_by)
 
     uncleared_lines.find_each do |line|
