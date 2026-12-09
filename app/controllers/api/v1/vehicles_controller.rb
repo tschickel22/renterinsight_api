@@ -13,6 +13,10 @@ module Api
       # explicit null in the request persists as NULL instead of being skipped. Everything
       # else keeps the "skip nil" behavior so partial updates (CSV import, single-field
       # patches) never wipe untouched columns. Keep this to user-clearable numeric fields.
+      # Media links the edit form can empty to remove (Tom, 2026-12-09: removing
+      # a home's video and saving kept the video).
+      CLEARABLE_MEDIA_LINKS = %i[video_url virtual_tour_url matterport_url].freeze
+
       NULLABLE_INLINE_FIELDS = %i[
         dealer_cost freight_cost pdi_cost total_cost
         holdback_amount target_gross minimum_price
@@ -445,6 +449,8 @@ module Api
           end
           return
         end
+
+        params_to_update = Vehicles::ImageUrlGuard.keep_full_urls(@vehicle, params_to_update)
 
         if @vehicle.update(params_to_update)
           if @vehicle.champion_sourced?
@@ -1911,6 +1917,10 @@ module Api
         field_mappings.each do |camel, snake|
           if raw_params[camel].present?
             transformed[snake] = raw_params[camel]
+          elsif CLEARABLE_MEDIA_LINKS.include?(snake) && raw_params.key?(camel)
+            # Sent empty on purpose (the X beside the video): remove it. Left
+            # out of the request, it is untouched as before.
+            transformed[snake] = nil
           end
         end
         
