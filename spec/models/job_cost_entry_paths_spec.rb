@@ -29,7 +29,7 @@ RSpec.describe 'Job cost from every entry path' do
 
   def recurring!(credit_account)
     company.recurring_journal_entries.create!(
-      name: 'Skid steer', frequency: 'monthly', next_run_date: Date.current, is_active: true,
+      name: 'Skid steer', frequency: 'monthly', next_run_date: company.today, is_active: true,
       template_lines: [
         { 'chart_of_account_id' => rental.id, 'debit_amount' => 300, 'credit_amount' => 0, 'project_id' => project.id },
         { 'chart_of_account_id' => credit_account.id, 'debit_amount' => 0, 'credit_amount' => 300 }

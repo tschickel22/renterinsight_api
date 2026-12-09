@@ -92,9 +92,11 @@ module Accounting
       AccountingSettings.find_by(company_id: @company.id)&.accounting_method.presence || 'accrual'
     end
 
-    # A run dated before today has not happened: nothing runs these on its
-    # own yet, so it waits for someone to press Run. It stays on the list,
-    # first, marked overdue, instead of reading as upcoming (outline issue 8).
+    # Templates with Auto-post on post themselves each morning
+    # (RecurringEntriesJob); the rest wait for someone to press Generate now.
+    # A run dated before the company's today has not happened, so it stays on
+    # the list, first, marked overdue (outline issue 8), with the reason when
+    # a run tried and could not post (a closed month, a missing account).
     def upcoming_recurring
       bills = @company.try(:recurring_bills)&.active&.order(:next_due_date)&.limit(5) || []
       rjes = @company.recurring_journal_entries.active.order(:next_run_date).limit(5)
@@ -106,8 +108,11 @@ module Accounting
     end
 
     def recurring_row(type, record, due_date, amount: nil)
+      @today ||= @company.today
       row = { type: type, id: record.id, name: record.name, due_date: due_date,
-              overdue: due_date.present? && due_date < Date.current }
+              overdue: due_date.present? && due_date < @today,
+              auto_post: !!record.auto_post,
+              problem: record.last_run_error.is_a?(Hash) ? record.last_run_error['message'] : nil }
       row[:amount] = amount if type == 'bill'
       row
     end

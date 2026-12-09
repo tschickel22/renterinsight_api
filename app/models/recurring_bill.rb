@@ -23,81 +23,52 @@ class RecurringBill < ApplicationRecord
   scope :due, -> { where('next_due_date <= ?', Date.current) }
   scope :ordered, -> { order(:next_due_date) }
 
-  attr_reader :last_error
+  include RecurringSchedule
+  SCHEDULE_COLUMN = :next_due_date
 
-  # `force: true` skips the date check — used by the "Generate now" UI button.
-  # The scheduled RecurringBillsJob still calls without force.
-  def generate_entry!(force: false)
-    return false_with_reason(:inactive, 'Template is inactive') unless is_active?
-    unless force || next_due_date <= Date.current
-      return false_with_reason(:not_due,
-        "Not due until #{next_due_date.strftime('%b %-d, %Y')}",
-        next_due_date: next_due_date)
-    end
-
-    settings = AccountingSettings.for_company(company)
-    posting_service = Accounting::ManualPostingService.new(company)
-    entry_date = force && next_due_date > Date.current ? Date.current : next_due_date
-
-    je = if posting_type == 'ap'
-           ap_account = payment_account || settings.default_ap_account
-           return false_with_reason(:no_ap_account, 'No AP account configured') unless ap_account
-
-           posting_service.post_simple!(
-             debit_account: expense_account,
-             credit_account: ap_account,
-             amount: amount,
-             memo: memo.presence || "Recurring: #{name}",
-             entry_date: entry_date,
-             source_entity: self,
-             location_id: location_id,
-             department: department,
-             contact_id: contact_id
-           )
-         else
-           bank = company.chart_of_accounts.where(sub_type: 'bank', is_active: true).order(:account_number).first
-           return false_with_reason(:no_bank_account, 'No bank account configured') unless bank
-
-           posting_service.post_simple!(
-             debit_account: expense_account,
-             credit_account: bank,
-             amount: amount,
-             memo: memo.presence || "Recurring: #{name}",
-             entry_date: entry_date,
-             source_entity: self,
-             location_id: location_id,
-             department: department,
-             contact_id: contact_id
-           )
-         end
-
-    if je
-      advance_next_due_date!
-      update!(last_generated_at: Time.current, generated_count: (generated_count || 0) + 1)
-      je
-    else
-      false_with_reason(:posting_failed, 'Failed to generate entry')
-    end
-  end
+  # Generate now and the morning job both run through generate_entry!
+  # (RecurringSchedule): locking, the due check, closed months, the
+  # occurrence key and moving the next date on all live there.
 
   private
 
-  def false_with_reason(code, message, **extra)
-    @last_error = { code: code.to_s, message: message, **extra }
+  def generation_refusal
     nil
   end
 
-  def advance_next_due_date!
-    new_date = case frequency
-               when 'monthly' then next_due_date + 1.month
-               when 'quarterly' then next_due_date + 3.months
-               when 'yearly' then next_due_date + 1.year
-               end
+  def post_occurrence(entry_date)
+    credit_account =
+      if posting_type == 'ap'
+        payment_account || AccountingSettings.for_company(company).default_ap_account ||
+          (return false_with_reason(:no_ap_account, 'No AP account configured'))
+      else
+        company.chart_of_accounts.where(sub_type: 'bank', is_active: true).order(:account_number).first ||
+          (return false_with_reason(:no_bank_account, 'No bank account configured'))
+      end
 
-    if end_date.present? && new_date > end_date
-      update!(is_active: false, next_due_date: nil)
-    else
-      update!(next_due_date: new_date)
-    end
+    posting_service = Accounting::ManualPostingService.new(company)
+    je = posting_service.post_simple!(
+      debit_account: expense_account,
+      credit_account: credit_account,
+      amount: amount,
+      memo: memo.presence || "Recurring: #{name}",
+      entry_date: entry_date,
+      source_entity: self,
+      location_id: location_id,
+      department: department,
+      contact_id: contact_id
+    )
+    je || false_with_reason(:posting_failed, posting_service.last_error_message || 'Failed to generate entry')
+  end
+
+  # next_due_date cannot be blank, so an ended bill keeps its last date and
+  # stops being active. (It used to blank the date, which failed and rolled
+  # back the final run.)
+  def finish_schedule!(next_date)
+    update!(is_active: false, next_due_date: next_date)
+  end
+
+  def stamp_generated!
+    update!(last_generated_at: Time.current, generated_count: (generated_count || 0) + 1)
   end
 end
