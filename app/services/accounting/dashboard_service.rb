@@ -44,10 +44,11 @@ module Accounting
 
     def monthly_pnl_trend
       pnl_service = Reports::ProfitAndLossReportService.new(@company)
+      basis = report_basis
       (0..5).map do |months_ago|
         start_d = (Date.current - months_ago.months).beginning_of_month
         end_d = start_d.end_of_month
-        pnl = pnl_service.generate(start_date: start_d, end_date: end_d, location_id: @location_id)
+        pnl = pnl_service.generate(start_date: start_d, end_date: end_d, location_id: @location_id, basis: basis)
         {
           month: start_d.strftime('%b %Y'),
           revenue: pnl[:total_revenue],
@@ -85,14 +86,31 @@ module Accounting
       end
     end
 
+    # The company's Accounting Method (Settings), as the P&L report uses when
+    # no basis is asked for. The trend used to be accrual whatever the setting
+    # (outline issue 6). find_by: a dashboard read should not create the row.
+    def report_basis
+      AccountingSettings.find_by(company_id: @company.id)&.accounting_method.presence || 'accrual'
+    end
+
+    # A run dated before today has not happened: nothing runs these on its
+    # own yet, so it waits for someone to press Run. It stays on the list,
+    # first, marked overdue, instead of reading as upcoming (outline issue 8).
     def upcoming_recurring
       bills = @company.try(:recurring_bills)&.active&.order(:next_due_date)&.limit(5) || []
       rjes = @company.recurring_journal_entries.active.order(:next_run_date).limit(5)
 
       upcoming = []
-      bills.each { |b| upcoming << { type: 'bill', name: b.name, amount: b.amount, due_date: b.next_due_date } }
-      rjes.each { |r| upcoming << { type: 'recurring_je', name: r.name, due_date: r.next_run_date } }
+      bills.each { |b| upcoming << recurring_row('bill', b, b.next_due_date, amount: b.amount) }
+      rjes.each { |r| upcoming << recurring_row('recurring_je', r, r.next_run_date) }
       upcoming.sort_by { |u| u[:due_date] || Date.new(9999, 1, 1) }.first(10)
+    end
+
+    def recurring_row(type, record, due_date, amount: nil)
+      row = { type: type, id: record.id, name: record.name, due_date: due_date,
+              overdue: due_date.present? && due_date < Date.current }
+      row[:amount] = amount if type == 'bill'
+      row
     end
   end
 end
