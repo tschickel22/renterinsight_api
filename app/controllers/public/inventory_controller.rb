@@ -821,6 +821,15 @@ class Public::InventoryController < ApplicationController
   # The one link worth showing, in the order a dealer would choose it: a
   # Matterport walkthrough beats a generic 360 embed, which beats the legacy
   # column kept from an older import.
+  def videos_for(vehicle)
+    list = vehicle.try(:videos)
+    list = JSON.parse(list) if list.is_a?(String)
+    extra = Array(list).filter_map { |v| (v.is_a?(Hash) ? (v['url'] || v[:url]) : v).to_s.strip.presence }
+    ([vehicle.video_url.to_s.strip.presence] + extra).compact.uniq
+  rescue JSON::ParserError
+    [vehicle.video_url.presence].compact
+  end
+
   def tour_url_for(vehicle)
     [vehicle.matterport_url, vehicle.virtual_tour_url, vehicle.try(:virtual_tour),
      catalog_media(vehicle)['matterport_url']].find(&:present?)
@@ -1101,6 +1110,10 @@ class Public::InventoryController < ApplicationController
       # What a visitor should actually be sent to, already resolved.
       tour_url: tour_url_for(vehicle),
       video_url: vehicle.video_url,
+      # Every video on the home: the main one and any added to its list (the
+      # RV form keeps several). The website plays uploaded files in its
+      # gallery and links the rest.
+      videos: videos_for(vehicle),
       floor_plan_images: display_floor_plans(vehicle),
       
       # Identifiers
