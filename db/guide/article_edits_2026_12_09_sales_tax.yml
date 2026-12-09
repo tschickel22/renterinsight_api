@@ -1,0 +1,26 @@
+# Help text for the Florida sales tax changes of 2026-12-09 (Easy Homesource,
+# Tom asked): the Items not taxed list matches more forgivingly and applies
+# however a line is added, Re-apply this list to open deals, Split on the
+# Deal Sheet, the Modular, installed by dealer rate, and the county looked up
+# when the tax is shown.
+# Applied by migration 20261209210000 to the live article (production copies
+# article edits from staging) and to db/guide/sales_tax_articles.yml. Each
+# edit is an exact replacement and is skipped when its old text is gone.
+
+- slug: sales-tax-settings
+  old: |-
+    - **Rate by kind of home.** Fill in a rate only for a kind of home taxed differently from the state rate: HUD-code home, Modular home or Park model. Blank uses the state rate. Florida taxes a modular home sold without installation, or a park model, at 6%.
+  new: |-
+    - **Rate by kind of home.** Fill in a rate only for a kind of home taxed differently from the state rate: HUD-code home, Modular home, Modular, installed by dealer, or Park model. Blank uses the state rate. Florida taxes a modular home sold without installation, or a park model, at 6%, and a modular home the dealer installs at 0%. On a deal for a modular home, tick **Modular, installed by dealer** in the **Deliver to** block to use that rate. A kind of home taxed at 0 pays no county tax either.
+- slug: sales-tax-settings
+  old: |-
+    - **Items not taxed.** Pick the add-ons, fees and dealer options the state does not tax, from your own lists, or type a word like porch. When one is added to a deal it starts as **No tax**. The rep can still switch any line.
+  new: |-
+    - **Items not taxed.** Pick the add-ons, fees and dealer options the state does not tax, from your own lists, or type a word like porch. A line on a deal matches when its name has every word of the entry, whatever the capitals, punctuation or words in brackets: **Porch** also covers **Front Porch** and **Porches**, and **Dirt Pad (loads)** covers **Dirt Pad (2 loads)**. A matching line starts as **No tax** however it is added: typed on the Deal Sheet, picked as an add-on, added under Products, or made by a split. The rep can still switch any line, and a line the rep switched keeps their choice.
+    - **Re-apply this list to open deals.** Changing the list does not change deals already started. Press this to see, deal by deal and line by line, what would change and how much the tax goes up or down, then apply it. Won, posted and signed deals, and deals out for signature, are left as they are, and the preview says why.
+    - **Split.** A line that mixes taxed and untaxed work, such as one **Site Work** line, can be broken up on the Deal Sheet: press **Split** on the line, and give each piece a name, price and cost. The pieces must add up to the line, and a name on the list starts as **No tax**.
+- slug: sales-tax-settings
+  old: |-
+    Every home sale is taxed from its **Deliver to**: where the buyer takes the home, the homesite address, and the homesite's county. The same block is on the Deal Sheet, Edit Deal, quotes and invoices. See [How it works: sales tax on deals and invoices](how-it-works-sales-tax).
+  new: |-
+    Every home sale is taxed from its **Deliver to**: where the buyer takes the home, the homesite address, and the homesite's county. The same block is on the Deal Sheet, Edit Deal, quotes and invoices. Put the street, city and ZIP in their own boxes: the county is looked up from the ZIP each time the deal's tax is shown, so it fills in by itself. A county someone picked by hand stays. See [How it works: sales tax on deals and invoices](how-it-works-sales-tax).
