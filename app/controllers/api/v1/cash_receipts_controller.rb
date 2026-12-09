@@ -59,14 +59,62 @@ class Api::V1::CashReceiptsController < ApplicationController
     render json: cash_receipt_detail_json(cr)
   end
 
-  # GET /api/v1/cash_receipts/open_invoices?account_id=X
+  # GET /api/v1/cash_receipts/customers?search=X
+  # Who Receive Payment can take money from. It used to list CRM accounts at
+  # the header location only, so an invoice sent to a contact with no account
+  # (every deal invoice), to an account at another location, or to a
+  # manufacturer could not be paid here. Everyone who owes on an open invoice
+  # comes first (the same invoices open_invoices lists); accounts with nothing
+  # owed follow, since a customer can pay ahead.
+  def customers
+    return unless authorize_action!('accounting', 'read')
+
+    term = params[:search].to_s.strip
+    payers = {}
+    invoices = open_invoice_scope.includes(contact: :account).limit(1000).to_a
+    # Loaded by id, not a polymorphic preload: only these two kinds pay.
+    ids_of = ->(type) { invoices.select { |i| i.recipient_type == type }.map(&:recipient_id).compact.uniq }
+    recipients = {
+      'Account' => @company.accounts.where(id: ids_of.('Account')).index_by(&:id),
+      'Manufacturer' => Manufacturer.where(id: ids_of.('Manufacturer')).index_by(&:id)
+    }
+    invoices.each do |inv|
+      payer = invoice_payer(inv, recipients[inv.recipient_type]&.[](inv.recipient_id))
+      next unless payer
+
+      entry = (payers[payer[:key]] ||= payer.merge(openBalance: 0.to_d, openInvoices: 0))
+      entry[:openBalance] += inv.amount_due.to_d
+      entry[:openInvoices] += 1
+    end
+
+    list = payers.values
+    list = list.select { |p| p[:name].to_s.downcase.include?(term.downcase) } if term.present?
+    list = list.sort_by { |p| p[:name].to_s.downcase }
+
+    accounts = @company.accounts.where(is_deleted: [false, nil]).for_current_location
+    accounts = accounts.where('accounts.name ILIKE ?', "%#{ActiveRecord::Base.sanitize_sql_like(term)}%") if term.present?
+    accounts.order(:name).limit(25).each do |a|
+      next if payers.key?("account:#{a.id}")
+
+      list << { key: "account:#{a.id}", type: 'account', id: a.id, name: a.name, openBalance: 0.to_d, openInvoices: 0 }
+    end
+
+    render json: list.first(60).map { |p| p.merge(openBalance: p[:openBalance].to_f) }
+  end
+
+  # GET /api/v1/cash_receipts/open_invoices?account_id=X (or contact_id, manufacturer_id)
   def open_invoices
     return unless authorize_action!('accounting', 'read')
 
-    invoices = @company.invoices
-      .where(is_deleted: [false, nil])
-      .where(status: %w[sent viewed partial overdue])
-      .where('amount_due > 0')
+    invoices = open_invoice_scope
+
+    if params[:manufacturer_id].present?
+      invoices = invoices.where(recipient_type: 'Manufacturer', recipient_id: params[:manufacturer_id].to_i)
+    elsif params[:account_id].present? || params[:contact_id].present?
+      # A manufacturer pays the invoices sent to it (warranty work), not the
+      # customer named on them.
+      invoices = invoices.where("recipient_type IS NULL OR recipient_type <> 'Manufacturer'")
+    end
 
     if params[:account_id].present?
       account_id = params[:account_id].to_i
@@ -166,6 +214,29 @@ class Api::V1::CashReceiptsController < ApplicationController
   end
 
   private
+
+  def open_invoice_scope
+    @company.invoices
+      .where(is_deleted: [false, nil])
+      .where(status: %w[sent viewed partial overdue])
+      .where('amount_due > 0')
+  end
+
+  # Who pays an invoice, as open_invoices finds it: the account it was sent
+  # to, the manufacturer it was sent to, the contact's account, or the
+  # contact when they have no account.
+  def invoice_payer(inv, recipient)
+    if inv.recipient_type == 'Account' && recipient
+      { key: "account:#{recipient.id}", type: 'account', id: recipient.id, name: recipient.name }
+    elsif inv.recipient_type == 'Manufacturer' && recipient
+      { key: "manufacturer:#{recipient.id}", type: 'manufacturer', id: recipient.id, name: recipient.name }
+    elsif inv.contact&.account
+      { key: "account:#{inv.contact.account.id}", type: 'account', id: inv.contact.account.id, name: inv.contact.account.name }
+    elsif inv.contact
+      name = inv.contact.full_name.presence || inv.contact.try(:email) || "Contact #{inv.contact.id}"
+      { key: "contact:#{inv.contact.id}", type: 'contact', id: inv.contact.id, name: name }
+    end
+  end
 
   def cash_receipt_params
     params.require(:cash_receipt).permit(
