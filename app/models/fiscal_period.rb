@@ -49,8 +49,12 @@ class FiscalPeriod < ApplicationRecord
     return unless closed?
     update!(status: 'open', closed_at: nil, closed_by: nil)
 
+    # Reversals of voided entries are locked when they are made and stay
+    # locked: reopening a month must not let one be edited or voided.
+    reversal_ids = company.journal_entries.where.not(reversed_by_id: nil).select(:reversed_by_id)
     company.journal_entries
       .where(fiscal_year: fiscal_year, fiscal_period: period_number)
+      .where.not(id: reversal_ids)
       .update_all(locked: false)
   end
 
