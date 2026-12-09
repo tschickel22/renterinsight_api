@@ -38,12 +38,14 @@ module Tax
     end
 
     # The tax result for the deal's lines as they stand (Tax::DealTax#call).
-    def result
+    # untaxed: { deal_product_id => true/false } to work out the tax as if
+    # those lines were (un)taxed, writing nothing (Tax::NoTaxReapply's preview).
+    def result(untaxed: nil)
       # The county from the address the state's rule names, unless the rep picked one.
-      Tax::CountyLookup.sync!(@deal) if applies?
+      Tax::CountyLookup.sync!(@deal) if applies? && untaxed.nil?
       lines = @deal.deal_products.reload.to_a
       home = @deal.home_line_item
-      taxed = lines.reject { |dp| untaxed?(dp) }.sum { |dp| net(dp) }
+      taxed = lines.reject { |dp| untaxed&.key?(dp.id) ? untaxed[dp.id] : untaxed?(dp) }.sum { |dp| net(dp) }
       Tax::DealTax.new(deal: @deal, selling_price: [taxed, 0].max, trade: @deal.try(:trade_allowance) || 0,
                        cost_basis: @deal.try(:landed_cost) || 0,
                        used: (home && @deal.try(:vehicle))&.condition.to_s.casecmp?('used')).call

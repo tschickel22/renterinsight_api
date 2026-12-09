@@ -74,6 +74,26 @@ class Api::V1::AccountingSettingsController < ApplicationController
     render json: { items: items }
   end
 
+  # GET  /api/v1/accounting_settings/no_tax_reapply?state=FL   what re-applying the list would change
+  # POST /api/v1/accounting_settings/no_tax_reapply { state, deal_ids } do it, for the deals the preview showed
+  # The state's Items not taxed list, brought to its open deals on purpose
+  # (Tax::NoTaxReapply): deal by deal and line by line, with the tax change,
+  # and the deals left alone (won, posted, signed or out for signature) and why.
+  def no_tax_reapply_preview
+    return unless authorize_action!('accounting', 'update')
+    return render(json: { error: 'state is required' }, status: :unprocessable_entity) if params[:state].blank?
+
+    render json: Tax::NoTaxReapply.new(@company, params[:state]).preview
+  end
+
+  def no_tax_reapply
+    return unless authorize_action!('accounting', 'update')
+    return render(json: { error: 'state is required' }, status: :unprocessable_entity) if params[:state].blank?
+
+    ids = params.key?(:deal_ids) ? Array(params[:deal_ids]).map(&:to_i) : nil
+    render json: Tax::NoTaxReapply.new(@company, params[:state]).apply!(deal_ids: ids)
+  end
+
   private
 
   # Read gate for accounting settings. Either accounting:read (Finance /

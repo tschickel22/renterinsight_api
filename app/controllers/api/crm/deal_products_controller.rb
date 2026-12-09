@@ -51,6 +51,8 @@ module Api
       def create
         attrs = deal_product_params
         vehicle_id = extract_vehicle_id_from_attrs(attrs)
+        # A line the state's Items not taxed list names starts untaxed (Tax::NoTaxList).
+        attrs = Tax::NoTaxList.products_attrs(@deal, attrs.to_h, Tax::NoTaxList.snapshot(@deal))
 
         ActiveRecord::Base.transaction do
           product = @deal.deal_products.build(attrs)
@@ -97,6 +99,10 @@ module Api
         vehicle_ids_in_batch = []
         replace = ActiveModel::Type::Boolean.new.cast(params[:replace])
         changed_elsewhere = false
+        # The lines as they were, so only a line new to the deal takes the
+        # state's Items not taxed list (Tax::NoTaxList).
+        prior = Tax::NoTaxList.snapshot(@deal)
+        taxing_state = Tax::DealTax.taxing_state(@deal)
 
         ActiveRecord::Base.transaction do
           # A page that says which copy it holds is refused when that copy is
@@ -124,6 +130,7 @@ module Api
           products_data.each_with_index do |product_params, index|
             transformed = transform_unified_item(product_params)
             vehicle_id = extract_vehicle_id_from_item(product_params, transformed)
+            transformed = Tax::NoTaxList.products_attrs(@deal, transformed, prior, state: taxing_state)
             product = @deal.deal_products.build(transformed)
             apply_vehicle_cost_default!(product, vehicle_id) unless transformed.key?(:cost)
 

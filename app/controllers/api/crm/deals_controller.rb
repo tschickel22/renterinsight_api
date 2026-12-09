@@ -309,8 +309,17 @@ module Api
       def sales_tax
         return unless authorize_action!('deals', 'read')
 
+        # The county from the address, worked out again now (E119): a deal
+        # whose address changed since it was last taxed shows today's county.
+        # A won or posted deal keeps the county and tax it closed with.
+        unless @deal.cost_snapshotted?
+          before = @deal.tax_county
+          Tax::CountyLookup.sync!(@deal)
+          Tax::DealLines.refresh!(@deal.reload) if @deal.tax_county.to_s != before.to_s
+        end
         lines = Tax::DealLines.new(@deal)
         home_sale = Tax::DealTax.home_sale?(@deal)
+        home_type = Tax::DealTax.home_type_of(Tax::DealTax.home_of(@deal))
         # A deal with a Deal Sheet: the sheet's own figures.
         tax = if @deal.home_build then @deal.home_build.totals.to_h['tax']&.deep_symbolize_keys
               elsif home_sale then lines.result.except(:rules)
@@ -321,7 +330,10 @@ module Api
                        county_lookup: lookup.needed? ? lookup.call : nil, county_from: lookup.preferred,
                        county_choices: tax&.dig(:county, :choices) || [], tax: tax,
                        # The Deliver to block: where the buyer takes the home and the site's county.
-                       deliver_to: Tax::DeliverTo.for(@deal) }
+                       deliver_to: Tax::DeliverTo.for(@deal),
+                       # A modular home: the rep says whether the dealer installs it (its own rate).
+                       modular: home_type == 'modular', modular_installed: Tax::DealTax.modular_installed?(@deal),
+                       won: @deal.cost_snapshotted? }
       end
 
       # GET /api/crm/deals/:id/max_advance
@@ -520,6 +532,16 @@ module Api
             return render json: { error: e.message }, status: :unprocessable_entity
           end
           attrs = attrs.merge(sale_details: @deal.sale_details.to_h.merge('county' => site_county).compact)
+        end
+        # Installed by the dealer, on a modular home: kept with the sale details, it sets the tax rate.
+        if attrs.key?(:modular_installed)
+          installed = ActiveModel::Type::Boolean.new.cast(attrs.delete(:modular_installed)) == true
+          if @deal.cost_snapshotted? && installed != Tax::DealTax.modular_installed?(@deal)
+            return render json: { error: 'This deal is won, so its tax is what it closed with.' }, status: :conflict
+          end
+
+          details = (attrs[:sale_details] || @deal.sale_details).to_h
+          attrs = attrs.merge(sale_details: installed ? details.merge('modular_installed' => true) : details.except('modular_installed'))
         end
         if @deal.update(attrs)
           # Where the home goes and the buyer's county decide the tax (E119).
@@ -913,6 +935,8 @@ module Api
           # The buyer's county, for county tax (E119); where the buyer takes the
           # home and the homesite's county (the Deliver to block)
           :tax_county, :delivery_point, :site_county,
+          # A modular home the dealer installs: its own tax rate (Tax::DealTax.type_rate)
+          :modular_installed,
           # Custom fields (JSONB column - merged in update action, never replaced)
           custom_field_values: {}
           # NOTE: company_id is intentionally excluded - it should never change after creation

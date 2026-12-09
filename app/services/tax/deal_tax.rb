@@ -33,8 +33,10 @@ module Tax
       'county_from' => 'homesite'
     }.freeze
 
-    # The kinds of home a state can rate apart: HUD code, modular, park model.
-    HOME_TYPES = %w[hud modular park_model].freeze
+    # The kinds of home a state can rate apart: HUD code, modular, park model,
+    # and a modular home the dealer installs (modular_installed), which the
+    # rep marks on the deal (sale_details['modular_installed']).
+    HOME_TYPES = %w[hud modular modular_installed park_model].freeze
 
     # From Factory Direct's own quote desk (2026). Not tax advice: a dealer
     # confirms these with their accountant, and can change any of them.
@@ -48,8 +50,15 @@ module Tax
       # the first 5,000 of the price, and a modular home sold without
       # installation or a park model is taxed at 6%. The county table is the
       # dealer's, from Form DR-15DSS each January.
-      'FL' => { 'county_cap' => 5000, 'home_type_rates' => { 'modular' => 6.0, 'park_model' => 6.0 }, 'county_from' => 'buyer_home' }
+      # A modular home the dealer installs is an improvement to the buyer's
+      # land, not a sale of goods, so no sales tax is charged on it
+      # (Easy Homesource, 2026-12-09).
+      'FL' => { 'county_cap' => 5000, 'home_type_rates' => { 'modular' => 6.0, 'modular_installed' => 0.0, 'park_model' => 6.0 },
+                'county_from' => 'buyer_home' }
     }.freeze
+
+    HOME_TYPE_WORDS = { 'hud' => 'A HUD-code home', 'modular' => 'A modular home', 'park_model' => 'A park model',
+                        'modular_installed' => 'A modular home installed by the dealer' }.freeze
 
     def self.state_code(value)
       Truebuild::DealerFactories.state(value).presence
@@ -100,6 +109,35 @@ module Tax
       nil
     end
 
+    # The kind of home a deal sells, with the rep's "installed by dealer"
+    # choice on a modular home.
+    def self.home_type_for(deal)
+      type = home_type_of(home_of(deal))
+      type == 'modular' && modular_installed?(deal) ? 'modular_installed' : type
+    end
+
+    def self.modular_installed?(deal)
+      deal.respond_to?(:sale_details) && ActiveModel::Type::Boolean.new.cast(deal.sale_details.to_h['modular_installed']) == true
+    end
+
+    # The state rate for a kind of home, or nil for the state's own rate. A
+    # modular home the dealer installs takes its own rate when the dealer set
+    # one, else the state's default for it (Florida: 0), else the modular rate.
+    def self.type_rate(rules, state, type)
+      return nil if type.blank?
+
+      rates = rules['home_type_rates'].to_h.stringify_keys
+      own = rates[type]
+      return own.to_d unless own.nil? || own.to_s.strip.empty?
+      return nil unless type == 'modular_installed'
+
+      default = STATE_RULES.dig(state.to_s, 'home_type_rates', 'modular_installed')
+      return default.to_d unless default.nil?
+
+      modular = rates['modular']
+      modular.nil? || modular.to_s.strip.empty? ? nil : modular.to_d
+    end
+
     # The home a deal sells: the LIVE sheet's (its lot home, else the model's
     # building code), else the deal's home.
     def self.home_of(deal)
@@ -126,13 +164,12 @@ module Tax
       end
     end
 
-    # Whether a new line by this name starts untaxed in this state.
+    # Whether a new line by this name starts untaxed in this state (the
+    # forgiving match is Tax::NoTaxList's).
     def self.no_tax_item?(company, state, name)
       return false if state.blank? || name.blank?
 
-      words = Array(rules_for(company, state)['no_tax_items']).map { |w| w.to_s.downcase.squish }.reject(&:empty?)
-      label = name.to_s.downcase
-      words.any? { |w| label.include?(w) }
+      Tax::NoTaxList.listed?(company, state, name)
     end
 
     # selling_price: after discounts. trade: the trade-in allowance.
@@ -147,7 +184,7 @@ module Tax
       @home_sale = home_sale.nil? ? self.class.home_sale?(deal) : home_sale
       @state = state
       @county = county.nil? ? deal.try(:tax_county) : county
-      @home_type = home_type.nil? ? self.class.home_type_of(self.class.home_of(deal)) : home_type.presence
+      @home_type = home_type.nil? ? self.class.home_type_for(deal) : home_type.presence
       @price = selling_price.to_d
       @trade = trade.to_d
       @cost_basis = cost_basis.to_d
@@ -175,8 +212,11 @@ module Tax
         notes << "Using #{state}'s #{number(r)}% state rate. Set your rates in Accounting settings, Sales tax."
       end
       # The kind of home sets the state rate where the state says so.
-      type_rate = @home_type && rules['home_type_rates'].to_h[@home_type].presence
-      rates = rates.merge(state: type_rate.to_d) if type_rate
+      type_rate = self.class.type_rate(rules, state, @home_type)
+      rates = rates.merge(state: type_rate) if type_rate
+      # A kind of home the state does not tax (a rate of 0, like a modular
+      # home the dealer installs in Florida) pays no county tax either.
+      untaxed_kind = type_rate&.zero?
       # The county table, when the dealer keeps one, replaces the flat County %.
       rows = @home_sale ? self.class.county_rows(rules) : []
       county = nil
@@ -191,6 +231,10 @@ module Tax
         elsif county.nil?
           notes << "#{@county} has no rate of its own: #{state}'s county rate of #{number(@state_county_rate)}% applies."
         end
+      end
+      if untaxed_kind
+        rates = rates.merge(county: 0.to_d, city: 0.to_d)
+        notes << "#{HOME_TYPE_WORDS[@home_type] || 'This kind of home'} is not taxed in #{state} (Accounting settings, Home sale tax rules)."
       end
       rates = rates.merge(combined: rates[:state].to_d + rates[:county].to_d + rates[:city].to_d)
       rate = rates[:combined].to_d
