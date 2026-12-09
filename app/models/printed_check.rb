@@ -8,6 +8,9 @@ class PrintedCheck < ApplicationRecord
   belongs_to :vendor, optional: true
   belongs_to :bill, optional: true
   belongs_to :bill_payment, optional: true
+  # The account a check written by hand (Write Check) pays for. A check queued
+  # from a bill has none: the bill payment already posted it.
+  belongs_to :expense_account, class_name: 'ChartOfAccount', optional: true
 
   STATUS_QUEUED = 'queued'
   STATUS_PRINTED = 'printed'
@@ -47,11 +50,16 @@ class PrintedCheck < ApplicationRecord
   end
 
   def print!(check_number)
-    update!(
-      status: STATUS_PRINTED,
-      check_number: check_number,
-      printed_on: Date.current
-    )
+    transaction do
+      update!(
+        status: STATUS_PRINTED,
+        check_number: check_number,
+        # The dealer's calendar day: the server runs on UTC, so an evening
+        # print in Denver was dated the next day.
+        printed_on: company.today
+      )
+      post_written_check!
+    end
 
     if bank_account.check_number.to_i < check_number.to_i
       bank_account.update_column(:check_number, check_number.to_i)
@@ -76,6 +84,44 @@ class PrintedCheck < ApplicationRecord
   end
 
   private
+
+  # Write Check says the check posts to the books when it prints: debit the
+  # expense account picked on the check, credit the bank's ledger account.
+  # Checks queued from a bill never post here (the bill payment did), and a
+  # check with no expense account or a bank with no ledger account cannot.
+  def post_written_check!
+    return if journal_entry_id.present? || bill_payment_id.present? || bill_id.present?
+    return unless expense_account
+
+    bank_gl = bank_account.chart_of_account
+    return unless bank_gl
+
+    label = "Check #{check_number} to #{paid_to}"
+    je = company.journal_entries.create!(
+      entry_date: printed_on,
+      memo: [label, memo.presence].compact.join(': '),
+      source_type: 'auto',
+      source_entity: self,
+      posted_by: Current.user,
+      journal_entry_lines_attributes: [
+        {
+          chart_of_account_id: expense_account.id,
+          debit_amount: amount,
+          credit_amount: 0,
+          memo: label,
+          location_id: bank_account.location_id
+        },
+        {
+          chart_of_account_id: bank_gl.id,
+          debit_amount: 0,
+          credit_amount: amount,
+          memo: label,
+          location_id: bank_account.location_id
+        }
+      ]
+    )
+    update!(journal_entry: je)
+  end
 
   def check_number_unique
     return unless check_number.present?

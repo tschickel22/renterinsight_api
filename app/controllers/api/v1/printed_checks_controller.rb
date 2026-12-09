@@ -57,6 +57,12 @@ class Api::V1::PrintedChecksController < ApplicationController
                     status: :unprocessable_entity
     end
 
+    # The account the check is debited to when it prints (Write Check).
+    if check_params[:expense_account_id].present? &&
+       !@company.chart_of_accounts.where(account_type: 'expense').exists?(id: check_params[:expense_account_id])
+      return render json: { error: 'Expense account not found' }, status: :unprocessable_entity
+    end
+
     check = @company.printed_checks.build(check_params)
     check.status = PrintedCheck::STATUS_QUEUED
 
@@ -165,7 +171,7 @@ class Api::V1::PrintedChecksController < ApplicationController
 
   def check_params
     params.require(:printed_check).permit(
-      :bank_account_id, :paid_to, :amount, :memo, :description, :contact_id, :journal_entry_id
+      :bank_account_id, :paid_to, :amount, :memo, :description, :contact_id, :expense_account_id
     )
   end
 

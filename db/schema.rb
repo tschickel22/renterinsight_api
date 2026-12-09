@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.0].define(version: 2026_12_09_090000) do
+ActiveRecord::Schema[8.0].define(version: 2026_12_09_120000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
   enable_extension "vector"
@@ -6099,6 +6099,7 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_09_090000) do
     t.bigint "vendor_id"
     t.bigint "bill_id"
     t.bigint "bill_payment_id"
+    t.bigint "expense_account_id"
     t.index ["bank_account_id", "check_number"], name: "index_printed_checks_on_bank_account_id_and_check_number", unique: true, where: "(check_number IS NOT NULL)"
     t.index ["bank_account_id"], name: "index_printed_checks_on_bank_account_id"
     t.index ["bill_id"], name: "index_printed_checks_on_bill_id"
@@ -6106,6 +6107,7 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_09_090000) do
     t.index ["company_id", "status"], name: "index_printed_checks_on_company_id_and_status"
     t.index ["company_id"], name: "index_printed_checks_on_company_id"
     t.index ["contact_id"], name: "index_printed_checks_on_contact_id"
+    t.index ["expense_account_id"], name: "index_printed_checks_on_expense_account_id"
     t.index ["journal_entry_id"], name: "index_printed_checks_on_journal_entry_id"
     t.index ["vendor_id"], name: "index_printed_checks_on_vendor_id"
   end
