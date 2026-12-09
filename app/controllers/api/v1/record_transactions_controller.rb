@@ -197,5 +197,9 @@ class Api::V1::RecordTransactionsController < ApplicationController
     }, status: :created
   rescue DealPaymentService::Error, ArgumentError => e
     render json: { error: e.message }, status: :unprocessable_entity
+  rescue ActiveRecord::RecordInvalid => e
+    # A receipt whose journal entry cannot post (a closed period, say) no
+    # longer saves, so say why instead of answering with a server error.
+    render json: { error: e.record.errors.full_messages.to_sentence.presence || e.message }, status: :unprocessable_entity
   end
 end
