@@ -33,8 +33,19 @@ class Api::V1::BillsController < ApplicationController
 
     bills = bills.where(status: params[:status]) if params[:status].present?
 
-    if params[:start_date].present? && params[:end_date].present?
-      bills = bills.where(bill_date: params[:start_date]..params[:end_date])
+    # Either end of the bill date range works alone (a From date with no To
+    # date used to be ignored).
+    bills = bills.where(bill_date: params[:start_date]..) if params[:start_date].present?
+    bills = bills.where(bill_date: ..params[:end_date]) if params[:end_date].present?
+
+    # Paid in a date range: the bill's last payment still standing fell in it.
+    # Bills Paid (MTD) on the Bills and Payments Summary counts these, not
+    # every paid bill, and goes by the payment date, not the bill date.
+    if params[:paid_from].present? || params[:paid_to].present?
+      paid_ids = BillPayment.active.where(company_id: @company.id).group(:bill_id)
+      paid_ids = paid_ids.having('MAX(payment_date) >= ?', params[:paid_from].to_date) if params[:paid_from].present?
+      paid_ids = paid_ids.having('MAX(payment_date) <= ?', params[:paid_to].to_date) if params[:paid_to].present?
+      bills = bills.where(id: paid_ids.select(:bill_id))
     end
 
     if params[:vendor_id].present? || params[:supplier_id].present?
@@ -176,12 +187,27 @@ class Api::V1::BillsController < ApplicationController
     attrs = payment_params
     method = attrs[:payment_method].to_s
 
+    # Both accounts must be this company's: the payment posts against them.
+    if attrs[:bank_account_id].present? && !company_bank_accounts.exists?(id: attrs[:bank_account_id])
+      return render json: { error: 'Bank account not found' }, status: :unprocessable_entity
+    end
+    if attrs[:chart_of_account_id].present? && !@company.chart_of_accounts.exists?(id: attrs[:chart_of_account_id])
+      return render json: { error: 'Account not found' }, status: :unprocessable_entity
+    end
+
+    # A cash payment with no account posted nothing: the bill read Paid while
+    # Accounts Payable stayed owed in the books.
+    if method == 'cash' && attrs[:bank_account_id].blank? && attrs[:chart_of_account_id].blank?
+      return render json: { error: 'Choose the account the cash was paid from' },
+                    status: :unprocessable_entity
+    end
+
     if method == BillPayment::PAYMENT_METHOD_PRINT_CHECK
       if attrs[:bank_account_id].blank?
         return render json: { error: 'bank_account_id is required for print_check payments' },
                       status: :unprocessable_entity
       end
-      bank_account = BankAccount.find_by(id: attrs[:bank_account_id])
+      bank_account = company_bank_accounts.find_by(id: attrs[:bank_account_id])
       unless bank_account&.check_printing_enabled
         return render json: { error: 'Bank account does not have check printing enabled' },
                       status: :unprocessable_entity
@@ -298,7 +324,7 @@ class Api::V1::BillsController < ApplicationController
           else
             payment = bill.record_payment!(
               amount: bill.balance_due,
-              payment_date: Date.current,
+              payment_date: @company.today,
               payment_method: 'print_check',
               bank_account_id: bank_account.id,
               created_by: current_user
@@ -391,6 +417,15 @@ class Api::V1::BillsController < ApplicationController
     end
 
     permitted
+  end
+
+  # Bank accounts may carry company_id or belong only through their location.
+  # Mirrors PrintedChecksController#company_scoped_bank_accounts.
+  def company_bank_accounts
+    BankAccount
+      .joins('LEFT JOIN locations ON locations.id = bank_accounts.location_id')
+      .where('bank_accounts.company_id = ? OR locations.company_id = ?', @company.id, @company.id)
+      .where(is_deleted: [false, nil])
   end
 
   def payment_params
