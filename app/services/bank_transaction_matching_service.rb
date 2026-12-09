@@ -128,7 +128,7 @@ class BankTransactionMatchingService
           .where.not(matched_journal_entry_id: nil)
           .select(:matched_journal_entry_id)
       )
-      .where.not(id: BankReconciliationItem.select(:journal_entry_line_id))
+      .where.not(id: reconciled_line_ids)
 
     candidates = []
     je_lines.each do |line|
@@ -256,12 +256,20 @@ class BankTransactionMatchingService
                                       entry_date: (date - CHECK_DAYS_BEFORE.days)..(date + CHECK_DAYS_AFTER.days) })
             .where(matching_amount_condition(bank_transaction))
             .where.not(journal_entry_id: matched_je_ids(bank_transaction.bank_account_id))
-            .where.not(id: BankReconciliationItem.select(:journal_entry_line_id))
+            .where.not(id: reconciled_line_ids)
             .where('journal_entry_lines.journal_entry_id IN (?) OR journal_entry_lines.journal_entry_id IN (?)',
                    entry_ids.presence || [0], by_memo.select(:id))
 
     ids = lines.distinct.pluck(:journal_entry_id)
     ids.one? ? JournalEntry.find(ids.first) : nil
+  end
+
+  # Lines ticked in a completed reconciliation. A line that is only listed in
+  # an open reconciliation, ticked or not, can still be matched to the bank.
+  def reconciled_line_ids
+    BankReconciliationItem.joins(:bank_reconciliation)
+                          .where(cleared: true, bank_reconciliations: { company_id: @company.id, status: 'completed' })
+                          .select(:journal_entry_line_id)
   end
 
   def find_exact_matches(bank_transaction)
