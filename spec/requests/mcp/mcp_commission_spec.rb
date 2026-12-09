@@ -43,7 +43,7 @@ RSpec.describe 'MCP commission plan tools', :mcp, type: :request do
       expect(error).to be_falsey
       item = result['items'].first
       expect(item).to include('status' => 'current', 'assignment' => { 'kind' => 'company default' })
-      expect(item['components'].first).to include('pays' => '20.0% of Front gross', 'rate_percent' => 20.0)
+      expect(item['components'].first).to include('pays' => '20.0% of front gross', 'rate_percent' => 20.0)
       expect(item['url']).to end_with("/commissions/plans/#{company.commission_plans.first.id}")
     end
 

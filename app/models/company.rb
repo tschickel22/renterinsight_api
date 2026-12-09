@@ -809,6 +809,12 @@ class Company < ApplicationRecord
   def logo
     branding_settings&.dig('logo')
   end
+
+  # The public invoice page asks for it (GET /invoice/:token failed on every
+  # call without it, found 2026-12-09).
+  def logo_url
+    logo.presence || branding_settings&.dig('logo_url').presence
+  end
   
   # Use the same bank account for deposits and rent collections
   # If true, all payments go to operating account

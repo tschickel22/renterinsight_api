@@ -239,10 +239,14 @@ class Api::V1::CashReceiptsController < ApplicationController
 
     cr = @company.cash_receipts.not_deleted.find(params[:id])
 
-    # Void first if posted (reverses JE and invoice balances)
-    cr.void! if cr.status == CashReceipt::STATUS_POSTED
+    # A receipt on the books stays on the list: void it instead. Deleting used
+    # to void it and then hide it, which left the reversal in the ledger with
+    # no receipt to explain it (voids stay on the books, 2026-12-09).
+    if cr.journal_entry_id.present? || cr.status.in?([CashReceipt::STATUS_POSTED, CashReceipt::STATUS_VOIDED])
+      return render json: { error: 'This receipt is on the books, so it cannot be deleted. Void it instead; a voided receipt stays on the list as the record of the reversal.' },
+                    status: :unprocessable_entity
+    end
 
-    # Soft delete
     cr.update!(is_deleted: true)
     render json: { message: 'Cash receipt deleted' }
   end
