@@ -18,7 +18,7 @@ class BankTransactionMatchingService
       return
     end
 
-    if bank_transaction.withdrawal? && bank_transaction.reference_number.present?
+    if bank_transaction.withdrawal?
       check_match = find_by_check_number(bank_transaction)
       if check_match
         bank_transaction.match_to_journal_entry!(check_match, source: 'auto')
@@ -67,10 +67,29 @@ class BankTransactionMatchingService
 
   NEARBY_DAYS = 7
 
+  # Any unmatched entry for this amount and side on the bank's GL account
+  # within NEARBY_DAYS. QuickBooks history is left out, as in booked_entries.
+  def maybe_booked_entry(bank_transaction)
+    ids = find_fuzzy_matches(bank_transaction, days_range: NEARBY_DAYS)
+          .where('journal_entries.source_entity_type IS DISTINCT FROM ?', 'AccountingImport')
+          .select(:journal_entry_id)
+    JournalEntry.where(id: ids).order(:entry_date, :id).first
+  end
+
   # Why a rule should not post this line on its own, or nil.
   def hold_reason(bank_transaction)
     booked = booked_entries(bank_transaction)
     return BankTransaction::AlreadyBooked.new(booked).message if booked.any?
+
+    # booked_entries only takes entries it is sure of, because Categorize
+    # refuses on them. A rule posts with nobody looking, so any other entry
+    # for the same amount and side within a week (a journal entry typed by
+    # hand a day off, say) holds the line for a person to check.
+    maybe = maybe_booked_entry(bank_transaction)
+    if maybe
+      return "Entry #{maybe.entry_number} on #{maybe.entry_date&.strftime('%m/%d/%Y')} is for the same amount. " \
+             'If it records this transaction, match the line to it; otherwise categorize the line yourself.'
+    end
 
     project = bank_transaction.project
     vendor = bank_transaction.try(:vendor)
@@ -182,14 +201,67 @@ class BankTransactionMatchingService
     end
   rescue BankTransaction::PostingError => e
     Rails.logger.warn("[BankMatching] rule #{rule.id} could not post txn #{bank_transaction.id}: #{e.message}")
+    # Say why on the line, as a held line does, so it does not sit with its
+    # category filled in and no reason.
+    bank_transaction.update_columns(review_reason: e.message) if bank_transaction.persisted?
   end
 
+  # How far before the bank posts a check its entry may be dated (checks are
+  # often cashed weeks later), and after.
+  CHECK_DAYS_BEFORE = 180
+  CHECK_DAYS_AFTER = 3
+
+  # The check number on a withdrawal: the reference when it is all digits
+  # (statement imports put it there), else "CHECK 1047" in the description.
+  # A bank feed puts its own transaction id in the reference, which is not one.
+  def check_number_of(bank_transaction)
+    ref = bank_transaction.reference_number.to_s.strip
+    number = ref if ref.match?(/\A\d{1,10}\z/)
+    number ||= bank_transaction.description.to_s[/\bcheck\s*(?:no\.?|#)?\s*(\d{1,10})\b/i, 1]
+    number&.sub(/\A0+(?=\d)/, '')
+  end
+
+  # The one entry for this check: printed from this bank account, a bill paid
+  # by this check number from it, or a memo saying "Check 1047" (whole number,
+  # so 1047 does not take Check 10470). It must also credit this bank's GL
+  # account for exactly the amount, be dated near the line, and not be matched
+  # or reconciled already. Nothing when there is not exactly one.
   def find_by_check_number(bank_transaction)
-    JournalEntry
-      .excluding_void_pairs
-      .where(company_id: @company.id)
-      .where("memo ILIKE ?", "%check%#{bank_transaction.reference_number}%")
-      .first
+    number = check_number_of(bank_transaction)
+    return nil if number.blank?
+
+    bank_gl_account_id = bank_transaction.bank_account.chart_of_account_id
+    return nil unless bank_gl_account_id
+
+    printed = PrintedCheck.where(company_id: @company.id, bank_account_id: bank_transaction.bank_account_id,
+                                 status: PrintedCheck::STATUS_PRINTED)
+                          .where("ltrim(check_number, '0') = ?", number)
+    paid = BillPayment.where(company_id: @company.id, bank_account_id: bank_transaction.bank_account_id)
+                      .where(voided: [false, nil])
+                      .where("ltrim(check_number, '0') = ?", number)
+    memo_pattern = "\\mcheck\\s*(no\\.?|#)?\\s*0*#{number}\\M"
+    by_memo = JournalEntry.where(company_id: @company.id)
+                          .where('journal_entries.memo ~* ?', memo_pattern)
+
+    entry_ids = printed.where.not(journal_entry_id: nil).pluck(:journal_entry_id) +
+                BillPayment.where(id: printed.select(:bill_payment_id)).where.not(journal_entry_id: nil).pluck(:journal_entry_id) +
+                paid.where.not(journal_entry_id: nil).pluck(:journal_entry_id)
+
+    date = bank_transaction.transaction_date
+    lines = JournalEntryLine
+            .joins(:journal_entry)
+            .merge(JournalEntry.excluding_void_pairs)
+            .where(chart_of_account_id: bank_gl_account_id,
+                   journal_entries: { company_id: @company.id, is_void: false,
+                                      entry_date: (date - CHECK_DAYS_BEFORE.days)..(date + CHECK_DAYS_AFTER.days) })
+            .where(matching_amount_condition(bank_transaction))
+            .where.not(journal_entry_id: matched_je_ids(bank_transaction.bank_account_id))
+            .where.not(id: BankReconciliationItem.select(:journal_entry_line_id))
+            .where('journal_entry_lines.journal_entry_id IN (?) OR journal_entry_lines.journal_entry_id IN (?)',
+                   entry_ids.presence || [0], by_memo.select(:id))
+
+    ids = lines.distinct.pluck(:journal_entry_id)
+    ids.one? ? JournalEntry.find(ids.first) : nil
   end
 
   def find_exact_matches(bank_transaction)
