@@ -27,6 +27,10 @@ class JournalEntry < ApplicationRecord
   # e.g. converting an opening balance that reports were adding at report
   # time (script/post_opening_balances.rb). Never for new activity.
   attr_accessor :allow_closed_period
+  # Set by the screens where a person types the entry (Journal Entries,
+  # Record Expense / Income). Their new lines may not use an inactive
+  # account. Automatic postings, voids and reversals do not set it.
+  attr_accessor :hand_entered
   # Record Expense (E87): who was paid and for which phase, so the project's
   # cost line names the vendor and takes their type instead of only the memo.
   attr_accessor :job_cost_vendor, :job_cost_phase_id, :job_cost_description

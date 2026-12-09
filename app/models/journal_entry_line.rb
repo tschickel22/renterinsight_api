@@ -39,6 +39,9 @@ class JournalEntryLine < ApplicationRecord
       errors.add(:chart_of_account_id, 'belongs to a different company')
     elsif chart_of_account.is_header?
       errors.add(:chart_of_account_id, "#{chart_of_account.account_number} is a header account and can't be posted to")
+    elsif !chart_of_account.is_active? && journal_entry.hand_entered
+      errors.add(:chart_of_account_id, "#{chart_of_account.account_number} #{chart_of_account.name} is inactive. " \
+                                       'Make it active again to post to it')
     end
   end
 
