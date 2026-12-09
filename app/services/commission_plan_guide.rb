@@ -108,12 +108,23 @@ class CommissionPlanGuide
     [fee_base_warning, two_rates_warning, assigned_person_warning].compact
   end
 
+  # Front, commissionable front and total gross count the profit on delivery, site work
+  # and other add-on lines (Deal#front_gross), with or without fees. "What this plan pays
+  # on" does when its checklist counts delivery and setup or add-ons.
+  WITH_ADDON_PROFIT = %w[front commissionable_front total].freeze
+
   def fee_base_warning
-    other = percents.reject { |c| c.gross_type == 'house_profit' }
-    return unless fees? && other.any?
+    other = percents.select { |c| pays_on_addon_profit?(c.gross_type.to_s) }
+    return if other.empty?
 
     "#{other.map(&:name).join(', ')} pays on more than the home, so delivery and site work profit earns commission. " \
       'Choose House Profit if you pay on the home only.'
+  end
+
+  def pays_on_addon_profit?(gross_type)
+    return @plan.pays_on.values_at('delivery_setup', 'addons').any? if gross_type == 'plan_basis'
+
+    WITH_ADDON_PROFIT.include?(gross_type)
   end
 
   def two_rates_warning
