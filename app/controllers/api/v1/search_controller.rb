@@ -145,9 +145,9 @@ class Api::V1::SearchController < ApplicationController
     # Deals with active scenarios are badged desked:true and deep-link to the desk tab.
     begin
       # Path 1 — name / deal number.
-      name_matches = visible(:deals)
-                            .where('deals.name ILIKE ? OR deals.deal_number ILIKE ?', like, like)
-                            .limit(5).to_a
+      # The buyer's or account's name finds the deal too (Deal.matching_text).
+      name_matches = visible(:deals).matching_text(query)
+                            .includes(:contact, :account).limit(5).to_a
 
       # Path 2 — stock#/serial/VIN/inventory-id of a unit in an ACTIVE scenario.
       # visible(:deals) JOIN scenarios JOIN vehicles — never an unscoped scenario query.
@@ -162,6 +162,7 @@ class Api::V1::SearchController < ApplicationController
                                 .distinct.limit(5).to_a
 
       stock_matched_ids = scenario_matches.map(&:id).to_set
+      name_matched_ids = name_matches.map(&:id).to_set
       deals = (name_matches + scenario_matches).uniq(&:id).first(5)
 
       # Which of these deals carry ANY active scenario (drives the desked badge)?
@@ -170,7 +171,11 @@ class Api::V1::SearchController < ApplicationController
 
       results += deals.map do |deal|
         desked = desked_ids.include?(deal.id)
-        name_score = calculate_score(query, deal.name, deal.deal_number)
+        customer = deal.customer_display_name
+        customer = nil if customer == 'Unknown'
+        name_score = calculate_score(query, deal.name, deal.deal_number, customer)
+        # Matched on the buyer's email or the co-buyer: it still contains the text.
+        name_score = [name_score, 50].max if name_matched_ids.include?(deal.id)
         # Stock#-only matches won't score on name/number — give them a "contains" floor so
         # they surface.
         score = stock_matched_ids.include?(deal.id) ? [name_score, 60].max : name_score
@@ -179,7 +184,8 @@ class Api::V1::SearchController < ApplicationController
           id: deal.id,
           type: 'deal',
           title: deal.name,
-          subtitle: deal.deal_number,
+          # Who the deal is for, since a deal named by its address doesn't say.
+          subtitle: [deal.deal_number, customer].compact_blank.join(', '),
           badge: deal.stage&.titleize,
           amount: deal.value,
           desked: desked,
