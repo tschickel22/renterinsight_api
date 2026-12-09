@@ -95,14 +95,35 @@ module Reports
       slices
     end
 
+    # Who the invoice is billed to. An invoice billed to an account (a
+    # business with no contact person) showed Unknown: only the contact was
+    # read, never the recipient.
     def resolve_invoice_contact(invoice)
       if invoice.respond_to?(:contact) && invoice.contact
         "#{invoice.contact.try(:first_name)} #{invoice.contact.try(:last_name)}".strip
-      elsif invoice.respond_to?(:customer_name)
+      elsif (name = recipient_name(invoice)).present?
+        name
+      elsif invoice.respond_to?(:customer_name) && invoice.customer_name.present?
         invoice.customer_name
       else
         "Unknown"
       end
+    end
+
+    def recipient_name(invoice)
+      return nil unless invoice.respond_to?(:recipient) && invoice.recipient_type.present?
+
+      recipient = invoice.recipient
+      return nil unless recipient
+      # Only this company's records (or shared ones with no company, such as
+      # a global manufacturer) can name the customer.
+      owner = recipient.try(:company_id)
+      return nil if owner.present? && owner != @company.id
+
+      recipient.try(:name).presence ||
+        [recipient.try(:first_name), recipient.try(:last_name)].compact.join(' ').strip.presence
+    rescue NameError, ActiveRecord::RecordNotFound
+      nil
     end
   end
 end
