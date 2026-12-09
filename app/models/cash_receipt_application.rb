@@ -7,8 +7,17 @@ class CashReceiptApplication < ApplicationRecord
   validates :amount_applied, presence: true, numericality: { greater_than: 0 }
   validate :amount_does_not_exceed_invoice_balance, on: :create
   validate :invoice_not_awaiting_deal_approval, on: :create
+  validate :invoice_belongs_to_receipt_company, on: :create
 
   private
+
+  # The invoice id comes from the request: a receipt pays only its own
+  # company's invoices.
+  def invoice_belongs_to_receipt_company
+    return unless invoice && cash_receipt
+
+    errors.add(:invoice, 'must be one of your invoices') unless invoice.company_id == cash_receipt.company_id
+  end
 
   # Money before approval is a deposit held on the deal, not a payment on its draft invoice.
   def invoice_not_awaiting_deal_approval

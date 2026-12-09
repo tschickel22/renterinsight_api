@@ -2796,6 +2796,7 @@ Rails.application.routes.draw do
       resources :cash_receipts, only: [:index, :show, :create, :destroy] do
       collection do
       get :open_invoices
+      get :customers
       end
       member do
       post :void

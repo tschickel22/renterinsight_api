@@ -25,6 +25,7 @@ class CashReceipt < ApplicationRecord
   validates :amount, presence: true, numericality: { greater_than: 0 }
   validates :receipt_number, uniqueness: { scope: :company_id }, allow_blank: true
   validate :deal_and_project_belong_to_company
+  validate :customer_and_location_belong_to_company, on: :create
 
   before_validation :project_from_deal
 
@@ -132,10 +133,16 @@ class CashReceipt < ApplicationRecord
     self.receipt_number = "CR-#{num.to_s.rjust(5, '0')}"
   end
 
+  # A receipt is money in the books, so it saves only with its journal entry.
+  # It used to log any failure and save anyway (a closed period, a bank with
+  # no ledger account, no AR account), leaving a receipt the books never saw.
+  # Raising RecordInvalid here rolls the whole save back: save returns false
+  # with the reason in errors, save! raises it.
   def post_journal_entry
     bank_gl = bank_account&.chart_of_account
     ar_account = resolve_ar_account
-    return unless bank_gl && ar_account
+    fail_posting!('the bank account is not linked to a ledger account') unless bank_gl
+    fail_posting!('no Accounts Receivable account is set in Accounting Settings') unless ar_account
 
     lines_attrs = []
 
@@ -193,9 +200,18 @@ class CashReceipt < ApplicationRecord
     )
 
     update_column(:journal_entry_id, je.id)
-  rescue => e
+  rescue ActiveRecord::RecordInvalid => e
+    raise if e.record.equal?(self)
+
+    fail_posting!(e.record.errors.full_messages.to_sentence)
+  rescue StandardError => e
     Rails.logger.error("[CashReceipt] JE post failed for #{id}: #{e.message}")
-    nil
+    fail_posting!(e.message)
+  end
+
+  def fail_posting!(why)
+    errors.add(:base, "The receipt could not be posted to the books: #{why}")
+    raise ActiveRecord::RecordInvalid, self
   end
 
   def resolve_ar_account
@@ -223,6 +239,14 @@ class CashReceipt < ApplicationRecord
     return unless deal_id_changed? && deal
 
     self.project_id ||= company.projects.not_deleted.where(deal_id: deal_id).pick(:id)
+  end
+
+  # The ids come from the request, so a receipt must not name another
+  # company's customer or location.
+  def customer_and_location_belong_to_company
+    errors.add(:account_id, 'must be one of your accounts') if account_id.present? && company.accounts.with_merged.where(id: account_id).none?
+    errors.add(:contact_id, 'must be one of your contacts') if contact_id.present? && company.contacts.unscope(where: :merged_into_id).where(id: contact_id).none?
+    errors.add(:location_id, 'must be one of your locations') if location_id.present? && company.locations.where(id: location_id).none?
   end
 
   def deal_and_project_belong_to_company
