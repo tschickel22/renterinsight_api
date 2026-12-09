@@ -184,4 +184,19 @@ RSpec.describe 'Cash receipt apply to invoice', type: :request do
     expect(response).to have_http_status(:forbidden)
     expect(receipt.reload.amount_unapplied).to eq(1000)
   end
+
+  # Delete used to void a posted receipt and then hide it, leaving its
+  # reversal on the books with nothing to explain it (2026-12-09).
+  it 'will not delete a receipt that is on the books, posted or voided' do
+    receipt = take_receipt(500)
+    delete "/api/v1/cash_receipts/#{receipt.id}", headers: headers
+    expect(response).to have_http_status(:unprocessable_entity)
+    expect(body['error']).to include('Void it instead')
+    expect(receipt.reload).to have_attributes(status: 'posted', is_deleted: false)
+
+    receipt.void!
+    delete "/api/v1/cash_receipts/#{receipt.id}", headers: headers
+    expect(response).to have_http_status(:unprocessable_entity)
+    expect(receipt.reload.is_deleted).to be_falsey
+  end
 end
