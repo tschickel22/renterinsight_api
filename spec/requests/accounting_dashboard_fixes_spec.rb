@@ -72,6 +72,23 @@ RSpec.describe 'Accounting dashboard figures', type: :request do
       expect(response).to have_http_status(:ok), response.body
     end
 
+    it 'never reports Total AP as 0 when the AP report fails' do
+      allow_any_instance_of(Reports::ApAgingReportService).to receive(:generate).and_raise(RuntimeError, 'ap report failed')
+
+      expect { get '/api/v1/accounting/dashboard', headers: headers }.to raise_error(RuntimeError, 'ap report failed')
+    end
+
+    it 'totals AP from the unpaid bills the AP Aging report ages' do
+      b = company.bills.create!(vendor_name: 'Acme', bill_date: Date.current - 10, due_date: Date.current + 3, status: 'draft',
+                                bill_line_items_attributes: [{ chart_of_account_id: expense.id, amount: 275 }])
+      b.update!(status: 'pending')
+      expect(b.reload.balance_due.to_d).to eq(275)
+
+      get '/api/v1/accounting/dashboard', headers: headers
+      expect(response).to have_http_status(:ok), response.body
+      expect(body['ar_ap_summary']['total_ap'].to_d).to eq(275)
+    end
+
     it 'marks recurring runs dated before today as overdue, not upcoming' do
       company.recurring_journal_entries.create!(name: 'Missed accrual', frequency: 'monthly', next_run_date: Date.current - 3, is_active: true)
       company.recurring_journal_entries.create!(name: 'Next accrual', frequency: 'monthly', next_run_date: Date.current + 3, is_active: true)
