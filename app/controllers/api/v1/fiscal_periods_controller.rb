@@ -6,10 +6,10 @@ class Api::V1::FiscalPeriodsController < ApplicationController
   def index
     return unless authorize_action!('accounting', 'read')
 
-    periods = @company.fiscal_periods.ordered
+    periods = @company.fiscal_periods.includes(:closed_by).ordered
     periods = periods.for_year(params[:fiscal_year].to_i) if params[:fiscal_year].present?
 
-    render json: { items: periods }
+    render json: { items: periods.map { |p| period_json(p) } }
   end
 
   # POST /api/v1/fiscal_periods/generate
@@ -29,7 +29,7 @@ class Api::V1::FiscalPeriodsController < ApplicationController
     period = @company.fiscal_periods.find(params[:id])
     period.close!(current_user)
 
-    render json: period
+    render json: period_json(period)
   rescue => e
     render json: { error: e.message }, status: :unprocessable_entity
   end
@@ -41,6 +41,20 @@ class Api::V1::FiscalPeriodsController < ApplicationController
     period = @company.fiscal_periods.find(params[:id])
     period.reopen!
 
-    render json: period
+    render json: period_json(period)
+  end
+
+  private
+
+  # The period with who closed it, so the Closed By column can name them
+  # (it only had closed_by_id and always showed a dash).
+  def period_json(period)
+    period.as_json.merge(
+      'closed_by' => period.closed_by && {
+        'id' => period.closed_by.id,
+        'first_name' => period.closed_by.first_name,
+        'last_name' => period.closed_by.last_name,
+      }
+    )
   end
 end
