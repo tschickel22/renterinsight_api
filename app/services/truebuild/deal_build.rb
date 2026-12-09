@@ -418,6 +418,8 @@ module Truebuild
         raise ArgumentError, 'The home is taxed by the state rules; mark the home not taxable in Products' if line.kind == 'base'
 
         meta['no_tax'] = ActiveModel::Type::Boolean.new.cast(attrs[:no_tax]) == true
+        # The rep's choice: the state's list and a re-apply of it leave it alone.
+        meta['no_tax_by'] = 'rep'
       end
       if line.required_fee? && attrs.key?(:unit_retail)
         meta['fee_override'] = { 'by' => user.full_name, 'by_id' => user.id, 'at' => Time.current.iso8601, 'was' => line.unit_retail.to_f }
@@ -441,6 +443,70 @@ module Truebuild
 
       line.destroy!
       reprice!
+    end
+
+    # The lines a rep can split: ones the rep typed, and add-ons and packages
+    # from the dealer's list. The home, its options, freight and the
+    # document fee keep their own rows.
+    SPLIT_KINDS = %w[custom addon template].freeze
+
+    def splittable?(line)
+      SPLIT_KINDS.include?(line.kind) && !line.required_fee? && !doc_fee_line?(line)
+    end
+
+    # Splits one line into pieces (Easy Homesource, 2026-12-09: one "Site
+    # prep" line held a dirt pad that is not taxed and work that is).
+    # pieces: [{ label:, price:, cost: }], each piece's total. They must add up
+    # to the line's price and cost to the cent. Each piece becomes a line of
+    # its own, added the usual way, so the state's Items not taxed list
+    # applies to its name. The original line goes. Not on a won or posted
+    # deal (its sheet holds what was sold), nor a signed or out for signature
+    # sheet.
+    def split_line!(line, pieces)
+      guard!
+      raise Locked, 'This deal is won, so its sheet holds what was sold. A line cannot be split now.' if @build.deal.cost_snapshotted?
+      raise ArgumentError, "#{line.label} cannot be split" unless splittable?(line)
+      raise ArgumentError, 'Give this line a price before splitting it' if line.tbd || line.retail.nil?
+
+      pieces = Array(pieces).map { |p| p.to_h.symbolize_keys }
+      raise ArgumentError, 'Split a line into at least 2 pieces' if pieces.size < 2
+      raise ArgumentError, 'Split a line into at most 20 pieces' if pieces.size > 20
+      raise ArgumentError, 'Every piece needs a name' if pieces.any? { |p| p[:label].to_s.strip.empty? }
+
+      price = pieces.sum { |p| p[:price].to_d.round(2) }
+      cost = pieces.sum { |p| p[:cost].to_d.round(2) }
+      if price != line.retail.to_d.round(2)
+        raise ArgumentError, "The pieces' prices add up to #{money(price)}, not #{money(line.retail)}"
+      end
+      if cost != line.cost.to_d.round(2)
+        raise ArgumentError, "The pieces' costs add up to #{money(cost)}, not #{money(line.cost)}"
+      end
+
+      DealHomeBuildLine.transaction do
+        pieces.each do |piece|
+          add_line(kind: 'custom', label: piece[:label].to_s.strip.truncate(255), quantity: 1, unit: 'each',
+                   unit_retail: piece[:price].to_d.round(2), unit_cost: piece[:cost].to_d.round(2),
+                   tax_category: line.tax_category, group_name: line.group_name,
+                   metadata: { 'split_from' => line.label })
+        end
+        line.destroy!
+      end
+      reprice!
+    end
+
+    # The tax this sheet collects, worked out with some lines' No tax set
+    # differently ({ line_id => true/false }), writing nothing
+    # (Tax::NoTaxReapply's preview).
+    def tax_with(no_tax)
+      @read_only = true
+      lines = @build.lines.reload.to_a
+      lines.each do |l|
+        l.metadata = l.metadata.to_h.merge('no_tax' => no_tax[l.id]) if no_tax.key?(l.id)
+      end
+      totals_for(lines)[:tax][:collected].to_d
+    ensure
+      @read_only = false
+      @warnings = []
     end
 
     # Brings what a Products save changed back onto the LIVE sheet, then
@@ -614,6 +680,8 @@ module Truebuild
     def guard!
       self.class.assert_editable!(@build)
     end
+
+    def money(value) = ActiveSupport::NumberHelper.number_to_currency(value.to_d)
 
     # A new home priced on a deal that has a sheet carries that sheet's fee, or
     # none if it has none. A deal's first sheet takes the dealer's, unless the
@@ -855,7 +923,7 @@ module Truebuild
     def tax_for(counted, selling, others)
       deal = @build.deal
       # The county from the address the state's rule names, unless the rep picked one.
-      Tax::CountyLookup.sync!(deal) unless deal.cost_snapshotted?
+      Tax::CountyLookup.sync!(deal) unless deal.cost_snapshotted? || @read_only
       return Tax::DealTax.new(deal: deal, selling_price: 0, home_sale: true).call.merge(note: nil) unless selling
 
       extras = counted.reject { |l| HOME_KINDS.include?(l.kind) }
@@ -1049,8 +1117,10 @@ module Truebuild
       end
       # Not taxable in Products is No tax on the sheet, and back.
       untaxed = dp.notes.to_s.include?('taxable:no')
-      if self.class.no_tax_line?(line, []) != untaxed || !meta.key?('no_tax')
+      by = Tax::NoTaxList.choice(dp.notes)
+      if self.class.no_tax_line?(line, []) != untaxed || !meta.key?('no_tax') || (by && meta['no_tax_by'] != by)
         meta['no_tax'] = untaxed
+        by ? meta['no_tax_by'] = by : meta.delete('no_tax_by')
         changes[:metadata] = meta
       end
       line.update!(changes.merge(metadata: meta)) if changes.any?
@@ -1061,10 +1131,17 @@ module Truebuild
     def adopt(dp)
       qty = [dp.quantity.to_i, 1].max
       category = dp.notes.to_s[/category:\s*(\w+)/i, 1].to_s.downcase
+      # Untaxed in Products, or the rep chose there; otherwise the state's
+      # Items not taxed list decides (add_line), as for any line added.
+      meta = { 'from_products' => true }
+      by = Tax::NoTaxList.choice(dp.notes)
+      if dp.notes.to_s.include?('taxable:no') || by == 'rep'
+        meta['no_tax'] = dp.notes.to_s.include?('taxable:no')
+        meta['no_tax_by'] = by if by
+      end
       line = add_line(kind: 'custom', label: dp.product_name.presence || 'Item', quantity: qty, unit: 'each',
                       unit_retail: (net(dp) / qty).round(2), unit_cost: dp.cost.to_d,
-                      tax_category: category == 'fee' ? 'fee' : 'other',
-                      metadata: { 'from_products' => true, 'no_tax' => dp.notes.to_s.include?('taxable:no') })
+                      tax_category: category == 'fee' ? 'fee' : 'other', metadata: meta)
       dp.update!(notes: tagged_notes(dp.notes, category.presence || 'other', line.id))
     end
 
@@ -1103,7 +1180,8 @@ module Truebuild
       # Freight's cost rides on the home line (write_home_line); this line is what the buyer pays for it.
       attrs = { product_name: name, unit_price: line.retail.to_d, cost: line.kind == 'freight' ? 0 : line.cost.to_d, quantity: 1, discount: 0,
                 discount_type: 'fixed', source_type: line.kind == 'template' ? 'template' : 'home_build',
-                notes: taxed_notes(tagged_notes(dp&.notes, category, line.id), self.class.no_tax_line?(line, untaxed_tags)) }
+                notes: taxed_notes(tagged_notes(dp&.notes, category, line.id), self.class.no_tax_line?(line, untaxed_tags),
+                                   line.metadata.to_h['no_tax_by']) }
       if dp
         dp.update!(attrs)
         dp
@@ -1112,9 +1190,9 @@ module Truebuild
       end
     end
 
-    def taxed_notes(notes, no_tax)
-      kept = notes.to_s.gsub(/,?\s*taxable:no/, '').sub(/\A,\s*/, '')
-      no_tax ? [kept.presence, 'taxable:no'].compact.join(', ') : kept
+    # Who set it (rep or list) rides along as tax_choice:<by> (Tax::NoTaxList).
+    def taxed_notes(notes, no_tax, by = nil)
+      Tax::NoTaxList.with_tax(notes, untaxed: no_tax, by: by)
     end
 
     # Keeps the rep's own words; replaces our tags.
@@ -1165,7 +1243,7 @@ module Truebuild
       meta = attrs[:metadata].to_h.stringify_keys
       if attrs[:kind] != 'base' && !meta.key?('no_tax') &&
          Tax::DealTax.no_tax_item?(@build.company, Tax::DealTax.taxing_state(@build.deal), attrs[:label])
-        attrs = attrs.merge(metadata: meta.merge('no_tax' => true))
+        attrs = attrs.merge(metadata: meta.merge('no_tax' => true, 'no_tax_by' => 'list'))
       end
       @build.lines.create!(position: next_position, **attrs)
     end

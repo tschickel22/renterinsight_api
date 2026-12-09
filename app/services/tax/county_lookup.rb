@@ -71,11 +71,16 @@ module Tax
     private
 
     # A deal, quote or invoice's picked site county, when the home goes to a
-    # site in the taxing state.
+    # site in the taxing state. No delivery state yet counts as the taxing
+    # state: the tax is worked out for that state (from the billing address or
+    # the lot) and the county was picked for it (Easy Homesource, 2026-12-09:
+    # a picked county was ignored until someone chose the state too).
     def site_county_picked
       s = @subject
       return nil if s.try(:delivery_point) == 'lot'
-      return nil unless s.try(:delivery_state).to_s.upcase == @state
+
+      raw = s.try(:delivery_state)
+      return nil if raw.present? && Tax::DealTax.state_code(raw) != @state
 
       s.try(:site_county_picked).presence
     end

@@ -393,6 +393,8 @@ Rails.application.routes.draw do
       post   'deals/:deal_id/home_build/lines', to: 'deal_home_builds#create_line'
       patch  'deals/:deal_id/home_build/lines/:id', to: 'deal_home_builds#update_line'
       delete 'deals/:deal_id/home_build/lines/:id', to: 'deal_home_builds#destroy_line'
+      post   'deals/:deal_id/home_build/lines/:id/split', to: 'deal_home_builds#split_line'
+      get    'deals/:deal_id/home_build/split_names', to: 'deal_home_builds#split_names'
       post   'deals/:deal_id/home_build/lines/:id/report_price', to: 'deal_home_builds#report_price'
       post   'deals/:deal_id/home_build/lines/:id/correct_cost', to: 'deal_home_builds#correct_cost'
       post   'deals/:deal_id/home_build/remember', to: 'deal_home_builds#remember'
@@ -2630,6 +2632,8 @@ Rails.application.routes.draw do
         get :tax_rates_for_state
         get :counties # every county in a state, for county tax (E119)
         get :line_names # the dealer's add-ons, fees and options, for No tax (E119)
+        get :no_tax_reapply, action: :no_tax_reapply_preview # what re-applying a state's Items not taxed list would change
+        post :no_tax_reapply # re-apply it to open deals
       end
 
       resources :deal_approvals, only: [:show, :update] do

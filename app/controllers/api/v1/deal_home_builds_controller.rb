@@ -20,6 +20,8 @@
 #                                                             custom: on_addendum? (also keeps it on the dealer's list), factory_order?
 #   PATCH  /api/v1/deals/:deal_id/home_build/lines/:id       { on_addendum } or the line's own fields
 #   DELETE /api/v1/deals/:deal_id/home_build/lines/:id
+#   POST   /api/v1/deals/:deal_id/home_build/lines/:id/split   { pieces: [{ label, price, cost }] } one line into several
+#   GET    /api/v1/deals/:deal_id/home_build/split_names       names to offer the pieces, the no-tax ones marked
 #   POST   /api/v1/deals/:deal_id/home_build/lines/:id/report_price   { field: price|cost, suggested_value, note }
 #   POST   /api/v1/deals/:deal_id/home_build/remember         { line_id | option_id, price?, cost?, surcharge? (home), name?, note? }
 #                                                             the dealer's own price, cost or name on every deal (E85)
@@ -171,7 +173,7 @@ class Api::V1::DealHomeBuildsController < ApplicationController
       if params[:deal].present?
         attrs = params.require(:deal).permit(:trade_allowance, :trade_payoff, :contract_down_payment, :additional_payment,
                                              :delivery_point, :delivery_street, :delivery_city, :delivery_state,
-                                             :delivery_zip, :tax_county, :site_county).to_h
+                                             :delivery_zip, :tax_county, :site_county, :modular_installed).to_h
         if attrs.key?('delivery_point') && !%w[deliver lot].include?(attrs['delivery_point'])
           return render json: { error: 'delivery_point must be deliver or lot' }, status: :unprocessable_entity
         end
@@ -185,6 +187,18 @@ class Api::V1::DealHomeBuildsController < ApplicationController
         # A county picked here is the rep's; cleared, it goes back to the address lookup (E119).
         attrs['tax_county_source'] = attrs['tax_county'].present? ? 'rep' : nil if attrs.key?('tax_county')
         site_county = attrs.delete('site_county') if attrs.key?('site_county')
+        # Installed by the dealer, on a modular home: its own tax rate. A won deal keeps the tax it closed with.
+        if attrs.key?('modular_installed')
+          installed = truthy?(attrs.delete('modular_installed'))
+          if installed != Tax::DealTax.modular_installed?(@deal)
+            if @deal.cost_snapshotted?
+              return render json: { error: 'This deal is won, so its tax is what it closed with.' }, status: :conflict
+            end
+
+            details = @deal.sale_details.to_h
+            @deal.update!(sale_details: installed ? details.merge('modular_installed' => true) : details.except('modular_installed'))
+          end
+        end
         @deal.update!(attrs.slice(*@deal.attribute_names))
         # The homesite's county, chosen beside the address (the same one step 4 shows).
         DealSaleDetails.new(@deal).update!('county' => site_county) unless site_county.nil?
@@ -355,6 +369,42 @@ class Api::V1::DealHomeBuildsController < ApplicationController
     render json: { error: 'Not found' }, status: :not_found
   rescue ArgumentError => e
     render json: { error: e.message }, status: :unprocessable_entity
+  end
+
+  # POST /api/v1/deals/:deal_id/home_build/lines/:id/split  { pieces: [{ label, price, cost }] }
+  # One line becomes several, each with its own name, price and cost; they
+  # must add up to the line's price and cost. Not on a won or locked deal.
+  def split_line
+    return unless authorize_action!('deals', 'update')
+    if @deal.cost_snapshotted?
+      return render json: { error: 'This deal is won, so its sheet holds what was sold. A line cannot be split now.' }, status: :conflict
+    end
+
+    line = @build.lines.find(params[:id])
+    pieces = Array(params.require(:pieces)).map { |p| p.permit(:label, :price, :cost).to_h }
+    service = Truebuild::DealBuild.new(@build)
+    service.split_line!(line, pieces)
+    render json: build_json(@build.reload, service.warnings)
+  rescue ActiveRecord::RecordNotFound
+    render json: { error: 'Not found' }, status: :not_found
+  rescue ArgumentError, ActionController::ParameterMissing => e
+    render json: { error: e.message }, status: :unprocessable_entity
+  end
+
+  # GET /api/v1/deals/:deal_id/home_build/split_names
+  # Names to offer for the pieces of a split line: the dealer's add-ons, fees
+  # and packages, and the state's Items not taxed list, A to Z. no_tax says
+  # which the list names, so the rep can see which piece will be untaxed.
+  def split_names
+    return unless authorize_action!('deals', 'read')
+
+    state = Tax::DealTax.taxing_state(@deal)
+    list = Tax::NoTaxList.entries(@company, state)
+    # The dealer's add-ons are their fee and package templates.
+    names = @company.fee_templates.where(active: true).pluck(:name) +
+            @company.package_templates.where(is_active: true).pluck(:name) + list
+    names = names.map { |n| n.to_s.squish }.reject(&:empty?).uniq { |n| n.downcase }.sort_by(&:downcase)
+    render json: { state: state, names: names.map { |n| { name: n, no_tax: Tax::NoTaxList.entry_for(list, n).present? } } }
   end
 
   # Suppliers to send the factory PO to; the one named for the home's
@@ -945,7 +995,10 @@ class Api::V1::DealHomeBuildsController < ApplicationController
                     delivery_city: @deal.delivery_city, delivery_state: @deal.delivery_state,
                     delivery_zip: @deal.delivery_zip, location_state: @deal.location&.state, tax_county: @deal.reload.tax_county,
                     tax_county_source: @deal.tax_county_source, county_lookup: county_lookup_json(@deal),
-                    site_county: DealSaleDetails.new(@deal).site_county },
+                    site_county: DealSaleDetails.new(@deal).site_county,
+                    # A modular home the dealer installs has its own tax rate (Tax::DealTax.type_rate).
+                    modular: Tax::DealTax.home_type_of(Tax::DealTax.home_of(@deal)) == 'modular',
+                    modular_installed: Tax::DealTax.modular_installed?(@deal) },
       books: { base: build.price_book&.name, cost: build.cost_book&.name, options: build.options_book&.name, cost_id: build.cost_book_id },
       totals: build.totals,
       # Money taken on the deal so far (Record Deposit), shown beside the
