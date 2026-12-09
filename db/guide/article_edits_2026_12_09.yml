@@ -1,0 +1,131 @@
+# Help text for the accounting changes of 2026-12-09 (Tom asked): queued
+# checks pay a bill when they print and a card payment credits the card,
+# recurring templates with Auto-post on post each morning, Apply to invoice
+# and Undo on cash receipts, who can pay commissions and approve deals for
+# the books, commission plans are company-wide, voided entries and year
+# close, and no online invoice payments for now.
+# Applied by migration 20261209190000 to the live articles (production copies
+# article edits from staging) and to the source files. Each edit is an exact
+# replacement and is skipped when its old text is no longer there.
+
+# 1. Bills
+- slug: how-it-works-bill-posting
+  old: |-
+    - **Queue for Check Printing** needs a bank account with check printing turned on. The payment posts right away; the check number is given when you print it from the **Check Writing** tab. Voiding that check voids the payment and puts the balance back on the bill.
+  new: |-
+    - **Queue for Check Printing** needs a bank account with check printing turned on. Queuing the check pays nothing yet: the bill stays unpaid, shows a **Check queued** badge, and nothing posts. When you print the check from the **Check Writing** tab, it gets its check number and the payment posts, dated the day it prints (debit accounts payable, credit the bank). Voiding a check that has not printed leaves the bill unpaid. A bill cannot be paid past a check already queued for it, and voiding the bill voids its queued check.
+    - **Credit Card** needs one of your company's credit cards, linked to a ledger account under **Accounting > Banking**. The payment credits the card's liability account instead of a bank account: the bill is now owed to the card.
+- slug: bill-payments
+  old: "4. **Bank Account** — which bank account the money came from"
+  new: "4. **Bank Account**: which bank account the money came from. For a `credit_card` payment, pick the company credit card the bill was paid with."
+- slug: bill-payments
+  old: "The bank GL account comes from either the payment's chart_of_account override or the bank account's linked GL account."
+  new: |-
+    The bank GL account comes from either the payment's chart_of_account override or the bank account's linked GL account.
+
+    A `credit_card` payment credits the credit card's liability account instead, so the bill is now owed to the card. A `print_check` payment posts nothing until the check prints (see Print-Check Payments).
+- slug: bill-payments
+  old: "If your bank account has check printing enabled and you choose `print_check`, the system queues a `PrintedCheck` record that you can later batch-print from the check printing flow. The check is created as soon as the payment saves."
+  new: "If your bank account has check printing enabled and you choose `print_check`, the system queues a check that you print later from the **Check Writing** tab. Until it prints, the bill stays unpaid with a **Check queued** badge and nothing posts. Printing gives the check its number and posts the payment, dated the day it prints (debit Accounts Payable, credit the bank). Voiding a check that has not printed leaves the bill unpaid."
+
+# 2. Recurring entries
+- slug: recurring-entries
+  old: "Set up the entry once, pick a frequency, and the system posts it automatically until you stop it."
+  new: "Set up the entry once, pick a frequency, and turn on **Auto-post** so it posts by itself each morning until you stop it."
+- slug: recurring-entries
+  old: "   - **End Date** — optional. If set, the template auto-deactivates after this date"
+  new: "   - **End Date** — optional. If set, the template auto-deactivates after this date\n   - **Auto-post (no manual review)**: on, the template posts by itself each morning; off, it waits for you to click **Generate now**"
+- slug: recurring-entries
+  old: "A background job runs daily and finds every active template where `next_run_date <= today`. For each one:"
+  new: |-
+    Templates with **Auto-post** on post by themselves each morning, from 6am in your company's time zone. Each one posts every date that has come due, catching up any it missed, up to today and never past it.
+
+    Templates with **Auto-post** off never post on their own. They show as overdue on the Accounting Dashboard until you click **Generate now**, which posts the next date right away (dated today if that date is still ahead).
+
+    Recurring bills, on the **Recurring Bills** tab, post the same way.
+
+    For each date that posts:
+- slug: recurring-entries
+  old: "4. The template's `last_run_at` updates"
+  new: |-
+    4. The template's `last_run_at` updates
+
+    A date in a closed month is not posted. The template stays on that date and the Recurring page shows why under its name (**Not posted:** and the reason). Reopen the month, or move the next run date past it. A template that cannot post for any other reason shows its reason the same way, and the next run that posts clears it.
+- slug: recurring-entries
+  old: "Inactive templates skip generation. Toggle Active back on (and adjust `next_run_date` if needed) to resume."
+  new: "Inactive templates skip generation. Toggle Active back on to resume. With **Auto-post** on, every date from the next run date up to today posts the next morning, so move the next run date forward first if the missed dates should not post."
+
+# 3. Cash receipts
+- slug: how-it-works-customer-deposits
+  old: "Once the deal is approved, the button reads **Record Payment**. The money is applied to the deal's invoice (debit the bank, credit accounts receivable) and fills its draws in order. An amount larger than what the invoice still owes is refused."
+  new: |-
+    Once the deal is approved, the button reads **Record Payment**. The money is applied to the deal's invoice (debit the bank, credit accounts receivable) and fills its draws in order. An amount larger than what the invoice still owes is refused.
+
+    ## Money held unapplied on a receipt
+
+    A receipt taken with **Receive Payment** under **Accounting > Bills & Payments > Cash Receipts** can keep money that is not applied to any invoice. That money is held in the customer deposits account. To use it, click **Apply to invoice** on the receipt, pick an open invoice (the customer's are listed first; **All open invoices** shows everyone's) and enter the amount. It posts an entry dated that day:
+
+    | Debit | Credit |
+    |---|---|
+    | Customer deposits | Accounts receivable |
+
+    The amount cannot be more than the receipt has unapplied or the invoice still owes. A deal's invoice waiting for accounting approval cannot take it, because approving the deal applies its deposits. To take an application back, open the receipt and click **Undo** beside it: its entry is voided and the invoice owes the amount again. An amount applied when the receipt was recorded is part of the receipt's own entry, so it is changed by voiding the receipt and recording it again.
+- slug: how-it-works-payment-posting
+  old: "Money recorded with **Record Payment** or **Record Deposit** on a deal, or with **Receive Payment** under **Accounting > Bills & Payments > Cash Receipts**, posts when it is saved, whatever the switch says."
+  new: "Money recorded with **Record Payment** or **Record Deposit** on a deal, or with **Receive Payment** under **Accounting > Bills & Payments > Cash Receipts**, posts when it is saved, whatever the switch says. Money a receipt holds unapplied stays in customer deposits until you click **Apply to invoice** on the receipt (debit customer deposits, credit accounts receivable), and **Undo** takes an application back off the invoice. See [How it works: customer deposits and down payments on a deal](how-it-works-customer-deposits)."
+
+# 4. Commissions
+- slug: how-it-works-commission-payable-and-paid
+  old: "3. **Reverse** a payment that was approved or paid, giving a reason."
+  new: |-
+    3. **Reverse** a payment that was approved or paid, giving a reason.
+
+    Approving, marking paid and reversing each need their own commission payment permission. The **Finance Staff** role has all three, so a bookkeeper can pay commissions. The commission tabs need the Commissions permission; the **Pending GL Approval** tab needs only Accounting (read to look, update to approve).
+- slug: how-it-works-deal-posting
+  old: "Click **Review** on the deal, check the entry, then click **Approve & Post to GL**. Approved deals move to **Posted History**."
+  new: "Click **Review** on the deal, check the entry, then click **Approve & Post to GL**. Approved deals move to **Posted History**. This tab needs only the Accounting permission (read to look, update to approve), not Commissions."
+- slug: commission-plans
+  old: "4. Assign reps to the plan\n5. Click **Save**"
+  new: "4. Assign reps to the plan\n5. Click **Save**\n\nPlans are company-wide. A plan pays at every location, and the plans list shows every plan whichever location is picked at the top of the screen."
+
+# 5. Journal entries, period close and year-end close
+- slug: journal-entries
+  old: "The reversing entry itself is locked so it can never be edited or voided."
+  new: "The reversing entry itself is locked so it can never be edited or voided. A voided entry and its reversal cannot be deleted: they stay in your books as the record of the void. Voiding a Year-End Close entry takes a company admin, and its reversal is dated the closing entry's own date."
+- slug: journal-entries
+  old: "An entry whose fiscal period has been **closed** is locked — you can't void or edit it."
+  new: "An entry whose fiscal period has been **closed** cannot be edited or deleted. You can still void it: the reversing entry is dated today."
+- slug: how-it-works-period-and-year-close
+  old: "**Reopen** sets a closed period back to open and unlocks the entries in it."
+  new: "**Reopen** sets a closed period back to open and unlocks the entries in it, except the reversals of voided entries, which stay locked. Once the year has a Year-End Close entry, only a company admin can reopen one of its months."
+- slug: how-it-works-period-and-year-close
+  old: "The items under **Pre-Close Verification** are recommendations; the close runs even if some are not done. Reopening a period later does not remove the closing entry."
+  new: |-
+    The items under **Pre-Close Verification** are recommendations; the close runs even if some are not done. Reopening a period later does not remove the closing entry.
+
+    To undo a year's close, a company admin voids its Year-End Close entry under **Accounting > Journal Entries**. The reversal is dated the closing entry's own date, the year's last day, so the year can be closed again with its real numbers.
+
+    The Profit and Loss, Cash Flow and budget actuals leave out the closing entry and its reversal, so a closed year still shows its real revenue and expenses. The Balance Sheet counts them, so the year's profit is in Retained Earnings once.
+
+# 6. Invoices: no online payment for now
+- slug: creating-invoices
+  old: "Every invoice has line items, totals, payment terms, and a sendable PDF plus a secure online payment link."
+  new: "Every invoice has line items, totals, payment terms, and a sendable PDF. The email or text you send links to a page where the customer can view and print the invoice. Customers cannot pay invoices online right now, so record their payments with **Record Payment**."
+- slug: sending-invoices
+  old: "Email delivery attaches a PDF and includes a secure payment link. You'll see open tracking and (if a payment gateway is configured) one-click online payment."
+  new: "Email delivery attaches a PDF and includes a link to view the invoice online. You'll see open tracking. Customers cannot pay invoices online right now, so record their payments with **Record Payment** on the invoice."
+- slug: sending-invoices
+  old: "- **Link clicked** — customer opened the payment page"
+  new: "- **Link clicked**: customer opened the invoice page"
+- slug: sending-invoices
+  old: "> **Tip:** Customize the default email body to include your payment link front-and-center — customers pay faster when they don't have to hunt for it."
+  new: "> **Tip:** Say in the email body how to pay you (check, wire or in person). The invoice link is for viewing and printing, not paying."
+- slug: invoice-payments-guide
+  old: "They arrive via the public payment link (card or ACH), via your integrated payment provider, or manually recorded from checks and cash."
+  new: "Customers cannot pay invoices online right now, so each payment is recorded here by hand: checks, cash, wires and the rest."
+- slug: how-it-works-client-portal
+  old: "The client portal is where your buyers see their paperwork, pay invoices and send service requests."
+  new: "The client portal is where your buyers see their paperwork and invoices and send service requests."
+- slug: how-it-works-client-portal
+  old: "- **Invoices**: draft invoices never show. A buyer can pay up to the amount due."
+  new: "- **Invoices**: draft invoices never show. Buyers can view their invoices, but cannot pay online right now; record their payments yourself."

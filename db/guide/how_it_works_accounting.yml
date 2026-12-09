@@ -18,7 +18,7 @@ articles:
     position: 200
     excerpt: A closed deal reaches your general ledger when it is approved, in one closing entry plus its sales tax.
     content: |
-      Closing a deal does not put it in your books by itself. A deal closed as won waits for approval under **Accounting > Deals & Commissions**, on the **Pending GL Approval** tab. Click **Review** on the deal, check the entry, then click **Approve & Post to GL**. Approved deals move to **Posted History**.
+      Closing a deal does not put it in your books by itself. A deal closed as won waits for approval under **Accounting > Deals & Commissions**, on the **Pending GL Approval** tab. Click **Review** on the deal, check the entry, then click **Approve & Post to GL**. Approved deals move to **Posted History**. This tab needs only the Accounting permission (read to look, update to approve), not Commissions.
 
       ## What approval checks first
 
@@ -117,7 +117,7 @@ articles:
 
       Payments recorded against an invoice post through the **Auto-post payments** switch, under **Accounting > Settings**, in the **Auto-post** section. New companies start with it on. The entry is dated the payment date.
 
-      Money recorded with **Record Payment** or **Record Deposit** on a deal, or with **Receive Payment** under **Accounting > Bills & Payments > Cash Receipts**, posts when it is saved, whatever the switch says.
+      Money recorded with **Record Payment** or **Record Deposit** on a deal, or with **Receive Payment** under **Accounting > Bills & Payments > Cash Receipts**, posts when it is saved, whatever the switch says. Money a receipt holds unapplied stays in customer deposits until you click **Apply to invoice** on the receipt (debit customer deposits, credit accounts receivable), and **Undo** takes an application back off the invoice. See [How it works: customer deposits and down payments on a deal](how-it-works-customer-deposits).
 
       ## Payments only post against receivables
 
@@ -184,6 +184,16 @@ articles:
       ## After approval
 
       Once the deal is approved, the button reads **Record Payment**. The money is applied to the deal's invoice (debit the bank, credit accounts receivable) and fills its draws in order. An amount larger than what the invoice still owes is refused.
+
+      ## Money held unapplied on a receipt
+
+      A receipt taken with **Receive Payment** under **Accounting > Bills & Payments > Cash Receipts** can keep money that is not applied to any invoice. That money is held in the customer deposits account. To use it, click **Apply to invoice** on the receipt, pick an open invoice (the customer's are listed first; **All open invoices** shows everyone's) and enter the amount. It posts an entry dated that day:
+
+      | Debit | Credit |
+      |---|---|
+      | Customer deposits | Accounts receivable |
+
+      The amount cannot be more than the receipt has unapplied or the invoice still owes. A deal's invoice waiting for accounting approval cannot take it, because approving the deal applies its deposits. To take an application back, open the receipt and click **Undo** beside it: its entry is voided and the invoice owes the amount again. An amount applied when the receipt was recorded is part of the receipt's own entry, so it is changed by voiding the receipt and recording it again.
 
   - slug: how-it-works-sales-tax
     module: accounting
@@ -297,7 +307,8 @@ articles:
       The payment is dated the payment date, and the bill becomes **Partially paid** or **Paid**.
 
       - **Manual / Handwritten Check** needs a check number and a bank account.
-      - **Queue for Check Printing** needs a bank account with check printing turned on. The payment posts right away; the check number is given when you print it from the **Check Writing** tab. Voiding that check voids the payment and puts the balance back on the bill.
+      - **Queue for Check Printing** needs a bank account with check printing turned on. Queuing the check pays nothing yet: the bill stays unpaid, shows a **Check queued** badge, and nothing posts. When you print the check from the **Check Writing** tab, it gets its check number and the payment posts, dated the day it prints (debit accounts payable, credit the bank). Voiding a check that has not printed leaves the bill unpaid. A bill cannot be paid past a check already queued for it, and voiding the bill voids its queued check.
+      - **Credit Card** needs one of your company's credit cards, linked to a ledger account under **Accounting > Banking**. The payment credits the card's liability account instead of a bank account: the bill is now owed to the card.
 
       ## Voiding and deleting
 
@@ -597,7 +608,7 @@ articles:
       - With **Lock periods on close** turned on (Accounting > Settings, General), every entry already in the period is also locked when it closes, and a locked entry cannot be edited. With the setting off, entries already in the period are not locked.
       - Voiding is still allowed. The original keeps its date and the reversing entry is dated today.
 
-      **Reopen** sets a closed period back to open and unlocks the entries in it.
+      **Reopen** sets a closed period back to open and unlocks the entries in it, except the reversals of voided entries, which stay locked. Once the year has a Year-End Close entry, only a company admin can reopen one of its months.
 
       ## Year-End Close
 
@@ -618,6 +629,10 @@ articles:
       **Close the year before closing its last month.** The closing entry is dated the year's last day, so if that period is already closed the entry cannot post and the close fails. Reopen that period first.
 
       The items under **Pre-Close Verification** are recommendations; the close runs even if some are not done. Reopening a period later does not remove the closing entry.
+
+      To undo a year's close, a company admin voids its Year-End Close entry under **Accounting > Journal Entries**. The reversal is dated the closing entry's own date, the year's last day, so the year can be closed again with its real numbers.
+
+      The Profit and Loss, Cash Flow and budget actuals leave out the closing entry and its reversal, so a closed year still shows its real revenue and expenses. The Balance Sheet counts them, so the year's profit is in Retained Earnings once.
 
   - slug: how-it-works-opening-balances-budgets
     module: accounting

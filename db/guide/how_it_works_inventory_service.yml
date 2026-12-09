@@ -293,7 +293,7 @@ articles:
     position: 326
     excerpt: How a buyer gets a portal login, how signing in works, and what a buyer can see and do there.
     content: |
-      The client portal is where your buyers see their paperwork, pay invoices and send service requests. You manage it under **Service & Support > Client Portal** (tabs **Portal Users** and **Settings**).
+      The client portal is where your buyers see their paperwork and invoices and send service requests. You manage it under **Service & Support > Client Portal** (tabs **Portal Users** and **Settings**).
 
       ## Giving a buyer access
 
@@ -317,7 +317,7 @@ articles:
 
       The menu can include **Dashboard**, **Loans**, **Invoices**, **Quotes**, **Documents**, **Agreements**, **Applications**, **Home Progress**, **Service Tickets**, **My Designs** and **Settings**. Pages turned off under **Settings > Portal Modules** are left out of the menu. **My Designs** shows only when the buyer has a saved design.
 
-      - **Invoices**: draft invoices never show. A buyer can pay up to the amount due.
+      - **Invoices**: draft invoices never show. Buyers can view their invoices, but cannot pay online right now; record their payments yourself.
       - **Applications**: shows only when you sent the buyer a credit application. They start or continue it there, step by step, after a code texted to their mobile. A signed application cannot be downloaded from the portal; you share it.
       - **Agreements**: only your dealership's agreements, even if the buyer's email is on another dealer's paperwork too.
       - **Quotes**: draft quotes never show. A quote can be accepted only while it is sent or viewed and not past its valid-until date.

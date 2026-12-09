@@ -178,10 +178,10 @@ ARTICLES = [
       2. Click **Void**
       3. Confirm
 
-      The system creates a **reversing entry** dated today that flips every debit to a credit and vice versa, then marks the original as voided. The reversing entry itself is locked so it can never be edited or voided. The original entry stays in the books with a `VOID:` prefix on its memo and a link to the reversal.
+      The system creates a **reversing entry** dated today that flips every debit to a credit and vice versa, then marks the original as voided. The reversing entry itself is locked so it can never be edited or voided. A voided entry and its reversal cannot be deleted: they stay in your books as the record of the void. Voiding a Year-End Close entry takes a company admin, and its reversal is dated the closing entry's own date. The original entry stays in the books with a `VOID:` prefix on its memo and a link to the reversal.
 
       ## Locked Entries
-      An entry whose fiscal period has been **closed** is locked — you can't void or edit it. To make corrections in a closed period, post an adjusting entry in an open period instead.
+      An entry whose fiscal period has been **closed** cannot be edited or deleted. You can still void it: the reversing entry is dated today. To make corrections in a closed period, post an adjusting entry in an open period instead.
 
       ## Tips & Best Practices
       > **Tip:** Use the per-line **Location** field on multi-lot dealers — it's how location-filtered reports get their numbers right.
@@ -270,7 +270,7 @@ ARTICLES = [
       1. **Amount** — defaults to the full balance due. Edit to record a partial payment.
       2. **Payment Date** — the date the money left your bank
       3. **Payment Method** — pick `check`, `print_check`, `ach`, `credit_card`, `cash`, or `other`
-      4. **Bank Account** — which bank account the money came from
+      4. **Bank Account**: which bank account the money came from. For a `credit_card` payment, pick the company credit card the bill was paid with.
       5. Optional **Reference** (check number, ACH confirmation, etc.) and **Memo**
       6. Click **Save**
 
@@ -280,6 +280,8 @@ ARTICLES = [
       - **Credit** the bank's GL account — the payment amount
 
       The bank GL account comes from either the payment's chart_of_account override or the bank account's linked GL account.
+
+      A `credit_card` payment credits the credit card's liability account instead, so the bill is now owed to the card. A `print_check` payment posts nothing until the check prints (see Print-Check Payments).
 
       ## Partial Payments
       You can record as many payments against a bill as you need. After each payment:
@@ -291,7 +293,7 @@ ARTICLES = [
       The bill detail page shows every payment recorded against the bill — date, amount, method, bank, reference, and a link to the auto-generated journal entry. Voided payments stay visible but greyed out.
 
       ## Print-Check Payments
-      If your bank account has check printing enabled and you choose `print_check`, the system queues a `PrintedCheck` record that you can later batch-print from the check printing flow. The check is created as soon as the payment saves.
+      If your bank account has check printing enabled and you choose `print_check`, the system queues a check that you print later from the **Check Writing** tab. Until it prints, the bill stays unpaid with a **Check queued** badge and nothing posts. Printing gives the check its number and posts the payment, dated the day it prints (debit Accounts Payable, credit the bank). Voiding a check that has not printed leaves the bill unpaid.
 
       ## Tips & Best Practices
       > **Tip:** Pay bills in batches once or twice a week instead of one-by-one. It cuts data entry time and makes reconciliation cleaner.
@@ -512,7 +514,7 @@ ARTICLES = [
     excerpt: 'Templates that auto-post on a schedule — rent, depreciation, prepaid amortization, and more.',
     content: <<~MD
       ## Overview
-      Recurring journal entry templates take the boring monthly stuff off your plate. Set up the entry once, pick a frequency, and the system posts it automatically until you stop it.
+      Recurring journal entry templates take the boring monthly stuff off your plate. Set up the entry once, pick a frequency, and turn on **Auto-post** so it posts by itself each morning until you stop it.
 
       ## Getting There
       1. Click **Accounting** > **Recurring Journal Entries**
@@ -533,6 +535,7 @@ ARTICLES = [
          - **Frequency** — `daily`, `weekly`, `monthly`, `quarterly`, or `yearly`
          - **Next Run Date** — when the first entry should post
          - **End Date** — optional. If set, the template auto-deactivates after this date
+         - **Auto-post (no manual review)**: on, the template posts by itself each morning; off, it waits for you to click **Generate now**
       3. Add at least two **Template Lines** (must balance):
          - Pick a **Chart of Account**
          - Enter Debit OR Credit amount
@@ -540,7 +543,13 @@ ARTICLES = [
       4. Click **Save**
 
       ## How Posting Works
-      A background job runs daily and finds every active template where `next_run_date <= today`. For each one:
+      Templates with **Auto-post** on post by themselves each morning, from 6am in your company's time zone. Each one posts every date that has come due, catching up any it missed, up to today and never past it.
+
+      Templates with **Auto-post** off never post on their own. They show as overdue on the Accounting Dashboard until you click **Generate now**, which posts the next date right away (dated today if that date is still ahead).
+
+      Recurring bills, on the **Recurring Bills** tab, post the same way.
+
+      For each date that posts:
       1. A new journal entry is created using the template lines, dated to the next_run_date
       2. The entry is saved (validations still apply — debits must equal credits)
       3. The template's `next_run_date` advances based on frequency:
@@ -551,6 +560,8 @@ ARTICLES = [
          - yearly → +1 year
       4. The template's `last_run_at` updates
 
+      A date in a closed month is not posted. The template stays on that date and the Recurring page shows why under its name (**Not posted:** and the reason). Reopen the month, or move the next run date past it. A template that cannot post for any other reason shows its reason the same way, and the next run that posts clears it.
+
       Generated entries have `source_type: 'recurring'` so you can find them on the JE list.
 
       ## Pausing and Resuming
@@ -559,7 +570,7 @@ ARTICLES = [
       2. Toggle **Active** off
       3. Click **Save**
 
-      Inactive templates skip generation. Toggle Active back on (and adjust `next_run_date` if needed) to resume.
+      Inactive templates skip generation. Toggle Active back on to resume. With **Auto-post** on, every date from the next run date up to today posts the next morning, so move the next run date forward first if the missed dates should not post.
 
       ## Editing a Template
       Editing a template only affects future runs — past auto-generated entries stay as they were. To change a past entry, void it and post an adjustment manually.
