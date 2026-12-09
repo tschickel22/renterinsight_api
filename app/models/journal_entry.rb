@@ -66,6 +66,15 @@ class JournalEntry < ApplicationRecord
   scope :without_voids, lambda {
     where(is_void: false).where.not(id: unscoped.where(is_void: true).where.not(reversed_by_id: nil).select(:reversed_by_id))
   }
+  # Everything but Year-End Close: the closing entries and the reversal of
+  # any that was voided. A closing entry is dated the year's last day and
+  # zeroes its revenue and expense into Retained Earnings, so a Profit and
+  # Loss that counted it showed a closed year (and its last month) as zero.
+  # The Balance Sheet still counts them, through in_ledger.
+  scope :excluding_closing, lambda {
+    where(is_closing: [false, nil])
+      .where.not(id: unscoped.where(is_closing: true).where.not(reversed_by_id: nil).select(:reversed_by_id))
+  }
   scope :manual, -> { where(source_type: 'manual') }
   scope :for_period, ->(year, period) { where(fiscal_year: year, fiscal_period: period) }
   scope :for_date_range, ->(start_date, end_date) { where(entry_date: start_date..end_date) }
@@ -97,12 +106,19 @@ class JournalEntry < ApplicationRecord
   # or Income, or one run of a recurring template. Postings from deals,
   # bills, payments and the bank feed belong to those records (void or undo
   # them there), a reversal is the other half of a void, and nothing in a
-  # closed period may change. Deleting a voided entry removes its reversal
-  # too, so the reversal's period must be open as well.
+  # closed period may change. Voided entries are kept with their reversal.
   DELETABLE_SOURCES = %w[manual quick_entry recurring].freeze
 
-  # nil when the entry may be deleted, otherwise why not.
-  def deletion_refusal
+  # nil when the entry may be deleted, otherwise why not. closed_periods: the
+  # company's closed and locked FiscalPeriods, loaded once by a list that
+  # asks this of every row; looked up when not given.
+  def deletion_refusal(closed_periods: nil)
+    # A voided entry and its reversal are the record that the void happened.
+    # Deleting the voided entry used to take its reversal with it, so the
+    # books lost all trace of both (Tom, 2026-12-09).
+    if is_void?
+      return 'This entry is voided. A voided entry and its reversal are kept as the record of the void and cannot be deleted.'
+    end
     if locked?
       return 'This entry is locked: it is a void reversal or its period is closed. It cannot be deleted.'
     end
@@ -110,18 +126,20 @@ class JournalEntry < ApplicationRecord
       return 'This entry was posted automatically. Void it, or undo the deal, bill, payment or bank line that posted it.'
     end
 
-    [self, (reversed_by if is_void?)].compact.each do |je|
-      period = je.closed_period
-      next unless period
-
-      return "#{je.entry_date} is in a closed period (FY#{period.fiscal_year} period #{period.period_number}). " \
+    if (period = closed_period(closed_periods))
+      return "#{entry_date} is in a closed period (FY#{period.fiscal_year} period #{period.period_number}). " \
              'Reopen the period to delete this entry.'
     end
     nil
   end
 
-  def closed_period
+  def deletable?(closed_periods: nil)
+    !imported_from_quickbooks? && deletion_refusal(closed_periods: closed_periods).nil?
+  end
+
+  def closed_period(closed_periods = nil)
     return if entry_date.blank? || company_id.blank?
+    return closed_periods.find { |p| p.start_date <= entry_date && p.end_date >= entry_date } if closed_periods
 
     FiscalPeriod.where(company_id: company_id, status: %w[closed locked])
                 .where('start_date <= ? AND end_date >= ?', entry_date, entry_date)
@@ -206,7 +224,12 @@ class JournalEntry < ApplicationRecord
     end
   end
 
-  # entry_date: when the reversal lands, today by default. Undoing a QuickBooks
+  # entry_date: when the reversal lands, today by default. A Year-End Close
+  # entry is reversed on its own date, the year's last day: reversed today,
+  # the closed year's revenue and expense stayed zeroed in that year and the
+  # profit came back in the current one, so the year could never be closed
+  # again with its real numbers. That day is in a closed month, which the
+  # reversal may post into because it only undoes the close. Undoing a QuickBooks
   # switch passes the opening entry's own date, so the books as of the cutover
   # and the month after it are left as if it never posted.
   # "Today" is the dealer's calendar day: the server runs on UTC, so a check
@@ -215,7 +238,7 @@ class JournalEntry < ApplicationRecord
   def void!(user, entry_date: nil)
     return if is_void?
 
-    entry_date ||= company&.today || Date.current
+    entry_date ||= is_closing? ? self.entry_date : (company&.today || Date.current)
 
     transaction do
       reversing = company.journal_entries.build(
@@ -226,6 +249,7 @@ class JournalEntry < ApplicationRecord
         posted_by: user,
         locked: true  # Reversing entries can't be edited or voided
       )
+      reversing.allow_closed_period = true if is_closing? && entry_date == self.entry_date
 
       journal_entry_lines.each do |line|
         reversing.journal_entry_lines.build(

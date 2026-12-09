@@ -39,6 +39,15 @@ class Api::V1::FiscalPeriodsController < ApplicationController
     return unless authorize_action!('accounting', 'update')
 
     period = @company.fiscal_periods.find(params[:id])
+    # A month of a year that has been closed holds numbers Year-End Close has
+    # already moved into Retained Earnings, so only a company admin may
+    # reopen one. Months of an open year reopen as before.
+    if !current_user.effective_admin? &&
+       (closing = Accounting::YearEndCloseService.new(@company).closing_entry(period.fiscal_year))
+      return render json: { error: "#{period.fiscal_year} has been closed (#{closing.entry_number}). " \
+                                   'Only a company admin can reopen a month of a closed year.' },
+                    status: :forbidden
+    end
     period.reopen!
 
     render json: period_json(period)

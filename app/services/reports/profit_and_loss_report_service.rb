@@ -6,14 +6,22 @@ module Reports
       @company = company
     end
 
-    def generate(start_date:, end_date:, location_id: nil, department: nil, compare_prior: false, basis: 'accrual')
+    # include_closing: count Year-End Close entries. Off for the report: the
+    # closing entry, dated the year's last day, zeroes the year's revenue and
+    # expense into Retained Earnings, so with it a closed year (and its last
+    # month) showed no profit at all. The Balance Sheet turns it on, since it
+    # counts Retained Earnings after the close and would otherwise count the
+    # closed year's profit twice.
+    def generate(start_date:, end_date:, location_id: nil, department: nil, compare_prior: false, basis: 'accrual',
+                 include_closing: false)
       balance_service = AccountBalanceService.new(@company)
       period_balances = balance_service.period_balances(
         start_date: start_date,
         end_date: end_date,
         location_id: location_id,
         department: department,
-        basis: basis
+        basis: basis,
+        exclude_closing: !include_closing
       )
 
       accounts = @company.chart_of_accounts.reportable.ordered
@@ -85,7 +93,8 @@ module Reports
           location_id: location_id,
           department: department,
           compare_prior: false,
-          basis: basis
+          basis: basis,
+          include_closing: include_closing
         )
 
         result[:prior_period] = prior

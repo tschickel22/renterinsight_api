@@ -55,7 +55,8 @@ module Reports
         start_date: fy_start,
         end_date: as_of_date,
         location_id: location_id,
-        basis: basis
+        basis: basis,
+        include_closing: true
       )
 
       if pnl[:net_income] != 0
@@ -131,7 +132,8 @@ module Reports
         start_date: first_entry,
         end_date: fy_start - 1.day,
         location_id: location_id,
-        basis: basis
+        basis: basis,
+        include_closing: true
       )[:net_income]
     end
   end
