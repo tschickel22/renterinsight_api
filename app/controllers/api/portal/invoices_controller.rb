@@ -45,6 +45,12 @@ module Api
 
       # POST /api/portal/invoices/:id/make_payment
       def make_payment
+        # No online payments until a processor is live (OnlinePayments).
+        unless OnlinePayments.for_invoice?(@invoice)
+          render json: { success: false, error: OnlinePayments::NOT_ENABLED_MESSAGE }, status: :unprocessable_entity
+          return
+        end
+
         amount = params[:amount].to_f
         payment_method_id = params[:payment_method_id]
         payment_method_data = params[:payment_method]
@@ -312,7 +318,9 @@ module Api
           lender_name: deal&.lender_name,
           financed_amount: deal&.financed_amount,
           is_financed: %w[financed cash_and_finance].include?(payment_type.to_s),
-          draw_schedule: invoice.draw_schedule
+          draw_schedule: invoice.draw_schedule,
+          # The portal shows Pay Now only when this is true (OnlinePayments).
+          payments_enabled: OnlinePayments.for_invoice?(invoice)
         }
       end
 

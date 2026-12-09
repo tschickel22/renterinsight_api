@@ -10,6 +10,7 @@ class InvoiceMailer < ApplicationMailer
     @total = @invoice.total
     @amount_paid = payment.amount
     @balance_due = @invoice.amount_due
+    @payments_enabled = OnlinePayments.for_invoice?(@invoice)
 
     deliver_with_resolved_config(
       to: @contact.email,
@@ -47,7 +48,9 @@ class InvoiceMailer < ApplicationMailer
     @amount_due = @invoice.amount_due
 
     @payment_link = @invoice.payment_url
-    @payments_enabled = @company.external_payments_id.present? && !@invoice.awaiting_deal_approval?
+    # Off until a payment processor is live (OnlinePayments): the link then
+    # opens the invoice to view and print, with no way to pay on it.
+    @payments_enabled = OnlinePayments.for_invoice?(@invoice)
 
     deliver_with_resolved_config(
       to: @contact.email,

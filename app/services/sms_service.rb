@@ -249,8 +249,10 @@ class SmsService
 
     message = "#{company_name}: Invoice #{invoice_number} balance #{amount}"
     message += " is due #{due_date}." if due_date
-    # A deal's invoice awaiting approval takes no payment yet: the link is to view it.
-    message += invoice.try(:awaiting_deal_approval?) ? " View it: #{payment_link}" : " Pay online: #{payment_link}"
+    # Only offer to pay online when a processor is live (OnlinePayments); a
+    # deal's invoice awaiting approval takes no payment either. Otherwise the
+    # link is to view it.
+    message += OnlinePayments.for_invoice?(invoice) ? " Pay online: #{payment_link}" : " View it: #{payment_link}"
 
     message
   end

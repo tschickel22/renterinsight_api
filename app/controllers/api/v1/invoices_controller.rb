@@ -692,7 +692,7 @@ class Api::V1::InvoicesController < ApplicationController
         Rails.logger.error "❌ [serialize_invoice] Error serializing payments: #{e.message}"
         []
       end,
-      payments_enabled: invoice.company.external_payments_id.present?,
+      payments_enabled: OnlinePayments.enabled?(invoice.company),
       created_at: invoice.created_at,
       updated_at: invoice.updated_at
     }

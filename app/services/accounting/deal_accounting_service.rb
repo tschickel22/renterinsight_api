@@ -535,30 +535,21 @@ module Accounting
     end
 
     # A back-end F&I product: tagged category:product on the line (the deal
-    # sheet's convention) or named like one.
+    # sheet's convention) or named like one. Shared with invoice posting.
     def fi_line?(product)
-      category = product.try(:notes).to_s[/category:\s*([a-z_]+)/i, 1]&.downcase
-      return true if category == 'product'
-      return false if category.present?
-
-      (product.try(:product_type).to_s + ' ' + product.try(:product_name).to_s) =~ /warranty|insurance|\bgap\b|service contract|reserve/i ? true : false
+      Accounting::SaleLineRevenue.fi_line?(
+        name: product.try(:product_name), product_type: product.try(:product_type),
+        category: product.try(:notes).to_s[/category:\s*([a-z_]+)/i, 1]
+      )
     end
 
-    # The revenue account for a non-F&I line, found by name because account
-    # numbers differ between charts (4300 Delivery & Setup Income on the
-    # default chart, 4100 Setup & Delivery Revenue on others). nil = home sales.
+    # The revenue account for a non-F&I line (Accounting::SaleLineRevenue,
+    # which stand-alone invoices use too). nil = home sales.
     def sale_line_revenue_account(product)
-      name = product.try(:product_name).to_s
-      category = product.try(:notes).to_s[/category:\s*([a-z_]+)/i, 1]&.downcase
-      accounts = @company.chart_of_accounts.where(account_type: 'revenue', is_active: [true, nil]).where(is_header: [false, nil])
-      pick = ->(re) { accounts.order(:account_number).detect { |a| a.name =~ re } }
-      if category == 'land' || name =~ /\b(land|lot)\b/i
-        pick.(/land|lot sales/i)
-      elsif name =~ /\bdoc(ument)?\b.*fee|documentation/i
-        pick.(/document/i)
-      else
-        pick.(/deliver|set ?up|setup/i)
-      end
+      Accounting::SaleLineRevenue.account_for(
+        company: @company, name: product.try(:product_name),
+        category: product.try(:notes).to_s[/category:\s*([a-z_]+)/i, 1]
+      )
     end
 
     def resolve_fi_account(product)

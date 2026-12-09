@@ -34,6 +34,12 @@ module Api
 
       # POST /api/portal/loans/:id/make_payment
       def make_payment
+        # No online payments until a processor is live (OnlinePayments).
+        unless OnlinePayments.enabled?(@loan.company)
+          render json: { success: false, error: OnlinePayments::NOT_ENABLED_MESSAGE }, status: :unprocessable_entity
+          return
+        end
+
         amount = params[:amount].to_f
         payment_method_id = params[:payment_method_id]
         payment_method_data = params[:payment_method]
@@ -379,7 +385,9 @@ module Api
           maturity_date: loan.maturity_date,
           status: loan.status,
           is_current: loan.current_balance > 0 && loan.next_payment_date && loan.next_payment_date >= Date.today,
-          days_past_due: loan.days_past_due || 0
+          days_past_due: loan.days_past_due || 0,
+          # The portal shows Make Payment only when this is true (OnlinePayments).
+          payments_enabled: OnlinePayments.enabled?(loan.company)
         }
       end
 
