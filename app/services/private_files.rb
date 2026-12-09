@@ -224,9 +224,20 @@ module PrivateFiles
       next att unless att.is_a?(Hash)
 
       att = att.deep_stringify_keys
-      fields.each { |f| att[f.to_s] = url(att[f.to_s], **opts) if att[f.to_s].present? }
+      fields.each { |f| att[f.to_s] = url_or_nil(att[f.to_s], **opts) if att[f.to_s].present? }
       att
     end
+  end
+
+  # `url` for a value being written into a list response. One stored value the
+  # signer cannot handle (a legacy URL whose escapes decode to bytes that are
+  # not UTF-8 raises ArgumentError) comes back nil, so it does not fail every
+  # other record in the same list (the whole Bills list went down over one).
+  def url_or_nil(value, **opts)
+    url(value, **opts)
+  rescue StandardError => e
+    Rails.logger.error("[PrivateFiles] could not sign a stored file link: #{e.class}: #{e.message}")
+    nil
   end
 
   # Apply `normalize` to the named keys of each attachment hash, for storage.

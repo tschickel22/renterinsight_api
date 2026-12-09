@@ -27,8 +27,8 @@ module PrivateFileColumns
 
       hash[key] =
         case spec
-        when :column then PrivateFiles.url(hash[key])
-        when :list then Array(hash[key]).map { |v| v.is_a?(String) ? PrivateFiles.url(v) : v }
+        when :column then PrivateFiles.url_or_nil(hash[key])
+        when :list then Array(hash[key]).map { |v| v.is_a?(String) ? PrivateFiles.url_or_nil(v) : v }
         else PrivateFiles.presign_attachments(hash[key], *spec)
         end
     end
