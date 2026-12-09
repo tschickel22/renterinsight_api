@@ -123,7 +123,10 @@ RSpec.describe 'Deal payment receipts', type: :request do
     good = bank
     unlinked = company.bank_accounts.create!(bank_name: 'Unlinked', account_type: 'checking', account_purpose: 'sync_only')
     on_ar = company.bank_accounts.create!(bank_name: 'Wrong', account_type: 'checking', account_purpose: 'sync_only', chart_of_account: ar)
-    card = company.bank_accounts.create!(bank_name: 'Visa', account_type: 'credit_card', account_purpose: 'sync_only', chart_of_account: bank_gl)
+    # A card on the checking account's ledger account is refused now; this
+    # is one saved before that, which the warning still has to catch.
+    card = company.bank_accounts.create!(bank_name: 'Visa', account_type: 'credit_card', account_purpose: 'sync_only')
+    card.update_column(:chart_of_account_id, bank_gl.id)
 
     get '/api/v1/bank_accounts', headers: headers
     expect(response).to have_http_status(:ok), response.body

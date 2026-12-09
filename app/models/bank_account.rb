@@ -47,6 +47,7 @@ class BankAccount < ApplicationRecord
     if: -> { account_purpose.present? && account_purpose != ACCOUNT_PURPOSE_SYNC_ONLY }
   
   validates :display_last_four, length: { is: 4 }, allow_blank: true
+  validate :ledger_account_not_shared, if: -> { chart_of_account_id.present? && will_save_change_to_chart_of_account_id? }
   
   # Callbacks
   before_validation :normalize_account_numbers
@@ -63,6 +64,26 @@ class BankAccount < ApplicationRecord
   scope :stripe_connected, -> { where(stripe_fc_status: 'active').where.not(stripe_fc_account_id: nil) }
 
   # Instance Methods
+
+  # A card and a checking or savings account on one ledger account merge
+  # what is owed on the card into the cash in the bank, and the register
+  # names only one of them (film data had Company Credit Card and Operating
+  # Checking both on 1000 Cash - Operating). Accounts of the same kind may
+  # still share: an employee card posts to its company card's account by
+  # design, and a dealer may keep one checking account per location on one
+  # cash account. Checked only when the link changes, so accounts already
+  # sharing can still be edited.
+  def ledger_account_not_shared
+    card = account_type == 'credit_card'
+    others = BankAccount.where(company_id: company_id, chart_of_account_id: chart_of_account_id, is_deleted: [false, nil])
+    others = others.where.not(id: id) if persisted?
+    others = card ? others.where.not(account_type: 'credit_card') : others.where(account_type: 'credit_card')
+    other = others.order(:id).first
+    return unless other
+
+    errors.add(:chart_of_account_id, "is already used by #{other.bank_name}, a #{card ? 'bank account' : 'credit card'}. " \
+                                     'A card and a bank account need separate ledger accounts')
+  end
 
   def feed_connected?
     stripe_fc_status == 'active'
