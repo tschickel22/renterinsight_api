@@ -138,7 +138,9 @@ module Accounting
     end
 
     def bank_json(account)
-      ba = @company.bank_accounts.where(is_deleted: [false, nil]).find_by(chart_of_account_id: account.id)
+      # Oldest first, so the name does not change from one load to the next
+      # where accounts share (an employee card on its company card).
+      ba = @company.bank_accounts.where(is_deleted: [false, nil]).order(:id).find_by(chart_of_account_id: account.id)
       return nil unless ba
 
       { id: ba.id, name: ba.bank_name, account_type: ba.account_type, mask: ba.account_mask || ba.display_last_four,
