@@ -56,6 +56,10 @@ module Api
         
         # Count total before pagination
         total_count = payments.count
+        # The amount of what this list holds, filters and all, so the
+        # dashboard's Commissions to Approve sums pending ones only (it used to
+        # sum every commission whatever the status, outline issue 4).
+        total_amount = payments.sum(:amount).round(2)
         
         # Order by date
         payments = payments.ordered
@@ -71,7 +75,7 @@ module Api
           payments: payments.map { |p| payment_json(p) },
           meta: {
             total: total_count,
-            total_amount: @company.commission_payments.active.sum(:amount).round(2),
+            total_amount: total_amount,
             page: page,
             per_page: per_page,
             total_pages: (total_count.to_f / per_page).ceil
