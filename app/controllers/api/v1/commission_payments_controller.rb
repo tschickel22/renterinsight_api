@@ -82,8 +82,11 @@ module Api
       # GET /api/v1/commission-payments/my-commissions
       # View current user's own commission payments (no admin permission required)
       def my_commissions
-        # Any user can view their own commissions
-        payments = @company.commission_payments.active.for_payee(current_user.id)
+        # Any user can view their own commissions, once they are payable: the same
+        # rule the accounting list uses, so a rep never sees commission on a deal
+        # accounting has not approved yet.
+        own_payments = payable_only(@company.commission_payments.active.for_payee(current_user.id))
+        payments = own_payments
         
         # Filter by status if provided
         if params[:status].present?
@@ -94,7 +97,7 @@ module Api
         if params[:start_date].present? && params[:end_date].present?
           start_date = Date.parse(params[:start_date])
           end_date = Date.parse(params[:end_date])
-          payments = payments.where('created_at >= ? AND created_at <= ?', start_date.beginning_of_day, end_date.end_of_day)
+          payments = payments.where('commission_payments.created_at >= ? AND commission_payments.created_at <= ?', start_date.beginning_of_day, end_date.end_of_day)
         end
         
         # Count total before pagination
@@ -114,7 +117,7 @@ module Api
           payments: payments.map { |p| payment_json(p) },
           meta: {
             total: total_count,
-            total_amount: @company.commission_payments.active.for_payee(current_user.id).sum(:amount).round(2),
+            total_amount: own_payments.sum(:amount).round(2),
             page: page,
             per_page: per_page,
             total_pages: (total_count.to_f / per_page).ceil
@@ -698,7 +701,10 @@ module Api
         errors = []
         
         payments.each do |payment|
-          if payment.approve!(approved_by: current_user)
+          # Same rule as approve: not before the deal reaches the payable point
+          if payment.deal && !payment.deal.commissions_payable?
+            errors << "Payment #{payment.payment_number}: #{CommissionSettings.not_payable_message(@company, deal: payment.deal)}"
+          elsif payment.approve!(approved_by: current_user)
             approved_count += 1
           else
             errors << "Payment #{payment.payment_number}: #{payment.errors.full_messages.join(', ')}"
