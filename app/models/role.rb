@@ -704,8 +704,28 @@ class Role < ApplicationRecord
         granted: true
       )
     end
+
+    # The bookkeeper pays commissions: approve, mark paid, and reverse a payment made in error.
+    grant_commission_payouts!(role)
   end
-  
+
+  COMMISSION_PAYOUT_ACTIONS = %w[approve mark_paid reverse].freeze
+
+  # Approve, mark paid and reverse on commission payments, at scope all (what the
+  # commission payments controller checks). `granted` stays out of the lookup so an
+  # explicit revoke on the role survives a re-run.
+  def self.grant_commission_payouts!(role)
+    resource = Resource.find_by(key: 'commission_payments')
+    all_scope = Scope.find_by(key: 'all')
+    return unless role && resource && all_scope
+
+    Action.where(key: COMMISSION_PAYOUT_ACTIONS).each do |action|
+      RolePermission.find_or_create_by!(role: role, resource: resource, action: action, scope: all_scope) do |rp|
+        rp.granted = true
+      end
+    end
+  end
+
   def self.grant_crm_specialist_permissions!(role)
     all_scope = Scope.find_by!(key: 'all')
     operational_actions = Action.where(key: %w[create read update delete export])

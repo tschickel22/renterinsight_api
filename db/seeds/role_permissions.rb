@@ -59,7 +59,7 @@ def grant_permissions(role, resources, actions, scopes, permissions_config)
 end
 
 # ALL ACTIONS shorthand
-ALL = ['create', 'read', 'update', 'delete', 'export', 'import', 'assign', 'manage', 'view_pii', 'approve']
+ALL = ['create', 'read', 'update', 'delete', 'export', 'import', 'assign', 'manage', 'view_pii', 'approve', 'mark_paid', 'reverse']
 CRUD = ['create', 'read', 'update', 'delete']
 CRUD_EXPORT = ['create', 'read', 'update', 'delete', 'export']
 CRUD_MANAGE = ['create', 'read', 'update', 'delete', 'export', 'manage']
@@ -281,7 +281,7 @@ puts "📋 Finance Staff"
 config = {
   'finance' => CRUD_MANAGE + ['approve'], 'quotes' => CRUD_MANAGE, 'invoices' => CRUD_MANAGE + ['approve'],
   'loans' => CRUD_MANAGE + ['approve'], 'commissions' => CRUD_MANAGE,
-  'commission_payments' => CRUD_MANAGE + ['approve'],
+  'commission_payments' => CRUD_MANAGE + ['approve', 'mark_paid', 'reverse'],
   
   'company_settings' => READ_ONLY, 'users' => READ_ONLY, 'locations' => READ_ONLY,
   'crm' => READ_ONLY, 'leads' => READ_ONLY, 'deals' => READ_ONLY,
