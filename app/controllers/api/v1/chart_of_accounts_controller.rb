@@ -10,7 +10,11 @@ class Api::V1::ChartOfAccountsController < ApplicationController
     return unless authorize_action!('chart_of_accounts', 'read')
 
     if params[:format] == 'tree'
-      tree = ChartOfAccount.tree_for_company(@company)
+      # Same is_active as the list: true, false, or all (also when left out).
+      is_active = if params[:is_active].present? && params[:is_active].to_s != 'all'
+                    ActiveModel::Type::Boolean.new.cast(params[:is_active])
+                  end
+      tree = ChartOfAccount.tree_for_company(@company, is_active: is_active)
       balances = account_balances
       bank_balances = bank_account_balances
       attach_balances_to_tree!(tree, balances, bank_balances)
@@ -168,10 +172,14 @@ class Api::V1::ChartOfAccountsController < ApplicationController
 
   # Calculate balance for every account from posted journal entry lines
   def account_balances
+    # Through today, like the register's In the books and the Bank Accounts
+    # page (balance_as_of Date.current). Summing every entry made an entry
+    # dated next year show on the chart but not in the register.
     query = JournalEntryLine
       .joins(:journal_entry)
       .merge(JournalEntry.in_ledger)
       .where(journal_entries: { company_id: @company.id })
+      .where('journal_entries.entry_date <= ?', Date.current)
 
     if accounting_location_filtered?
       query = query.where(journal_entry_lines: { location_id: accounting_location_id })

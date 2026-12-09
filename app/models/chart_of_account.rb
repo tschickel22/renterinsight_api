@@ -59,10 +59,24 @@ class ChartOfAccount < ApplicationRecord
                           end
   end
 
-  def self.tree_for_company(company)
+  # is_active: true or false keeps the accounts in that state, plus the
+  # parents they sit under so the tree still reads; nil keeps everything.
+  # The page's Active filter sent it and it was ignored, so an inactive
+  # account showed in the default Active tree.
+  def self.tree_for_company(company, is_active: nil)
     accounts = company.chart_of_accounts.ordered.to_a
     roots = accounts.select { |a| a.parent_id.nil? }
-    roots.map { |root| build_node(root, accounts) }
+    nodes = roots.map { |root| build_node(root, accounts) }
+    is_active.nil? ? nodes : prune_by_active(nodes, is_active)
+  end
+
+  def self.prune_by_active(nodes, is_active)
+    nodes.filter_map do |node|
+      kids = prune_by_active(node[:children], is_active)
+      next if node[:is_active] != is_active && kids.empty?
+
+      node.merge(children: kids)
+    end
   end
 
   def self.build_node(account, all_accounts)
