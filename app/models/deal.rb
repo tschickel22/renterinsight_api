@@ -450,6 +450,21 @@ class Deal < ApplicationRecord
   scope :won,  ->(company) { where(stage: company.won_stage_keys) }
   scope :lost, ->(company) { where(stage: company.lost_stage_keys) }
   scope :by_stage, ->(stage) { where(stage: stage&.downcase) }
+  # Typed text against everything a person knows a deal by: its name, number,
+  # customer, the buyer and co-buyer (name or email) and the account. Dealers
+  # often name a deal by the site address, so the buyer's name has to find it
+  # too (Easy Homesource searched "Frank" and found him but not his deal,
+  # 2026-12-09). Subqueries, not joins, so no deal is counted twice.
+  scope :matching_text, lambda { |text|
+    q = "%#{sanitize_sql_like(text.to_s.squish)}%"
+    where(<<~SQL.squish, q: q)
+      deals.name ILIKE :q OR deals.deal_number ILIKE :q OR deals.customer_name ILIKE :q
+      OR deals.description ILIKE :q
+      OR EXISTS (SELECT 1 FROM contacts c WHERE c.id IN (deals.contact_id, deals.co_applicant_contact_id)
+                 AND (CONCAT_WS(' ', c.first_name, c.last_name) ILIKE :q OR c.email ILIKE :q))
+      OR EXISTS (SELECT 1 FROM accounts a WHERE a.id = deals.account_id AND a.name ILIKE :q)
+    SQL
+  }
   scope :by_territory, ->(territory_id) { where(territory_id: territory_id) }
   scope :by_owner, ->(user_id) { where(user_id: user_id) }
   scope :by_contact, ->(contact_id) { where(contact_id: contact_id) }
