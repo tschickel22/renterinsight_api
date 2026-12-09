@@ -22,6 +22,10 @@ class BillPayment < ApplicationRecord
   after_create :create_queued_check, if: :should_queue_check?
 
   scope :active, -> { where(voided: [false, nil]) }
+  # Waiting for its queued check to print: posted nothing, pays nothing yet.
+  scope :awaiting_print, -> { active.where(awaiting_print: true) }
+  # What the bill counts as paid.
+  scope :counted, -> { active.where(awaiting_print: false) }
 
   def voided?
     voided == true

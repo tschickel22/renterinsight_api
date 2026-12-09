@@ -67,47 +67,65 @@ class Bill < ApplicationRecord
       'Unknown Vendor'
   end
 
+  # A payment by a check queued for printing posts nothing yet and does not
+  # count toward the bill: it waits (awaiting_print) until the check prints,
+  # when PrintedCheck#print! posts it. A queued check can still be voided, and
+  # then the bill was never paid.
   def record_payment!(attrs)
     payment = bill_payments.build(attrs.merge(company_id: company_id))
+    payment.awaiting_print = payment.payment_method == BillPayment::PAYMENT_METHOD_PRINT_CHECK
 
     ActiveRecord::Base.transaction do
       payment.save!
-
-      bank_gl_account = payment.chart_of_account ||
-                        payment.bank_account&.chart_of_account
-      ap = resolve_ap_account
-
-      if bank_gl_account && ap
-        je = company.journal_entries.create!(
-          entry_date: payment.payment_date,
-          memo: "Payment for Bill #{bill_number} — #{vendor_display_name}",
-          source_type: 'auto',
-          source_entity: self,
-          posted_by: payment.created_by,
-          journal_entry_lines_attributes: [
-            {
-              chart_of_account_id: ap.id,
-              debit_amount: payment.amount,
-              credit_amount: 0,
-              memo: "Bill payment — #{vendor_display_name}",
-              location_id: location_id
-            },
-            {
-              chart_of_account_id: bank_gl_account.id,
-              debit_amount: 0,
-              credit_amount: payment.amount,
-              memo: "Bill payment — #{bill_number}",
-              location_id: location_id
-            }
-          ]
-        )
-        payment.update!(journal_entry: je)
-      end
-
+      post_payment!(payment) unless payment.awaiting_print?
       refresh_payment_status!
     end
 
     payment
+  end
+
+  # Debit AP, credit what the payment came out of: the account picked on it,
+  # else the ledger account of its bank account (for a credit card, the
+  # card's liability account).
+  def post_payment!(payment)
+    return if payment.journal_entry_id.present?
+
+    paid_from = payment.chart_of_account ||
+                payment.bank_account&.chart_of_account
+    ap = resolve_ap_account
+    return unless paid_from && ap
+
+    je = company.journal_entries.create!(
+      entry_date: payment.payment_date,
+      memo: "Payment for Bill #{bill_number} — #{vendor_display_name}",
+      source_type: 'auto',
+      source_entity: self,
+      posted_by: payment.created_by || Current.user,
+      journal_entry_lines_attributes: [
+        {
+          chart_of_account_id: ap.id,
+          debit_amount: payment.amount,
+          credit_amount: 0,
+          memo: "Bill payment — #{vendor_display_name}",
+          location_id: location_id
+        },
+        {
+          chart_of_account_id: paid_from.id,
+          debit_amount: 0,
+          credit_amount: payment.amount,
+          memo: "Bill payment — #{bill_number}",
+          location_id: location_id
+        }
+      ]
+    )
+    payment.update!(journal_entry: je)
+  end
+
+  # Checks queued against this bill that have not printed yet.
+  def amount_awaiting_print
+    return bill_payments.select { |p| p.awaiting_print? && !p.voided? }.sum(&:amount) if bill_payments.loaded?
+
+    bill_payments.awaiting_print.sum(:amount)
   end
 
   def void!
@@ -120,6 +138,11 @@ class Bill < ApplicationRecord
 
       bill_payments.each do |bp|
         bp.journal_entry&.void!(voider) if bp.journal_entry && !bp.journal_entry.is_void?
+        # A check still waiting to print for a void bill must never print.
+        next unless bp.awaiting_print?
+
+        bp.printed_checks.queued.each { |c| c.update!(status: PrintedCheck::STATUS_VOIDED) }
+        bp.update!(voided: true, voided_at: Time.current, awaiting_print: false)
       end
 
       update!(status: 'void', balance_due: 0)
@@ -129,7 +152,7 @@ class Bill < ApplicationRecord
   def refresh_payment_status!
     return if status == 'void'
 
-    paid = bill_payments.where(voided: [false, nil]).sum(:amount)
+    paid = bill_payments.counted.sum(:amount)
     new_status =
       if paid <= 0
         bill_line_items.any? ? 'pending' : 'draft'
