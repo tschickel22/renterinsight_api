@@ -2800,6 +2800,8 @@ Rails.application.routes.draw do
       end
       member do
       post :void
+      post :apply_to_invoice
+      post :unapply
       end
       end
 
