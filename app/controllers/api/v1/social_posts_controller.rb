@@ -9,6 +9,12 @@ class Api::V1::SocialPostsController < ApplicationController
   before_action :set_post, only: %i[show update destroy approve publish schedule duplicate]
 
   MAX_PER_PAGE = 200
+  CALENDAR_DATE_SQL = <<~SQL.squish.freeze
+    COALESCE(CASE social_posts.status
+               WHEN 'published' THEN social_posts.published_at
+               WHEN 'scheduled' THEN social_posts.scheduled_at
+             END, social_posts.created_at)
+  SQL
 
   # GET /api/v1/social-posts
   def index
@@ -24,8 +30,13 @@ class Api::V1::SocialPostsController < ApplicationController
     scope = scope.where(intent_category: params[:intent_category])   if params[:intent_category].present?
     scope = scope.where(created_by_user_id: params[:created_by_user_id]) if params[:created_by_user_id].present?
     scope = scope.where(vehicle_id: params[:vehicle_id])             if params[:vehicle_id].present?
-    scope = scope.where('created_at >= ?', parse_time(params[:from])) if params[:from].present?
-    scope = scope.where('created_at <= ?', parse_time(params[:to]))   if params[:to].present?
+    # The calendar places a post on the day it went out (published), the day it
+    # will go out (scheduled), or the day it was written (anything else), so it
+    # asks for a month by that same date. A post written in December for a
+    # January slot belongs to January's page, not December's.
+    date_column = params[:date_basis] == 'calendar' ? CALENDAR_DATE_SQL : 'created_at'
+    scope = scope.where("#{date_column} >= ?", parse_time(params[:from])) if params[:from].present?
+    scope = scope.where("#{date_column} <= ?", parse_time(params[:to]))   if params[:to].present?
 
     if (q = params[:q].to_s.strip).present?
       like = "%#{q}%"
