@@ -129,9 +129,37 @@ module Api
           end
         end
 
+        # Add Account from a contact that has none: the new account takes the
+        # contact's owner and location, and the contact is linked to it (as its
+        # primary contact) in the same transaction. A contact that already has
+        # an account is refused rather than quietly moved.
+        source_contact = nil
+        if (from_contact_id = params[:from_contact_id] || params[:fromContactId]).present?
+          source_contact = @company.contacts.find_by(id: from_contact_id)
+          if source_contact && source_contact.location_id.present? &&
+             current_user.uses_rbac? && !current_user.effective_admin? &&
+             !permission_service.accessible_location_ids.include?(source_contact.location_id)
+            source_contact = nil
+          end
+          unless source_contact
+            render json: { error: 'Contact not found' }, status: :not_found
+            return
+          end
+          if source_contact.account_id.present?
+            render json: { error: 'This contact already belongs to an account.', code: 'contact_has_account',
+                           accountId: source_contact.account_id }, status: :unprocessable_entity
+            return
+          end
+        end
+
         # STRICT TENANT ISOLATION: Create account within current company
         @account = @company.accounts.new(account_params)
-        
+
+        if source_contact
+          @account.owner_id ||= source_contact.owner_id
+          @account.location_id ||= source_contact.location_id
+        end
+
         # Auto-assign owner to current user if not explicitly set
         @account.owner_id ||= current_user&.id
         
@@ -163,7 +191,19 @@ module Api
           return
         end
         
-        if @account.save(validate: false)  # Skip model validations, we validated above
+        deal = nil
+        deal_error = nil
+        saved = Account.transaction do
+          ok = @account.save(validate: false)  # Skip model validations, we validated above
+          if ok && source_contact
+            source_contact.update_columns(account_id: @account.id, is_primary: true, updated_at: Time.current)
+            deal, deal_error = create_deal_from_contact(source_contact) if params[:create_deal].present?
+          end
+          ok
+        end
+        Deals::HomeLine.add(deal, company: @company) if deal
+
+        if saved
           # Handle tags
           if params[:tags].present?
             tag_names = params[:tags].is_a?(Array) ? params[:tags] : params[:tags].split(',')
@@ -189,7 +229,13 @@ module Api
           end
           
           @account.reload
-          render json: @account.as_json, status: :created
+          body = @account.as_json
+          if source_contact
+            body['contactId'] = source_contact.id
+            body['deal'] = deal && { 'id' => deal.id, 'name' => deal.name }
+            body['dealError'] = deal_error
+          end
+          render json: body, status: :created
         else
           render json: { errors: @account.errors.full_messages }, status: :unprocessable_entity
         end
@@ -938,6 +984,45 @@ module Api
 
       # The rep chose "Create a new account named ..." after the 409. Read at
       # the top level or inside the wrapped account hash, either case.
+      # Add Account on a contact, with "Create a deal now" ticked: the deal is
+      # opened the way Convert Lead opens one (Leads::Converter): a stage the
+      # company configured (else its default), the account's owner and the
+      # contact's location, the contact as buyer, its address as the billing
+      # address and its preferred home as the deal's home. A deal that cannot be
+      # saved does not undo the account; the reason goes back as dealError.
+      def create_deal_from_contact(contact)
+        raw = params[:create_deal]
+        raw = raw.respond_to?(:to_unsafe_h) ? raw.to_unsafe_h : {}
+        raw = raw.stringify_keys
+        requested_stage = raw['stage'].to_s.strip
+        stage = @company.valid_pipeline_stage?(requested_stage) ? requested_stage.downcase : @company.default_deal_stage
+        owner_id = @account.owner_id || contact.owner_id || current_user&.id
+        vehicle_id = contact.try(:preferred_vehicle_id)
+        vehicle_id = nil if vehicle_id && !@company.vehicles.exists?(id: vehicle_id)
+
+        deal = @company.deals.new(
+          name: raw['name'].to_s.strip.presence || contact.full_name.presence || "#{@account.name} Opportunity",
+          account_id: @account.id,
+          contact_id: contact.id,
+          location_id: @account.location_id || contact.location_id,
+          stage: stage,
+          value: 0,
+          expected_close_date: raw['close_date'].presence || raw['closeDate'].presence || raw['expected_close'].presence,
+          owner_id: owner_id,
+          user_id: owner_id,
+          vehicle_id: vehicle_id,
+          down_payment: contact.try(:deposit_amount),
+          billing_street: contact.street,
+          billing_city: contact.city,
+          billing_state: contact.state,
+          billing_zip: contact.zip,
+          billing_country: contact.country
+        )
+        return [deal, nil] if deal.save
+
+        [nil, deal.errors.full_messages.join(', ')]
+      end
+
       def allow_duplicate_name?
         raw = params[:allow_duplicate_name]
         raw = params[:allowDuplicateName] if raw.nil?
