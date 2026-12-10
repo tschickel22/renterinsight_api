@@ -82,7 +82,7 @@ class BuyerChangeOrderPdfGenerator
     pdf.move_down 12
   end
 
-  def sheets_home(_sheets) = Truebuild::FactoryOrder.home_name(@build)
+  def sheets_home(_sheets) = Truebuild::DealBuild.home_name(@build)
 
   def lines(pdf, rows)
     table = [['Change', 'Item', 'Qty', 'Was', 'Now', 'Difference']]
