@@ -29,15 +29,20 @@ class SealAgreementJob < ApplicationJob
     frontend_base = frontend_url(agreement)
 
     # 1. Notify the document owner/preparer
-    if agreement.prepared_by&.email.present?
+    owner_email = agreement.prepared_by&.email.to_s.strip.downcase
+    if owner_email.present?
       send_owner_completion_email(agreement, branding, frontend_base)
     end
 
     # 2. Send completion receipt to each signer (public link — no login required).
     #    A walk-in who signed in person at the desk may have no address at all;
     #    their copy is printed or downloaded there instead.
+    #    The preparer who also counter-signs already has "All signatures
+    #    complete" (step 1), so they get no second receipt (Tom, 2026-12-10:
+    #    agreements 96 and 102 each emailed him twice).
     agreement.agreement_signers.required_signers.signed.each do |signer|
       next if signer.email.blank?
+      next if owner_email.present? && signer.email.strip.downcase == owner_email
 
       send_signer_completion_email(agreement, signer, branding, frontend_base)
     end
@@ -48,6 +53,7 @@ class SealAgreementJob < ApplicationJob
 
     agreement.agreement_signers.cc_recipients.each do |cc|
       next if cc.email.blank?
+      next if owner_email.present? && cc.email.strip.downcase == owner_email
 
       send_cc_completion_email(agreement, cc, branding, frontend_base)
     end
