@@ -93,6 +93,7 @@ articles:
 
       ## Statuses
 
+      - **Draft** while you prepare it. **Sign in Person** does not change that: it stays a draft until someone signs.
       - **Sent**, then **Viewed** when a signer opens their link.
       - **Partially Signed** after each signature until the last one.
       - **Completed** when every Signer and Counter-Signer has signed. {{brand}} then makes the signed PDF and emails the person who prepared it, each signer and each CC.
@@ -100,7 +101,7 @@ articles:
       - **Expired**: checked every hour, for agreements still out past their expiration date.
       - **Voided**: click **Void** on one out for signature. A reason is required.
 
-      Only a draft can be edited or deleted. Correcting a waiting signer's email or phone retires the old link and sends a new one.
+      An agreement can be edited until someone signs it, even after it is sent. Signers keep their links and see the changes when they open them, and anyone you add is sent an invite. Once anyone has signed, it is locked: void it and make a new one to change it. Only a draft can be deleted. Correcting a waiting signer's email or phone retires the old link and sends a new one.
 
       ## On a deal or an account
 
@@ -112,7 +113,7 @@ articles:
 
       ## Reminders
 
-      Once a day at 10 am Mountain time, {{brand}} reminds signers who have not signed, spaced by the agreement's reminder frequency (3 days by default). Automatic reminders stop 30 days after sending, or after 3 per signer. **Remind All** has no limit.
+      Once a day at 10 am Mountain time, {{brand}} reminds signers who have not signed, spaced by the agreement's reminder frequency (3 days by default). Automatic reminders stop 30 days after sending, or after 3 per signer. **Remind All** has no limit. An agreement signed in person was never sent, so it gets no automatic reminders.
 
       ## Sensitive agreements
 
