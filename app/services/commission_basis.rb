@@ -91,10 +91,6 @@ class CommissionBasis
     @pays_on ||= (@plan || CommissionPlan.new).pays_on
   end
 
-  def trade_difference
-    ((@deal.trade_payoff || 0) - (@deal.trade_allowance || 0)).to_d
-  end
-
   def pack
     @deal.effective_pack_amount.to_d
   end
@@ -118,7 +114,8 @@ class CommissionBasis
     return nil if home.nil? || home[:margin].nil?
 
     counted = rows.select { |r| rule('plan_basis', r[:kind])[:counts] }.sum { |r| r[:margin].to_d }
-    total = counted - trade_difference
+    # No trade-in here: it is gross-neutral (Deal#front_gross says why).
+    total = counted
     total += @deal.back_gross.to_d if pays_on['fi_products']
     total += freight_cost_in_home unless pays_on['freight_cost']
     total -= pack if pays_on['pack']
@@ -170,7 +167,6 @@ class CommissionBasis
       out << { label: 'Add-on sales counted (price)', amount: counted.sum { |r| r[:price].to_d } }
     elsif type != 'back'
       out << { label: 'Margin on the lines that count', amount: counted.sum { |r| r[:margin].to_d } }
-      out << { label: 'less trade-in over allowance', amount: -trade_difference } unless trade_difference.zero?
     end
     if %w[back total].include?(type) || (type == 'plan_basis' && pays_on['fi_products'])
       out << { label: 'Finance reserve', amount: @deal.finance_reserve.to_d } unless @deal.finance_reserve.to_d.zero?

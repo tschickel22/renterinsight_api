@@ -781,8 +781,14 @@ class Deal < ApplicationRecord
 
   # FRONT GROSS — the single canonical accounting gross. PRE-pack (pack is a dealer
   # holdback, not a cost — folding it in would break GP = revenue − COGS on the GL).
-  # = (home margin) + (front-end add-on margins) − trade difference, where
+  # = (home margin) + (front-end add-on margins), where
   # home margin = selling_price − landed_cost (home cost + reconditioning).
+  # A trade-in is not in it (2026-12-10, staging deal 472: a $20,000 allowance
+  # read as $20,000 more gross, $49,886 for a deal that made $29,886). The
+  # allowance is paid with the trade the dealer takes in, and the payoff is
+  # paid to the lender and owed back by the buyer, so neither is profit or
+  # cost. A trade moves gross only by what it is really worth against the
+  # allowance, which is not recorded; until it is, a trade is gross-neutral.
   # Floor-plan interest and delivery are carrying costs and are EXCLUDED (they hit net).
   # Back-end F&I products are NOT part of front gross (they belong to back_gross).
   # nil when cost not entered.
@@ -790,8 +796,7 @@ class Deal < ApplicationRecord
     lc = landed_cost
     return nil if lc.nil?
 
-    trade_difference = (trade_payoff || 0) - (trade_allowance || 0)
-    home_margin = (front_gross_home_price || 0) - lc - trade_difference
+    home_margin = (front_gross_home_price || 0) - lc
     (home_margin + front_end_addon_margin).round(2)
   end
 
