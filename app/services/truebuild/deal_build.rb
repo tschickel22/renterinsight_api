@@ -40,7 +40,9 @@ module Truebuild
     # The lines written to the deal as lines of their own (the rest roll into the home line).
     EXTRA_KINDS = %w[addon template custom].freeze
     # Bumped when totals gain or change a figure: an older sheet reprices when opened.
-    TOTALS_VERSION = 10
+    TOTALS_VERSION = 11
+    # The first totals version whose home line take_home can compare against (11 changed only the contract total).
+    HOME_LINE_SINCE_VERSION = 10
     DOC_FEE_LABEL = 'Doc fee'
     DOC_FEE_LOCKED = 'This document fee comes from Settings, TrueBuild pricing, and cannot be changed on a Deal Sheet.'
     DOC_FEE_MISSING = 'No document fee is set. Enter it under Settings, TrueBuild pricing (0 if you do not charge one).'
@@ -125,7 +127,8 @@ module Truebuild
     def self.terms_moved?(build)
       t = build.totals.to_h
       deal = build.deal
-      t['trade_allowance'].to_f != deal.trade_allowance.to_f || t['down_payment'].to_f != deal.contract_down_payment.to_f ||
+      t['trade_allowance'].to_f != deal.trade_allowance.to_f || t['trade_payoff'].to_f != deal.trade_payoff.to_f ||
+        t['down_payment'].to_f != deal.contract_down_payment.to_f ||
         t['additional_payment'].to_f != deal.try(:additional_payment).to_f || t['site'] != site_of(deal)
     end
 
@@ -904,7 +907,10 @@ module Truebuild
       # A use-tax state (Ohio) has the dealer owe tax on its own cost: a cost of the sale.
       cost += tax[:use_tax].to_d
       deal = @build.deal
-      contract_total = selling && ([selling - deal.trade_allowance.to_d, 0].max + tax[:collected].to_d)
+      # The payoff still owed on the trade comes off the allowance (the Form 500's net
+      # allowance): the dealer pays it to the lienholder, so the buyer's credit is
+      # the difference. Before 2026-12-10 the sheet left the payoff out.
+      contract_total = selling && ([selling - deal.trade_allowance.to_d, 0].max + deal.trade_payoff.to_d + tax[:collected].to_d)
       # The contract's Down Payment, never the deposit (deals.down_payment).
       unpaid = contract_total && (contract_total - deal.contract_down_payment.to_d - deal.try(:additional_payment).to_d)
       @warnings << tax[:note] if tax[:note]
@@ -1131,7 +1137,8 @@ module Truebuild
       # Totals from an older formula may have written the home differently
       # (freight rode inside it before 2026-11-24), so what changed cannot be
       # told: the price is left to the sheet, which reprices when opened.
-      current = @build.totals.to_h['version'] == TOTALS_VERSION
+      # Version 10 (2026-11-30) on writes the home line as write_home_line does now.
+      current = @build.totals.to_h['version'].to_i >= HOME_LINE_SINCE_VERSION
       difference = current ? typed - written_home_price : 0
       unless difference.zero?
         qty = base.quantity.to_d.positive? ? base.quantity.to_d : 1

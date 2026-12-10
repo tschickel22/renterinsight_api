@@ -226,8 +226,11 @@ class Api::V1::DealHomeBuildsController < ApplicationController
       return render json: { error: 'This is the LIVE version. Make another version live before deleting it.' }, status: :unprocessable_entity
     end
 
-    Truebuild::DealBuild.new(@build).release_deal! if @build.live?
+    live = @build.live?
+    Truebuild::DealBuild.new(@build).release_deal! if live
     @build.destroy!
+    # The sheet wrote the contract total and balance; without it the deal's lines do.
+    Deals::ContractTotals.refresh!(@deal.reload) if live
     head :no_content
   end
 

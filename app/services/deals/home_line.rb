@@ -44,6 +44,7 @@ module Deals
       end
       # A home sale takes the state's tax rules, as the deal form does (E119).
       Tax::DealLines.new(@deal.reload).apply!
+      Deals::ContractTotals.refresh!(@deal.reload)
     rescue StandardError => e
       Rails.logger.error("[Deals::HomeLine] Home line for deal #{@deal.id}: #{e.class} #{e.message}")
     end

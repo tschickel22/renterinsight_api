@@ -225,8 +225,10 @@ module Api
         if build
           Truebuild::DealBuild.new(build).take_products! unless build.locked?
         else
-          # No sheet: a home sale's lines take the state's tax rules (E119).
+          # No sheet: a home sale's lines take the state's tax rules (E119),
+          # and the deal's contract total and unpaid balance follow the lines.
           Tax::DealLines.new(@deal.reload).apply!
+          Deals::ContractTotals.refresh!(@deal.reload)
         end
       rescue StandardError => e
         Rails.logger.error("[DealProducts] Deal sheet resync for deal #{@deal.id}: #{e.class} #{e.message}")

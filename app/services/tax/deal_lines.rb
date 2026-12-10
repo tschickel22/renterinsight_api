@@ -20,6 +20,8 @@ module Tax
         Truebuild::DealBuild.new(build).reprice!
       else
         new(deal).apply!
+        # The lines, the tax or the trade moved: what the buyer owes moves with them.
+        Deals::ContractTotals.refresh!(deal)
       end
     rescue StandardError => e
       Rails.logger.error("[Tax::DealLines] deal #{deal.id}: #{e.class} #{e.message}")

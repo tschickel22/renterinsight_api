@@ -84,6 +84,17 @@ RSpec.describe 'Deal Sheet home line edited on the deal', type: :request do
     expect(base(deal).metadata['set_retail']).to be_nil
   end
 
+  it 'takes the payoff owed on a trade off the allowance, as the Form 500 does' do
+    deal = sheet_deal(typed: true)
+    save_home(deal, unit_price: 165_000)
+    deal.update!(trade_allowance: 20_000, trade_payoff: 5_000)
+    build = deal.reload.home_build
+    expect(Truebuild::DealBuild.stale?(build)).to be(true) # the payoff moved
+    Truebuild::DealBuild.new(build).reprice!
+    t = build.reload.totals
+    expect(t['contract_total'].to_d).to eq(165_000 - 20_000 + 5_000 + t.dig('tax', 'collected').to_d)
+  end
+
   it 'renames the home from the deal and from the sheet; the factory PO keeps the factory name' do
     CatalogVariantPrice.create!(price_book: book, variant: variant, net_base_price: 50_000)
     deal = sheet_deal
