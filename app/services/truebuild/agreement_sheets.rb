@@ -84,7 +84,7 @@ module Truebuild
       items
     end
 
-    def home_name = FactoryOrder.home_name(@build)
+    def home_name = DealBuild.home_name(@build)
 
     # "28 x 56, 3 bed, 2 bath, 1,493 sq ft"
     def home_size

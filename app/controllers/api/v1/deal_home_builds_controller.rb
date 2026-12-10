@@ -1071,7 +1071,7 @@ class Api::V1::DealHomeBuildsController < ApplicationController
       cost: l.cost&.to_f, retail: l.retail&.to_f, standard: l.is_standard, tbd: l.tbd, no_charge: l.no_charge,
       tax_category: l.tax_category, set_retail: l.metadata['set_retail'] == true, set_cost: l.metadata['set_cost'] == true, set_surcharge: l.metadata.key?('set_surcharge'), not_offered: l.metadata['not_offered'] == true,
       from_products: l.metadata['from_products'] == true,
-      dealer_cost_set: l.metadata['dealer_cost_set'] == true, book_name: l.metadata['book_name'],
+      dealer_cost_set: l.metadata['dealer_cost_set'] == true, book_name: l.metadata['book_name'], deal_name: l.metadata['deal_name'],
       dealer_color: l.option&.dealer_color? == true && !l.option.dealer_upgrade?, dealer_upgrade: l.option&.dealer_upgrade? == true,
       factory_order: l.option&.dealer_upgrade? ? l.option.metadata.to_h['factory_order'] != false : nil,
       color_set: l.option && Truebuild::DealBuild.choice_set(l.option),

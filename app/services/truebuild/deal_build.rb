@@ -18,8 +18,11 @@ module Truebuild
   #
   # It works the other way too (take_products!): a line added in Products
   # becomes a sheet line, and changing or removing a sheet line's deal
-  # product there changes or removes the sheet line. The home line is the
-  # sheet's alone: its price comes from the price book and the options.
+  # product there changes or removes the sheet line. The home line's name
+  # and price can change there too (take_home): a new price goes on the base
+  # home as a set price, so the options, freight and discounts keep their
+  # own rows, and a new name becomes the home's name on the deal and its
+  # agreements (the factory PO keeps the factory's).
   #
   # A deal can hold several versions of the sheet. Only the LIVE version
   # writes the deal; the others are drafts the rep prices beside it and can
@@ -43,6 +46,13 @@ module Truebuild
     DOC_FEE_MISSING = 'No document fee is set. Enter it under Settings, TrueBuild pricing (0 if you do not charge one).'
 
     def self.doc_fee_name?(name) = Deal.doc_fee_name?(name)
+
+    # The home's name on the deal, its agreements and change orders: the
+    # rep's own when they renamed it, else the factory's. The factory PO
+    # always says the factory's (FactoryOrder.home_name).
+    def self.home_name(build)
+      build.lines.where(kind: 'base').pick(:metadata).to_h['deal_name'].presence || FactoryOrder.home_name(build)
+    end
 
     # The deal's sheet lines marked not taxable in Products ('taxable:no'), by line tag.
     def self.untaxed_tags_for(deal)
@@ -424,6 +434,11 @@ module Truebuild
       if line.required_fee? && attrs.key?(:unit_retail)
         meta['fee_override'] = { 'by' => user.full_name, 'by_id' => user.id, 'at' => Time.current.iso8601, 'was' => line.unit_retail.to_f }
       end
+      # The home's name on the deal and its agreements; blank goes back to the factory's.
+      if line.kind == 'base' && attrs.key?(:label)
+        name = attrs[:label].to_s.squish.truncate(255)
+        name.blank? || name == FactoryOrder.home_name(@build) ? meta.delete('deal_name') : meta['deal_name'] = name
+      end
       if line.kind == 'base' && attrs.key?(:surcharge)
         attrs[:surcharge].blank? ? meta.delete('set_surcharge') : meta['set_surcharge'] = attrs[:surcharge].to_d.round(2).to_f
       end
@@ -522,6 +537,7 @@ module Truebuild
       products = @build.deal.deal_products.reload.to_a
       by_tag = products.group_by { |dp| tag_of(dp) }
       DealHomeBuildLine.transaction do
+        take_home(by_tag['home']&.first)
         # The document fee is not the rep's to change here either: reprice writes it back.
         @build.lines.reload.select { |l| EXTRA_KINDS.include?(l.kind) && l.priced? && !l.required_fee? }.each do |line|
           dp = by_tag[line.id.to_s]&.first
@@ -1092,6 +1108,50 @@ module Truebuild
       line.quantity == 1 ? line.label : "#{line.label} (#{line.quantity.to_d.to_s('F').sub(/\.0\z/, '')} #{line.unit})"
     end
 
+    # The home line as Products saved it (Coastal Breeze, 2026-12-10: a Live
+    # Oak home has no price book, so its sheet came in at no price and the
+    # deal's home line could not be priced). A changed price moves the base
+    # home by the difference, as a set price that repricing keeps, so the
+    # options, freight and buyer discounts stay as they are. A changed name
+    # becomes the home's name on the deal (deal_name).
+    def take_home(dp)
+      return unless dp
+
+      base = @build.lines.reload.find { |l| l.kind == 'base' }
+      return unless base
+
+      meta = base.metadata.to_h
+      changes = {}
+      name = dp.product_name.to_s.squish
+      if name.present? && name != self.class.home_name(@build)
+        name == FactoryOrder.home_name(@build) ? meta.delete('deal_name') : meta['deal_name'] = name.truncate(255)
+        changes[:metadata] = meta
+      end
+      typed = (dp.unit_price.to_d * [dp.quantity.to_i, 1].max).round(2)
+      # Totals from an older formula may have written the home differently
+      # (freight rode inside it before 2026-11-24), so what changed cannot be
+      # told: the price is left to the sheet, which reprices when opened.
+      current = @build.totals.to_h['version'] == TOTALS_VERSION
+      difference = current ? typed - written_home_price : 0
+      unless difference.zero?
+        qty = base.quantity.to_d.positive? ? base.quantity.to_d : 1
+        changes[:unit_retail] = ([base.retail.to_d + difference, 0].max / qty).round(2)
+        changes[:tbd] = false
+        changes[:no_charge] = false
+        meta['set_retail'] = true
+        changes[:metadata] = meta
+      end
+      base.update!(changes) if changes.any?
+    end
+
+    # The home line's price as the sheet last wrote it (write_home_line).
+    def written_home_price
+      lines = @build.lines.select(&:priced?)
+      extras = lines.reject { |l| HOME_KINDS.include?(l.kind) }
+      gross = @build.totals.to_h['gross']
+      gross ? gross.to_d - extras.sum { |l| l.retail.to_d } : (lines - extras).sum { |l| l.retail.to_d }
+    end
+
     # A sheet line's deal product as Products saved it: anything that is not
     # what the sheet wrote was changed there, and the sheet takes it.
     def take_edits(line, dp)
@@ -1158,7 +1218,7 @@ module Truebuild
         cost += lot.to_d - core.find { |l| l.kind == 'base' }.cost.to_d
       end
       cost += totals.dig('tax', 'use_tax').to_d # dealer-owed use tax is a cost of the home
-      attrs = { product_name: FactoryOrder.home_name(@build),
+      attrs = { product_name: self.class.home_name(@build),
                 unit_price: price, cost: cost, quantity: 1, discount: totals['discount_total'].to_d, discount_type: 'fixed',
                 source_type: 'home', notes: tagged_notes(home&.notes, 'home', 'home') }
       if home
