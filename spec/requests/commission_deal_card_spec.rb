@@ -107,10 +107,22 @@ RSpec.describe 'Deal commissions', type: :request do
       end
     end
 
-    it 'follows the pack and trade on screen before they are saved' do
+    it 'follows the pack on screen before it is saved' do
+      front.update!(gross_type: 'commissionable_front') # paid on the gross after pack
       deal = deal!(stage: 'proposal', pack_amount: 0)
-      expect(preview(deal, trade_payoff: 10_000)['totalCommission']).to eq(4000.0)
-      expect(deal.reload.trade_payoff.to_f).to eq(0.0)
+      expect(preview(deal, pack_amount: 10_000)['totalCommission']).to eq(4000.0)
+      expect(deal.reload.pack_amount.to_f).to eq(0.0)
+    end
+
+    # Staging deal 472, 2026-12-10: a $20,000 trade allowance added $20,000 to
+    # the gross commissions were paid on. A trade is gross-neutral.
+    it 'pays nothing more or less for a trade-in' do
+      deal = deal!(stage: 'proposal', pack_amount: 0)
+      expect(preview(deal)['totalCommission']).to eq(6000.0)
+      expect(preview(deal, trade_allowance: 20_000)['totalCommission']).to eq(6000.0)
+      expect(preview(deal, trade_allowance: 20_000, trade_payoff: 5_000)['totalCommission']).to eq(6000.0)
+      deal.update!(trade_allowance: 20_000)
+      expect(deal.reload.front_gross).to eq(30_000)
     end
 
     it 'prices people and a plan chosen on screen without saving them' do
