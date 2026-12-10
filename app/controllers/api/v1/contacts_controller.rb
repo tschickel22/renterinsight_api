@@ -178,6 +178,8 @@ module Api
         
         Rails.logger.info "🔍 [ContactsController#create] Final location_id before save: #{@contact.location_id}"
 
+        return if render_foreign_account_error(@contact)
+
         # Validate only required fields that are visible in active layout
         layout_errors = validate_visible_required_fields('contacts', @contact)
         if layout_errors.any?
@@ -219,6 +221,7 @@ module Api
         
         # Apply attributes to contact
         @contact.assign_attributes(update_attrs)
+        return if render_foreign_account_error(@contact)
 
         # Validate only required fields that are visible in active layout
         layout_errors = validate_visible_required_fields('contacts', @contact)
@@ -260,7 +263,7 @@ module Api
         contacts_data.each_with_index do |contact_data, index|
           # STRICT TENANT ISOLATION: Create contacts within current company
           contact = @company.contacts.new(contact_data.permit(
-            :account_id, :company_id, :first_name, :last_name, :email, :phone,
+            :account_id, :first_name, :last_name, :email, :phone,
             :title, :department, :is_primary, :notes
           ))
           
@@ -273,7 +276,9 @@ module Api
             contact.location_id ||= location_ids.first if location_ids.any?
           end
 
-          if contact.save
+          if contact.account_id.present? && !@company.accounts.exists?(id: contact.account_id)
+            errors << { index: index, errors: ['Account not found'] }
+          elsif contact.save
             created_contacts << contact
           else
             errors << { index: index, errors: contact.errors.full_messages }
@@ -971,6 +976,21 @@ module Api
         return
       end
 
+      # company_id is never taken from a request (it is set once, by
+      # @company.contacts, and cannot change), and account_id must name an
+      # account in this company. Before 2026-12-10 both were permitted: an update
+      # carrying another company's id moved the contact into that company, and
+      # an account_id from another company linked the contact to it and showed
+      # that account's name on the contact.
+      def render_foreign_account_error(contact)
+        return false if contact.account_id.blank?
+        return false unless contact.new_record? || contact.account_id_changed?
+        return false if @company.accounts.exists?(id: contact.account_id)
+
+        render json: { error: 'Account not found' }, status: :unprocessable_entity
+        true
+      end
+
       def contact_params
         # Transform camelCase keys to snake_case
         contact_data = params.require(:contact).to_unsafe_h
@@ -978,7 +998,6 @@ module Api
         
         ActionController::Parameters.new(transformed_params).permit(
           :account_id,
-          :company_id,
           :first_name,
           :last_name,
           :email,
@@ -1018,7 +1037,6 @@ module Api
         
         ActionController::Parameters.new(transformed_params).permit(
           :account_id,
-          :company_id,
           :first_name,
           :last_name,
           :email,
