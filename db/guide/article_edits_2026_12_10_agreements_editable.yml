@@ -1,0 +1,50 @@
+# Help text for agreements that stay editable until someone signs (Tom asked,
+# 2026-12-10): Sign in person keeps a draft a draft, a sent agreement nobody has
+# signed can still be edited, Save and Save & Print open the agreement's page,
+# and the agreement page has a Print button.
+# Applied by migration 20261210234500 to the live articles (production copies
+# article edits from staging) and to the source file
+# db/guide/how_it_works_finance_management.yml. Each edit is an exact
+# replacement and is skipped when its old text is no longer there.
+
+- slug: how-it-works-agreements
+  old: |-
+    - **Sent**, then **Viewed** when a signer opens their link.
+  new: |-
+    - **Draft** while you prepare it. **Sign in Person** does not change that: it stays a draft until someone signs.
+    - **Sent**, then **Viewed** when a signer opens their link.
+- slug: how-it-works-agreements
+  old: |-
+    Only a draft can be edited or deleted. Correcting a waiting signer's email or phone retires the old link and sends a new one.
+  new: |-
+    An agreement can be edited until someone signs it, even after it is sent. Signers keep their links and see the changes when they open them, and anyone you add is sent an invite. Once anyone has signed, it is locked: void it and make a new one to change it. Only a draft can be deleted. Correcting a waiting signer's email or phone retires the old link and sends a new one.
+- slug: how-it-works-agreements
+  old: |-
+    Automatic reminders stop 30 days after sending, or after 3 per signer. **Remind All** has no limit.
+  new: |-
+    Automatic reminders stop 30 days after sending, or after 3 per signer. **Remind All** has no limit. An agreement signed in person was never sent, so it gets no automatic reminders.
+- slug: send-for-esign
+  old: |-
+    5. Click **Save**. The status is **Draft**
+  new: |-
+    5. Click **Save**, or **Save & Print** to print it straight away. Either one saves it as a **Draft** and opens the agreement's page, where you can print it, send it, have it signed in person or edit it again.
+- slug: send-for-esign
+  old: |-
+    The signer's status and the audit log show that they signed in person and who handed over the screen.
+  new: |-
+    The signer's status and the audit log show that they signed in person and who handed over the screen.
+
+    Signing in person does not send anything, so the agreement stays a **Draft** until someone signs. Until then you can still edit it or send it.
+- slug: send-for-esign
+  old: |-
+    When every signer completes, the agreement auto-finalizes with a downloadable signed PDF and a courtroom-ready audit log.
+  new: |-
+    When every signer completes, the agreement auto-finalizes with a downloadable signed PDF and a courtroom-ready audit log.
+
+    ### Changing an agreement after it is sent
+    Until someone signs, click **Edit** on the agreement page to change it, even after it is sent. The builder shows **Save Changes** instead of **Save & Send**. Signers keep their links and see the changes when they open them, and anyone you add is sent their own invite. Once anyone has signed, the agreement is locked: void it and make a new one.
+- slug: send-for-esign
+  old: |-
+    Click the printer button on the agreement page, or **Print with Data** in the builder's **Preview**.
+  new: |-
+    Click **Print** on the agreement page, **Save & Print** in the builder, or **Print with Data** in the builder's **Preview**.
