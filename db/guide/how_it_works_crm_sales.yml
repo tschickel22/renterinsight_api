@@ -149,6 +149,18 @@ articles:
 
       Converting a lead makes the lead's person the account's primary contact, with the lead's address, owner and location. A second person on the lead becomes a second contact on the same account, sharing the address. Marketing consent and consent to texts about the inquiry carry over to the contact.
 
+      ## A contact with no account
+
+      **Add Account** on the contact's page makes an account from the contact and links them to it:
+
+      - The account takes the contact's owner and location. The contact becomes its primary contact.
+      - A contact that already has an account is never moved to another one from here.
+      - With **Create a Deal now** ticked, the deal opens the way converting a lead opens one: the stage you pick (or your pipeline's first stage), the account's owner, the contact as Buyer, the contact's address as the billing address, and the contact's preferred home as the deal's home with its price.
+      - If the deal cannot be saved, the account is still made and you are told why. Add the deal from the contact's **Deals** tab.
+      - Account names do not have to be unique. When the name is in use you are asked to open that account or make a new one.
+
+      A contact can only be linked to one of your company's accounts.
+
       ## Who sees which contacts
 
       Admins see everyone. Someone limited to certain locations sees contacts at those locations and contacts they follow in the list. They can also open a contact that has no location. One account's **Contacts** tab shows all of that account's people.
