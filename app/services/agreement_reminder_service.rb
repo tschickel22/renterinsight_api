@@ -31,6 +31,8 @@ class AgreementReminderService
              .where('reminder_frequency_days > 0')
              .where('sent_at IS NOT NULL AND sent_at > ?', now - AUTO_REMINDER_WINDOW)
              .where('expires_at IS NULL OR expires_at > ?', now)
+             # Taken out of draft at the desk and never sent a link (Agreement#in_person_only?).
+             .where("COALESCE((metadata ->> ?)::boolean, false) = false", Agreement::IN_PERSON_ONLY_KEY)
   end
 
   def self.send_reminders_for_agreement(agreement, now: Time.current)
