@@ -28,7 +28,9 @@ RSpec.describe 'Agreement sign in person', type: :request do
 
     expect(response).to have_http_status(:ok)
     expect(body['token']).to eq(buyer.reload.access_token)
-    expect(agreement.reload.status).to eq('sent')
+    # Still a draft: nothing went to anyone (agreements 109 and 112).
+    expect(agreement.reload.status).to eq('draft')
+    expect(agreement.sent_at).to be_nil
     expect(buyer.hosted_by_user_id).to eq(user.id)
     expect(buyer.in_person_until).to be > 25.minutes.from_now
     expect(agreement.agreement_audit_logs.pluck(:action)).to include('in_person_started', 'in_person_handoff')

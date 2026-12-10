@@ -8,6 +8,7 @@ require 'rails_helper'
 # that no longer existed: "Signer not found" on Sign in person. Signing in person
 # then took the draft to "sent" with nothing sent, and automatic reminders would
 # have emailed the buyer three days later to sign something she was never sent.
+# Agreement 112 the same day: that "sent" also locked the dealer out of editing.
 RSpec.describe "Agreement 109: Sign in person after a save in another window", type: :request do
   let(:company) { Company.create!(name: "Coastal #{SecureRandom.hex(3)}") }
   let(:user) { User.create!(email: "rep-#{SecureRandom.hex(4)}@example.com", first_name: 'Cedric', last_name: 'Rep', password: 'Pass1234!', company_id: company.id, role: 'company_admin') }
@@ -62,33 +63,59 @@ RSpec.describe "Agreement 109: Sign in person after a save in another window", t
     end
   end
 
-  describe 'an agreement taken out of draft at the desk' do
+  # Agreement 112 (2026-12-10): Sign in person read "sent" and the dealer could
+  # no longer edit it. Now it stays a draft until someone signs.
+  describe 'signing in person' do
     before do
       post "/api/v1/agreements/#{agreement.id}/sign_in_person", headers: headers, params: { signer_id: buyer.id }.to_json
       expect(response).to have_http_status(:ok)
     end
 
-    it 'is marked in person only, for the app to show "Signing in person"' do
-      expect(agreement.reload.status).to eq('sent')
-      expect(agreement.in_person_only?).to be(true)
-      expect(body.dig('agreement', 'in_person_only')).to be(true)
+    it 'leaves a draft a draft, still editable, with no sent date' do
+      expect(agreement.reload).to have_attributes(status: 'draft', sent_at: nil)
+      expect(body.dig('agreement', 'can_edit')).to be(true)
+      save_signers({ name: 'Kimberly Lee', email: 'kim@example.com', phone: '6625550100', role: 'signer', signing_order: 1 })
     end
 
     it 'gets no automatic reminder when the buyer did not finish' do
-      agreement.update_columns(sent_at: 4.days.ago)
-
-      AgreementReminderService.check_and_send_reminders
+      AgreementReminderService.check_and_send_reminders(now: 4.days.from_now)
 
       expect(agreement.agreement_reminders).to be_empty
       expect(CommunicationService).not_to have_received(:send_email)
     end
 
-    it 'becomes an ordinary sent agreement once staff send the buyer a reminder' do
-      post "/api/v1/agreements/#{agreement.id}/remind_signer", headers: headers, params: { signer_id: buyer.id }.to_json
-      expect(response).to have_http_status(:ok)
+    it 'leaves draft once the buyer signs, and can no longer be edited' do
+      buyer.reload.sign!(signature_method: 'typed', typed_signature: 'Kimberly Lee')
 
-      expect(agreement.reload.in_person_only?).to be(false)
-      expect(AgreementReminderService.due_agreements).to include(agreement)
+      expect(agreement.reload.status).to eq('partially_signed')
+      expect(agreement.can_edit?).to be(false)
+      patch "/api/v1/agreements/#{agreement.id}", headers: headers, params: { agreement: { title: 'Changed' } }.to_json
+      expect(response).to have_http_status(:unprocessable_entity)
+    end
+  end
+
+  describe 'a sent agreement nobody has signed yet (like a DocuSign correction)' do
+    before do
+      agreement.send_to_signers!(user)
+      allow(SendAgreementJob).to receive(:perform_later)
+    end
+
+    it 'can still be edited, keeps the links already sent, and invites anyone added' do
+      token = buyer.access_token
+      save_signers({ name: 'Kimberly Lee', email: 'kim@example.com', phone: '6625550100', role: 'signer', signing_order: 1 },
+                   { name: 'Dealer Dan', email: 'dan@example.com', role: 'signer', signing_order: 2 },
+                   { name: 'Co Buyer', email: 'co@example.com', role: 'signer', signing_order: 3 })
+
+      expect(buyer.reload.access_token).to eq(token)
+      added = agreement.agreement_signers.find_by!(email: 'co@example.com')
+      expect(SendAgreementJob).to have_received(:perform_later).with(agreement.id, added.id).once
+      expect(SendAgreementJob).to have_received(:perform_later).once
+      expect(agreement.reload.status).to eq('sent')
+    end
+
+    it 'is locked once anyone signs' do
+      dealer.update!(status: 'signed', signed_at: Time.current)
+      expect(agreement.reload.can_edit?).to be(false)
     end
   end
 
@@ -96,7 +123,6 @@ RSpec.describe "Agreement 109: Sign in person after a save in another window", t
     agreement.send_to_signers!(user)
     agreement.update_columns(sent_at: 4.days.ago)
 
-    expect(agreement.in_person_only?).to be(false)
     expect(AgreementReminderService.due_agreements).to include(agreement)
   end
 end
