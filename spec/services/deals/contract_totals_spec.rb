@@ -36,6 +36,14 @@ RSpec.describe Deals::ContractTotals do
     expect(deal.reload.unpaid_balance.to_d).to eq(149_950)
   end
 
+  # Demo deals in production carry a total and no lines (2026-12-10 dry run).
+  it 'keeps the total on a deal with no lines' do
+    deal.update!(trade_allowance: 5_000)
+    deal.update_columns(total_amount: 124_900, unpaid_balance: 124_900)
+    expect(described_class.refresh!(deal)).to be_nil
+    expect(deal.reload.total_amount.to_d).to eq(124_900)
+  end
+
   it 'leaves a won deal with what it closed with' do
     home!(100_000, 0)
     deal.update_columns(total_amount: 1, unpaid_balance: 1)
