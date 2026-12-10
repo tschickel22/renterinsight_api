@@ -205,7 +205,7 @@ module Api
         return unless authorize_action!('agreements', 'update')
 
         unless @agreement.can_edit?
-          return render json: { error: 'Agreement can only be edited in draft status' }, status: :unprocessable_entity
+          return render json: { error: 'This agreement can no longer be edited: someone has signed it. Void it and make a new one to change it.' }, status: :unprocessable_entity
         end
 
         # Merge custom field values (don't replace)
@@ -322,7 +322,7 @@ module Api
 
       # POST /api/v1/agreements/:id/sign_in_person
       # Hands this screen to a signer standing at the desk. Nothing is emailed or
-      # texted: the agreement makes the same transition as sending, and the signer's
+      # texted, a draft stays a draft (Agreement#start_in_person!), and the signer's
       # own signing token comes back for the app to open the signing view with.
       def sign_in_person
         return unless authorize_action!('agreements', 'update')
@@ -468,7 +468,6 @@ module Api
           )
           SendAgreementReminderJob.perform_later(@agreement.id, signer.id)
         end
-        @agreement.link_sent! if @agreement.pending_signers.any?
 
         AgreementAuditLog.log!(@agreement, AgreementAuditLog::ACTION_REMINDER_SENT, performed_by: current_user)
         render json: { success: true, message: 'Reminders queued for all pending signers' }
@@ -495,7 +494,6 @@ module Api
           channel: 'email'
         )
         SendAgreementReminderJob.perform_later(@agreement.id, signer.id)
-        @agreement.link_sent!
 
         AgreementAuditLog.log!(@agreement, AgreementAuditLog::ACTION_REMINDER_SENT, performed_by: current_user, metadata: { signer_id: signer.id })
         render json: { success: true, message: "Reminder sent to #{signer.name}" }
@@ -1294,7 +1292,9 @@ module Api
 
         signer = @agreement.agreement_signers.find(params[:signer_id])
 
-        if @agreement.can_edit?
+        # Out for signature (even unsigned) goes below: a new address there retires
+        # the old link and sends the invite again.
+        if @agreement.status == Agreement::STATUS_DRAFT
           if signer.update(signer_params)
             render json: agreement_json(@agreement.reload, detailed: true)
           else
@@ -1330,10 +1330,7 @@ module Api
           agreement_signer: signer, performed_by: current_user,
           metadata: { changes: changed.to_h { |f| [f, { 'from' => before[f], 'to' => signer[f] }] }, resent: reach_changed }
         )
-        if reach_changed
-          SendAgreementJob.perform_later(@agreement.id, signer.id)
-          @agreement.link_sent!
-        end
+        SendAgreementJob.perform_later(@agreement.id, signer.id) if reach_changed
 
         render json: agreement_json(@agreement.reload, detailed: true)
       rescue ActiveRecord::RecordInvalid => e
@@ -1563,13 +1560,17 @@ module Api
       end
 
       # Sync signers from the frontend payload
-      # In draft status: the payload is the whole list (kept, changed, added, removed)
-      # Preserves existing signers that have already been sent/signed (non-draft)
+      # While editable (a draft, or sent and unsigned): the payload is the whole
+      # list (kept, changed, added, removed). Out for signature, anyone added is
+      # sent their invite.
+      # Otherwise preserves existing signers that have already been sent/signed
       def sync_signers(agreement)
         signers_data = params[:agreement][:signers]
         return if signers_data.blank?
 
-        if agreement.status == Agreement::STATUS_DRAFT
+        if agreement.can_edit?
+          out_for_signature = agreement.status != Agreement::STATUS_DRAFT
+          invite = []
           # Draft: the payload replaces the list, all or nothing: a signer that
           # won't save must not cost the agreement the signers it already had.
           #
@@ -1616,11 +1617,21 @@ module Api
                 was.update!(attrs)
                 kept << was.id
               else
-                kept << agreement.agreement_signers.create!(attrs).id
+                added = agreement.agreement_signers.create!(attrs)
+                kept << added.id
+                invite << added
               end
             end
 
             agreement.agreement_signers.where.not(id: kept).destroy_all
+          end
+
+          if out_for_signature
+            invite.each do |s|
+              AgreementAuditLog.log!(agreement, AgreementAuditLog::ACTION_SIGNER_ADDED, agreement_signer: s,
+                                                                                         performed_by: current_user, metadata: { 'signer_name' => s.name })
+              SendAgreementJob.perform_later(agreement.id, s.id) unless s.is_cc?
+            end
           end
         else
           # Non-draft: only add NEW signers (don't touch existing)
@@ -1716,8 +1727,6 @@ module Api
         data[:credit_application] = agreement.credit_application?
         # A website application whose code could not be texted: Send again (Tom, 2026-12-08).
         data[:code_not_sent] = agreement.metadata.to_h['code_not_sent'] == true
-        # Out for signature at the desk only, never sent a link: shown as "Signing in person".
-        data[:in_person_only] = agreement.in_person_only?
         data[:can_open_credit_application] = CreditApplications::Access.open?(current_user, agreement)
 
         if detailed
@@ -1725,6 +1734,8 @@ module Api
             # Whether a signer can be handed this screen now. Detailed only: it queries
             # the signers, and the list endpoint renders this for every row.
             can_sign_in_person: agreement.can_sign_in_person?,
+          # Editable until someone signs (Agreement#can_edit?).
+          can_edit: agreement.can_edit?,
             content: agreement.content,
             document_url: agreement.status == Agreement::STATUS_COMPLETED && agreement.sealed_document_url.present? ?
               agreement.sealed_document_url_link : agreement.document_url_link,

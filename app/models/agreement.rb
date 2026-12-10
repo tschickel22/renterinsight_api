@@ -166,36 +166,21 @@ class Agreement < ApplicationRecord
     true
   end
 
-  # Signed at the desk on the dealer's own screen. The same transition as sending,
-  # without the invitation: nothing is emailed or texted, and an agreement already
-  # out for signature simply carries on from where it is.
+  # Signed at the desk on the dealer's own screen. Nothing is emailed or texted,
+  # and a draft stays a draft: it is not out with anyone, so it still reads Draft,
+  # can still be edited and sent, and gets no automatic reminders (those need
+  # sent_at). It leaves draft when someone signs (mark_partially_signed!/complete!).
+  # Before 2026-12-10 this moved it to "sent", which read as if it had been
+  # emailed and locked the dealer out of editing (prod agreements 109 and 112).
+  # An agreement already out for signature simply carries on from where it is.
   def start_in_person!(user = nil)
     return true if ACTIVE_STATUSES.include?(status)
     return false unless status == STATUS_DRAFT
     return false if agreement_signers.required_signers.empty?
 
-    update!(status: STATUS_SENT, sent_at: Time.current, sealed_document_url: nil,
-            metadata: metadata.to_h.merge(IN_PERSON_ONLY_KEY => true).deep_stringify_keys)
+    update!(sealed_document_url: nil) if sealed_document_url.present?
     AgreementAuditLog.log!(self, AgreementAuditLog::ACTION_IN_PERSON_STARTED, performed_by: user)
     true
-  end
-
-  # Out for signature only at the dealer's desk: Sign in person took it out of
-  # draft and no signer has been sent a link. Its status reads "sent", so the
-  # app labels it "Signing in person" instead, and automatic reminders leave it
-  # alone: a reminder would ask the buyer to sign something they were never sent
-  # (prod agreement 109, 2026-12-10). Staff sending a signer a link (Remind, or
-  # a corrected address) makes it an ordinary sent agreement.
-  IN_PERSON_ONLY_KEY = 'in_person_only'
-
-  def in_person_only?
-    metadata.to_h[IN_PERSON_ONLY_KEY] == true
-  end
-
-  def link_sent!
-    return unless in_person_only?
-
-    update_columns(metadata: metadata.to_h.except(IN_PERSON_ONLY_KEY).deep_stringify_keys)
   end
 
   def mark_viewed!(signer = nil)
@@ -205,7 +190,8 @@ class Agreement < ApplicationRecord
   end
 
   def mark_partially_signed!
-    if %w[sent viewed].include?(status)
+    # A draft is signed in person without ever being sent.
+    if %w[draft sent viewed].include?(status)
       update!(status: STATUS_PARTIALLY_SIGNED)
     end
   end
@@ -291,8 +277,14 @@ class Agreement < ApplicationRecord
     %w[draft sent viewed partially_signed].include?(status)
   end
 
+  # Editable until someone signs, as DocuSign lets a sent envelope be corrected:
+  # a draft, or one out for signature that nobody has signed or declined yet.
+  # The signers' links show the changes when they open them.
   def can_edit?
-    status == STATUS_DRAFT
+    return true if status == STATUS_DRAFT
+    return false unless [STATUS_SENT, STATUS_VIEWED].include?(status)
+
+    !agreement_signers.where(status: [AgreementSigner::STATUS_SIGNED, AgreementSigner::STATUS_DECLINED]).exists?
   end
 
   def can_send?
