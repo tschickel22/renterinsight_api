@@ -468,6 +468,7 @@ module Api
           )
           SendAgreementReminderJob.perform_later(@agreement.id, signer.id)
         end
+        @agreement.link_sent! if @agreement.pending_signers.any?
 
         AgreementAuditLog.log!(@agreement, AgreementAuditLog::ACTION_REMINDER_SENT, performed_by: current_user)
         render json: { success: true, message: 'Reminders queued for all pending signers' }
@@ -494,6 +495,7 @@ module Api
           channel: 'email'
         )
         SendAgreementReminderJob.perform_later(@agreement.id, signer.id)
+        @agreement.link_sent!
 
         AgreementAuditLog.log!(@agreement, AgreementAuditLog::ACTION_REMINDER_SENT, performed_by: current_user, metadata: { signer_id: signer.id })
         render json: { success: true, message: "Reminder sent to #{signer.name}" }
@@ -1328,7 +1330,10 @@ module Api
           agreement_signer: signer, performed_by: current_user,
           metadata: { changes: changed.to_h { |f| [f, { 'from' => before[f], 'to' => signer[f] }] }, resent: reach_changed }
         )
-        SendAgreementJob.perform_later(@agreement.id, signer.id) if reach_changed
+        if reach_changed
+          SendAgreementJob.perform_later(@agreement.id, signer.id)
+          @agreement.link_sent!
+        end
 
         render json: agreement_json(@agreement.reload, detailed: true)
       rescue ActiveRecord::RecordInvalid => e
@@ -1558,33 +1563,42 @@ module Api
       end
 
       # Sync signers from the frontend payload
-      # In draft status: full replace (delete all, recreate)
+      # In draft status: the payload is the whole list (kept, changed, added, removed)
       # Preserves existing signers that have already been sent/signed (non-draft)
       def sync_signers(agreement)
         signers_data = params[:agreement][:signers]
         return if signers_data.blank?
 
         if agreement.status == Agreement::STATUS_DRAFT
-          # Draft: safe to do full replace, all or nothing: a signer that won't
-          # save must not cost the agreement the signers it already had. The
-          # editor sends names and emails only, so a signer it sends back keeps
-          # the person they were linked to.
+          # Draft: the payload replaces the list, all or nothing: a signer that
+          # won't save must not cost the agreement the signers it already had.
+          #
+          # A signer the editor sends back (same name and email; it sends no ids)
+          # keeps their row, so their id and signing link stay the same. Deleting
+          # and recreating them on every save gave them new ids, and any other
+          # window still open on the agreement then asked for a signer that no
+          # longer existed: "Signer not found" on Sign in person (prod agreement
+          # 109, 2026-12-10, saved by one window while another handed over).
           Agreement.transaction do
-            linked = agreement.agreement_signers.to_a.index_by { |s| [s.name.to_s.strip.downcase, s.email.to_s.strip.downcase] }
-            agreement.agreement_signers.destroy_all
+            key = ->(name, email) { [name.to_s.strip.downcase, email.to_s.strip.downcase] }
+            existing = agreement.agreement_signers.order(:id).to_a.group_by { |s| key.call(s.name, s.email) }
+            kept = []
 
             signers_data.each do |sd|
               sd = sd.to_unsafe_h if sd.respond_to?(:to_unsafe_h)
+              was = existing[key.call(sd['name'], sd['email'])]&.shift
 
-              # Determine signable (polymorphic link to Contact)
+              # Determine signable (polymorphic link to Contact). The editor sends
+              # names and emails only, so a signer it sends back keeps the person
+              # they were linked to.
               signable_type = sd['signable_type'] || (sd['contact_id'].present? ? 'Contact' : nil)
               signable_id = sd['signable_id'] || sd['contact_id']
-              if signable_type.blank? && (was = linked[[sd['name'].to_s.strip.downcase, sd['email'].to_s.strip.downcase]])
+              if signable_type.blank? && was
                 signable_type = was.signable_type
                 signable_id = was.signable_id
               end
 
-              agreement.agreement_signers.create!(
+              attrs = {
                 name: sd['name'],
                 email: sd['email'].to_s,
                 phone: sd['phone'],
@@ -1592,8 +1606,21 @@ module Api
                 signing_order: sd['signing_order'] || 1,
                 signable_type: signable_type,
                 signable_id: signable_id
-              )
+              }
+
+              if was
+                # A texted code belongs to the number it went to.
+                if was.phone.to_s != sd['phone'].to_s
+                  attrs.merge!(phone_code_digest: nil, phone_code_sent_at: nil, phone_code_attempts: 0, phone_verified_at: nil)
+                end
+                was.update!(attrs)
+                kept << was.id
+              else
+                kept << agreement.agreement_signers.create!(attrs).id
+              end
             end
+
+            agreement.agreement_signers.where.not(id: kept).destroy_all
           end
         else
           # Non-draft: only add NEW signers (don't touch existing)
@@ -1689,6 +1716,8 @@ module Api
         data[:credit_application] = agreement.credit_application?
         # A website application whose code could not be texted: Send again (Tom, 2026-12-08).
         data[:code_not_sent] = agreement.metadata.to_h['code_not_sent'] == true
+        # Out for signature at the desk only, never sent a link: shown as "Signing in person".
+        data[:in_person_only] = agreement.in_person_only?
         data[:can_open_credit_application] = CreditApplications::Access.open?(current_user, agreement)
 
         if detailed

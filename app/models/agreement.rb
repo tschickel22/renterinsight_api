@@ -174,9 +174,28 @@ class Agreement < ApplicationRecord
     return false unless status == STATUS_DRAFT
     return false if agreement_signers.required_signers.empty?
 
-    update!(status: STATUS_SENT, sent_at: Time.current, sealed_document_url: nil)
+    update!(status: STATUS_SENT, sent_at: Time.current, sealed_document_url: nil,
+            metadata: metadata.to_h.merge(IN_PERSON_ONLY_KEY => true).deep_stringify_keys)
     AgreementAuditLog.log!(self, AgreementAuditLog::ACTION_IN_PERSON_STARTED, performed_by: user)
     true
+  end
+
+  # Out for signature only at the dealer's desk: Sign in person took it out of
+  # draft and no signer has been sent a link. Its status reads "sent", so the
+  # app labels it "Signing in person" instead, and automatic reminders leave it
+  # alone: a reminder would ask the buyer to sign something they were never sent
+  # (prod agreement 109, 2026-12-10). Staff sending a signer a link (Remind, or
+  # a corrected address) makes it an ordinary sent agreement.
+  IN_PERSON_ONLY_KEY = 'in_person_only'
+
+  def in_person_only?
+    metadata.to_h[IN_PERSON_ONLY_KEY] == true
+  end
+
+  def link_sent!
+    return unless in_person_only?
+
+    update_columns(metadata: metadata.to_h.except(IN_PERSON_ONLY_KEY).deep_stringify_keys)
   end
 
   def mark_viewed!(signer = nil)
