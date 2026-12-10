@@ -540,8 +540,10 @@ module Api
           attrs = attrs.merge(sale_details: installed ? details.merge('modular_installed' => true) : details.except('modular_installed'))
         end
         if @deal.update(attrs)
-          # Where the home goes and the buyer's county decide the tax (E119).
-          if (@deal.saved_changes.keys & %w[tax_county tax_county_source delivery_state delivery_zip billing_state billing_zip delivery_point contact_id sale_details]).any? ||
+          # Where the home goes and the buyer's county decide the tax (E119). The trade
+          # can lower the taxed price, and with the payments it sets what the buyer owes.
+          if (@deal.saved_changes.keys & %w[tax_county tax_county_source delivery_state delivery_zip billing_state billing_zip delivery_point contact_id sale_details
+                                             trade_allowance trade_payoff contract_down_payment additional_payment]).any? ||
              attrs.key?(:tax_county)
             Tax::DealLines.refresh!(@deal)
             @deal.reload
