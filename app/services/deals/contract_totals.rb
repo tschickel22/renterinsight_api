@@ -26,8 +26,10 @@ module Deals
       @deal = deal
     end
 
+    # A deal with no lines has nothing to work it out from: demo and imported deals
+    # carry a total typed or loaded on the deal itself, which is kept.
     def applies?
-      @deal.home_build.nil? && !@deal.cost_snapshotted? && !@deal.gl_posted?
+      @deal.home_build.nil? && !@deal.cost_snapshotted? && !@deal.gl_posted? && @deal.deal_products.exists?
     end
 
     def figures
