@@ -1,0 +1,43 @@
+# Help text for Add Account on a contact (Tom asked, 2026-12-10): a contact
+# with no account gets one filled in from the contact, and a deal opened the
+# way Convert Lead opens one.
+# Applied by migration 20261210150000 to the live articles (production copies
+# article edits from staging) and to the source files. Each edit is an exact
+# replacement and is skipped when its old text is no longer there.
+
+- slug: managing-contacts
+  old: |-
+    Converting a lead makes the contacts for you: the lead's person, and the lead's second person if there is one.
+  new: |-
+    Converting a lead makes the contacts for you: the lead's person, and the lead's second person if there is one.
+
+    ### Adding an account for a contact
+    A contact with no account shows an **Add Account** button at the top of their page (on a phone, in the actions menu).
+    1. Click **Add Account**. The form is filled in from the contact: the account name is their full name, with their email, phone and address.
+    2. Change anything that should be different on the account. The contact itself is not changed.
+    3. **Create a Deal now** is ticked. Check the deal name, pick the stage and, if you know it, the expected close date. Untick it to make only the account.
+    4. Click **Create Account and Deal** (or **Create Account**).
+
+    The contact becomes the account's primary contact, and the deal opens on the **Deals** tab with them as the Buyer. If an account already has that name, you are asked to open it or to create a new account with the same name.
+- slug: how-it-works-contacts
+  old: |-
+    Converting a lead makes the lead's person the account's primary contact, with the lead's address, owner and location. A second person on the lead becomes a second contact on the same account, sharing the address. Marketing consent and consent to texts about the inquiry carry over to the contact.
+  new: |-
+    Converting a lead makes the lead's person the account's primary contact, with the lead's address, owner and location. A second person on the lead becomes a second contact on the same account, sharing the address. Marketing consent and consent to texts about the inquiry carry over to the contact.
+
+    ## A contact with no account
+
+    **Add Account** on the contact's page makes an account from the contact and links them to it:
+
+    - The account takes the contact's owner and location. The contact becomes its primary contact.
+    - A contact that already has an account is never moved to another one from here.
+    - With **Create a Deal now** ticked, the deal opens the way converting a lead opens one: the stage you pick (or your pipeline's first stage), the account's owner, the contact as Buyer, the contact's address as the billing address, and the contact's preferred home as the deal's home with its price.
+    - If the deal cannot be saved, the account is still made and you are told why. Add the deal from the contact's **Deals** tab.
+    - Account names do not have to be unique. When the name is in use you are asked to open that account or make a new one.
+
+    A contact can only be linked to one of your company's accounts.
+- slug: managing-accounts
+  old: |-
+    Most accounts are made for you when you convert a lead. See [Converting a Lead to a Customer](lead-conversion).
+  new: |-
+    Most accounts are made for you when you convert a lead. See [Converting a Lead to a Customer](lead-conversion). A contact who has no account gets one from **Add Account** on the contact's page, filled in from the contact, with a deal if you want one. See [Managing Contacts](managing-contacts).

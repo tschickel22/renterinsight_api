@@ -82,7 +82,7 @@ articles:
 
       Your company may call accounts **Customers** and contacts **People**. The menus and pages use your words. See **Company Settings > Customize > Labels**.
 
-      Most accounts are made for you when you convert a lead. See [Converting a Lead to a Customer](lead-conversion).
+      Most accounts are made for you when you convert a lead. See [Converting a Lead to a Customer](lead-conversion). A contact who has no account gets one from **Add Account** on the contact's page, filled in from the contact, with a deal if you want one. See [Managing Contacts](managing-contacts).
 
       ## Getting There
       1. Click **CRM & Sales** in the sidebar
@@ -174,6 +174,15 @@ articles:
       {{shot: contacts-new "Adding a contact"}}
 
       Converting a lead makes the contacts for you: the lead's person, and the lead's second person if there is one.
+
+      ### Adding an account for a contact
+      A contact with no account shows an **Add Account** button at the top of their page (on a phone, in the actions menu).
+      1. Click **Add Account**. The form is filled in from the contact: the account name is their full name, with their email, phone and address.
+      2. Change anything that should be different on the account. The contact itself is not changed.
+      3. **Create a Deal now** is ticked. Check the deal name, pick the stage and, if you know it, the expected close date. Untick it to make only the account.
+      4. Click **Create Account and Deal** (or **Create Account**).
+
+      The contact becomes the account's primary contact, and the deal opens on the **Deals** tab with them as the Buyer. If an account already has that name, you are asked to open it or to create a new account with the same name.
 
       ### On a deal
       A contact's role on a deal (Buyer, Co-Buyer, Co-Signer or Guarantor) belongs to that deal, so the same person can co-sign one deal and buy on the next. Set it on the deal's **Buyers** card. See [People on a deal](deal-people).
