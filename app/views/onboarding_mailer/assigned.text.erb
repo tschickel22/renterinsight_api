@@ -10,7 +10,7 @@ Hi <%= @user.first_name.presence || 'there' %>,
 Due <%= @item.due_on.strftime('%B %-d') %>
 <% end %>
 
-<% if @client %>Where to find it: in <%= @brand.name %>, click Getting started at the top of the screen, then Your project. When it is done, add a note or upload a file and click Done.
+<% if @client %>Where to find it: in <%= @brand.name %>, click the Getting started button at the top of the screen, then Your project. On most screens the button shows only a compass and two numbers, such as 3/21 (how many setup steps are done). On a phone, tap the round ? help button at the bottom of the screen, then Getting started checklist. When it is done, add a note or upload a file and click Done.
 <% end %>
 Open it: <%= @url %>
 

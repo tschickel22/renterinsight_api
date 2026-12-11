@@ -1,12 +1,12 @@
 Hi <%= @user.first_name.presence || 'there' %>,
 
-We built a setup plan for <%= @company.name %> in <%= @brand.name %>. It lists what we need from you and what our team is doing for you, so everyone can see where things stand.
+Your setup plan for <%= @company.name %> is ready in <%= @brand.name %>. This is the project plan we built to guide your onboarding, with items for <%= @brand.name %> and your dealership to complete, so everyone can see where things stand.
 <% if @note %>
 
 <%= @note %>
 <% end %>
 
-Where to find it: in <%= @brand.name %>, click Getting started at the top of the screen, then Your project.
+Where to find it: in <%= @brand.name %>, click the Getting started button at the top of the screen, then Your project. On most screens the button shows only a compass and two numbers, such as 3/21 (how many setup steps are done). On a phone, tap the round ? help button at the bottom of the screen, then Getting started checklist.
 
 On each item you can mark it done, write us a note or upload a file, and we hear about it right away. When something changes, you get one short email the next morning.
 

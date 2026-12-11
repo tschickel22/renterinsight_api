@@ -135,6 +135,10 @@ RSpec.describe 'Client onboarding checklist', type: :request do
     mail = ActionMailer::Base.deliveries.last
     expect(mail.reply_to).to eq([tom.email])
     expect(mail.text_part.body.to_s).to include('Call me any time', 'Getting started')
+    # The button shows only a compass and numbers on most screens, so the email
+    # shows a picture of it and the way in on a phone.
+    expect(mail.html_part.body.to_s).to include('/email/getting-started-button.png', 'Getting started checklist')
+    expect(mail.text_part.body.to_s).to include('compass and two numbers')
     expect(body['intro']).to include('by' => tom.full_name, 'emails' => 2, 'texts' => 1)
 
     post "/api/admin/onboarding/#{client.id}/intro", headers: headers_for(tom), params: { user_ids: [outsider.id] }.to_json
