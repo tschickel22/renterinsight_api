@@ -32,7 +32,10 @@ class OnboardingMailer < ApplicationMailer
 
   # The intro to a client's setup plan (Onboarding::Intro). Replies go to
   # whoever sent it.
-  def intro(user, company, sender, note)
+  # accept_url: for someone still invited, the link to accept their invitation,
+  # shown in place of the link to the plan (they cannot sign in yet).
+  def intro(user, company, sender, note, accept_url = nil)
+    @accept_url = accept_url
     @user = user
     @company = company
     @sender = sender

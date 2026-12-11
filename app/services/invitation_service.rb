@@ -341,6 +341,19 @@ class InvitationService
     end
   end
 
+  # A new accept link for a pending invitation without sending the invitation
+  # email (the onboarding intro carries it). Like a resend, the earlier link
+  # stops working and the expiry starts again.
+  def fresh_link!(invitation)
+    raise Error, 'Invitation is no longer pending' unless invitation.status == 'pending'
+
+    raw_token = SecureRandom.urlsafe_base64(32)
+    invitation.update!(token_digest: Digest::SHA256.hexdigest(raw_token), resend_count: invitation.resend_count + 1,
+                       last_sent_at: Time.current, sent_at: invitation.sent_at || Time.current,
+                       expires_at: Invitation::TOKEN_EXPIRY.from_now)
+    build_invitation_context(invitation, raw_token)['invitation_url']
+  end
+
   def resend_invitation(invitation_id)
     invitation = Invitation.find(invitation_id)
     

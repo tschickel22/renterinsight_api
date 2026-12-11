@@ -66,7 +66,7 @@ module Onboarding
       end
     end
 
-    def person(u) = { id: u.id, name: u.full_name.presence || u.email, dealertide: u.platform_admin? }
+    def person(u) = { id: u.id, name: u.full_name.presence || u.email, dealertide: u.platform_admin?, invited: u.status == 'invited' }
 
     def progress(company)
       scope = company.onboarding_items

@@ -265,4 +265,30 @@ RSpec.describe 'Client onboarding checklist', type: :request do
                                                     params: { section: 'Deals', title: 'Nobody', owed_by: 'client', send_email: true }.to_json
     expect(response).to have_http_status(:unprocessable_entity)
   end
+
+  it 'sends the intro to an owner who has not signed in yet, with a fresh link to accept their invitation' do
+    Setting.set('Platform', 0, 'communications', { 'email' => { 'fromEmail' => 'hello@example.com', 'fromName' => 'DealerTide' } })
+    texts = []
+    allow(TwilioSmsService).to receive(:send_via_master) { |to:, body:, **| texts << [to, body]; { success: true } }
+    invitation, old_token = Invitation.create_for_user(invitation_type: 'tenant', email: 'owner@client.example', invited_by: tom,
+                                                       company: client, role: 'tenant', recipient_name: 'Jon Owner')
+    owner = User.create!(email: 'owner@client.example', first_name: 'Jon', last_name: 'Owner', phone: '+13035550123',
+                         password: SecureRandom.hex(16), company_id: client.id, role: 'tenant', status: 'invited', invitation_id: invitation.id)
+    post "/api/admin/onboarding/#{client.id}/start", headers: headers_for(tom)
+    expect(body['people']).to include(include('id' => owner.id, 'invited' => true))
+    expect(body['intro_people']).to include(owner.id)
+
+    expect do
+      post "/api/admin/onboarding/#{client.id}/intro", headers: headers_for(tom), params: { user_ids: [owner.id] }.to_json
+    end.to change { ActionMailer::Base.deliveries.size }.by(1)
+    expect(response).to have_http_status(:ok)
+
+    html = ActionMailer::Base.deliveries.last.html_part.body.to_s
+    new_token = html[%r{/invitations/accept\?token=([^"&\s]+)}, 1]
+    expect(html).to include('Accept your invitation')
+    expect(html).not_to include('Open your setup plan')
+    expect(Invitation.find_valid_token(CGI.unescape(new_token))).to eq(invitation)
+    expect(Invitation.find_valid_token(old_token)).to be_nil
+    expect(texts.first.last).to include('Accept your invitation', '/invitations/accept?token=')
+  end
 end
