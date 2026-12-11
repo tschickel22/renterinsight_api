@@ -227,10 +227,17 @@ RSpec.describe Catalog::Adapters::ClaytonRetailHomeCenterAdapter do
   describe "a line whose features are in the plant's brochure (Lewistown Independence, 56IND16643AH Harrison)" do
     it 'adds the brochure sections and the series to every model of that line' do
       home = adapter.parse(adapter.fetch('56IND16643AH'))
-      expect(home.series).to eq('Independence series')
+      expect(home.series).to eq('Independence Series')
       expect(home.features.keys).to include('Exterior', 'Construction', 'Utilities', 'Interior', 'Kitchen', 'Baths', 'Insulation')
       expect(home.features['Insulation']).to include('R-38 Ceiling Insulation')
       expect(home.features.values.flatten).not_to include('eBuilt Plus Home') # an option, not a feature
+    end
+
+    it 'names the series of a line whose pages carry none, by its SKU code (Northern: GEM, CEJ, CEE)' do
+      expect(adapter.send(:line_series, '56GEM14663AH')).to eq('Gem Series')
+      expect(adapter.send(:line_series, '56CEJ16562AH')).to eq('Clayton Epic Journey')
+      expect(adapter.send(:line_series, '56CEE16682AH')).to eq('Clayton Epic Experience')
+      expect(adapter.send(:line_series, '35MYO18803FH')).to be_nil
     end
 
     it 'leaves other lines alone' do
