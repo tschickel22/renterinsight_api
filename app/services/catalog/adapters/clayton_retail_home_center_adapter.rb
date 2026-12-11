@@ -82,6 +82,7 @@ module Catalog
         prod = product_json(doc)
         sku  = raw[:key].to_s.upcase.presence
         dec  = decode_sku(sku)
+        line = Catalog::ClaytonLineFeatures.for_sku(sku)
 
         beds  = card['beds']        || property_value(prod, 'Bedrooms')
         baths = card['baths']       || property_value(prod, 'Bathrooms')
@@ -94,7 +95,7 @@ module Catalog
           model_id:         sku,
           # The card's seriesName, else the Product block's "model" ("TRU
           # series"). Clayton's own lines (KAR...) carry neither.
-          series:           card['seriesName'].presence || product_series(prod),
+          series:           card['seriesName'].presence || product_series(prod) || line&.dig('series'),
           property_type:    dec ? [dec[:property_type]] : [],
           bedrooms:         beds,
           bathrooms:        baths,
@@ -104,7 +105,9 @@ module Catalog
           # block, shown under the spec line; Clayton's own lines (KAR...) have
           # none. Buckeye AZ, 2026-12-11: 6 of 30 sampled models had one.
           description:      product_description(prod),
-          features:         extract_features(raw[:html]),
+          # A line's brochure features (Catalog::ClaytonLineFeatures) first,
+          # then whatever this model's own page lists.
+          features:         (line ? line['features'].to_h : {}).merge(extract_features(raw[:html])),
           images:           extract_images(prod, card),
           virtual_tour_url: scan_regex(raw[:html].to_s, TOUR_HOSTS_RE),
           video_url:        nil,
