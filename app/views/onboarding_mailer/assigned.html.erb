@@ -3,6 +3,9 @@
 <p style="margin:0 0 4px"><strong><%= @item.title %></strong></p>
 <% if @item.detail.present? %><p style="margin:0 0 4px;white-space:pre-line;color:#444"><%= @item.detail %></p><% end %>
 <% if @item.due_on %><p style="margin:0 0 4px">Due <%= @item.due_on.strftime('%B %-d') %></p><% end %>
-<% if @client %><p>Where to find it: in <%= @brand.name %>, click Getting started at the top of the screen, then Your project. When it is done, add a note or upload a file and click Done.</p><% end %>
+<% if @client %><p><strong>Where to find it:</strong> in <%= @brand.name %>, click the <strong>Getting started</strong> button at the top of the screen, then <strong>Your project</strong>. On most screens the button shows only a compass and two numbers (how many setup steps are done), like this:</p>
+<p><img src="<%= @button_img %>" width="100" height="32" alt="Getting started button: a compass and two numbers, such as 3/21" style="display:block;border:0"></p>
+<p>On a phone, tap the round <strong>?</strong> help button at the bottom of the screen, then <strong>Getting started checklist</strong>.</p>
+<p>When it is done, add a note or upload a file and click Done.</p><% end %>
 <p><a href="<%= @url %>">Open it</a></p>
 <p>Questions? Reply to this email<% if @sender&.full_name.present? %> and it goes to <%= @sender.full_name %><% end %>.</p>

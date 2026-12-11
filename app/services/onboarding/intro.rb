@@ -57,7 +57,7 @@ module Onboarding
     def text(user, company, url)
       brand = Brand.current.name
       "#{brand}: Hi #{user.first_name.presence || 'there'}, we built a setup plan for #{company.name}. " \
-        "In #{brand}, click Getting started at the top of the screen, then Your project. #{url}"
+        "In #{brand}, click Getting started (the compass button at the top of the screen), then Your project. #{url}"
     end
   end
 end

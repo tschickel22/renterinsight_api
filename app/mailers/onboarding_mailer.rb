@@ -25,6 +25,7 @@ class OnboardingMailer < ApplicationMailer
     @brand = Brand.current
     @client = user.company_id == item.company_id
     @url = Onboarding::Checklist.item_link(item, user)
+    @button_img = getting_started_button_url
     mail(to: user.email, from: default_from_address, reply_to: sender&.email.presence,
          subject: @client ? "#{@brand.name} setup: #{item.title}" : "#{item.company.name}: #{item.title}")
   end
@@ -38,7 +39,15 @@ class OnboardingMailer < ApplicationMailer
     @note = note
     @brand = Brand.current
     @url = Onboarding::Intro.link
+    @button_img = getting_started_button_url
     mail(to: user.email, from: default_from_address, reply_to: sender&.email.presence,
          subject: "Your #{@brand.name} setup plan is ready")
   end
+
+  private
+
+  # A picture of the Getting started button. On most screens it shows only a
+  # compass and two numbers, so "click Getting started" alone left people
+  # looking for words that are not there. Served by the web app (public/email).
+  def getting_started_button_url = "#{@brand.app_url.to_s.chomp('/')}/email/getting-started-button.png"
 end

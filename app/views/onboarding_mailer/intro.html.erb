@@ -1,7 +1,9 @@
 <p>Hi <%= @user.first_name.presence || 'there' %>,</p>
-<p>We built a setup plan for <%= @company.name %> in <%= @brand.name %>. It lists what we need from you and what our team is doing for you, so everyone can see where things stand.</p>
+<p>Your setup plan for <%= @company.name %> is ready in <%= @brand.name %>. This is the project plan we built to guide your onboarding, with items for <%= @brand.name %> and your dealership to complete, so everyone can see where things stand.</p>
 <% if @note %><p style="white-space:pre-line"><%= @note %></p><% end %>
-<p><strong>Where to find it:</strong> in <%= @brand.name %>, click <strong>Getting started</strong> at the top of the screen, then <strong>Your project</strong>.</p>
+<p><strong>Where to find it:</strong> in <%= @brand.name %>, click the <strong>Getting started</strong> button at the top of the screen, then <strong>Your project</strong>. On most screens the button shows only a compass and two numbers (how many setup steps are done), like this:</p>
+<p><img src="<%= @button_img %>" width="100" height="32" alt="Getting started button: a compass and two numbers, such as 3/21" style="display:block;border:0"></p>
+<p>On a phone, tap the round <strong>?</strong> help button at the bottom of the screen, then <strong>Getting started checklist</strong>.</p>
 <p>On each item you can mark it done, write us a note or upload a file, and we hear about it right away. When something changes, you get one short email the next morning.</p>
 <p><a href="<%= @url %>" style="display:inline-block;padding:10px 16px;background:#1d4ed8;color:#ffffff;border-radius:6px;text-decoration:none">Open your setup plan</a></p>
 <p>Questions? Reply to this email<% if @sender&.full_name.present? %> and it goes to <%= @sender.full_name %><% end %>.</p>
