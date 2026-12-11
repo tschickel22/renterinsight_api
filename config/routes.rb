@@ -3747,6 +3747,7 @@ Rails.application.routes.draw do
         collection do
           get :adapter_options  # per-adapter form metadata (e.g. Clayton Epic regions)
           get  :clayton_home_centers        # typeahead for the Add Clayton Dealer picker
+          get  :clayton_plant_lines         # a Clayton plant's model lines, by town or site
           post :refresh_clayton_directory   # force re-crawl of the Clayton retailer directory
           post :upload_snapshot             # load a captured Trove catalog without shell access
           get  :cavco_retailers             # typeahead for the Add Cavco Dealer picker

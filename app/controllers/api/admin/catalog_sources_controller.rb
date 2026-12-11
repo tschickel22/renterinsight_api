@@ -71,6 +71,19 @@ class Api::Admin::CatalogSourcesController < ApplicationController
   # Typeahead behind the "Add Clayton Dealer" flow. Serves the cached national
   # directory of Clayton retailers so the admin picks a dealer by name instead
   # of hand-building a base_url.
+  # GET /api/admin/catalog_sources/clayton_plant_lines?q=Lewistown
+  # A Clayton plant's model lines, each one a tru_model_line source. Lines
+  # already added are marked so they are not added twice.
+  def clayton_plant_lines
+    found = Catalog::ClaytonPlantSites.lookup(params[:q])
+    taken = CatalogSource.active.where(adapter_type: 'tru_model_line').pluck(:base_url, :id)
+                         .to_h { |url, id| [url.to_s.chomp('/').sub(%r{\Ahttps?://(www\.)?}, ''), id] }
+    found['lines'].each { |l| l['existing_source_id'] = taken[l['url'].chomp('/').sub(%r{\Ahttps?://(www\.)?}, '')] }
+    render json: found
+  rescue Catalog::ClaytonPlantSites::NotFound => e
+    render json: { error: e.message }, status: :not_found
+  end
+
   def clayton_home_centers
     directory = Catalog::ClaytonHomeCenterDirectory
     # Crawling ~43 state pages takes minutes, so the cache is only ever built by
