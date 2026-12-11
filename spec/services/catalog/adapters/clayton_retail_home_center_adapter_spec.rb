@@ -224,6 +224,18 @@ RSpec.describe Catalog::Adapters::ClaytonRetailHomeCenterAdapter do
     end
   end
 
+  describe 'a Product description that is only the model name (Northern NH, 56GEM14663AH TOPAZ)' do
+    let(:detail_html) do
+      product = { '@context' => 'https://schema.org', '@type' => 'Product', 'name' => 'TOPAZ', 'mpn' => '35MYO18803FH',
+                  'description' => 'TOPAZ', 'image' => ['https://api.claytonhomes.com/images/mfg/ext/topaz.jpg'] }.to_json
+      %(<html><head><script type="application/ld+json">#{product}</script></head><body></body></html>)
+    end
+
+    it 'is not taken as a description' do
+      expect(adapter.parse(adapter.fetch('35MYO18803FH')).description).to be_nil
+    end
+  end
+
   describe 'models Clayton does not merchandise in this market' do
     subject(:home) { adapter.parse(adapter.fetch('38SLT28563DH')) }
 
