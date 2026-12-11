@@ -217,6 +217,9 @@ Rails.application.routes.draw do
     # Vacancies from Renter Insight, for a landlord's rental listings block.
     get 'rental_listings', to: 'rental_listings#index'
 
+    # A website's Google rating and reviews, read live (see GooglePlaces).
+    get 'google_reviews', to: 'google_reviews#show'
+
     # ==================== PUBLIC INVENTORY (Vehicle Catalog) ====================
     # A lead form's visitor view, for a form embedded in a dealer's site.
     get 'intake_forms/:id', to: 'intake_forms#show', as: :intake_form
@@ -1182,6 +1185,9 @@ Rails.application.routes.draw do
         # Featured Homes picked for this site (whole list read + replaced at once)
         get 'featured_homes', to: 'website_featured_homes#index'
         put 'featured_homes', to: 'website_featured_homes#replace'
+
+        # Find the dealer's Google listing for the reviews section
+        get 'google_places', to: 'website_google_places#index'
 
         # The arrival popup (flyer, video, dates), read and replaced whole
         get 'promo_popup', to: 'website_promo_popups#show'
