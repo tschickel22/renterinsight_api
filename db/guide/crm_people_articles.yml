@@ -31,12 +31,14 @@ articles:
       ## Step-by-Step Guide
       ### Run the conversion
       1. Click **Convert Lead**.
-      2. Check the **Account Name**. For a household it is usually the buyer's name.
-      3. Check the **Account details**: email, phone and address, filled in from the lead. Change anything that should be different on the account. The lead itself is not changed.
+      2. Choose **New Account** or **Existing Account** at the top.
+         - **New Account**: check the **Account Name**. For a household it is usually the buyer's name.
+         - **Existing Account**: when the household already has an account, type part of its name, email or phone and pick it from the list.
+      3. For a new account, check the **Account details**: email, phone and address, filled in from the lead. Change anything that should be different on the account. The lead itself is not changed. An existing account keeps its own details, and any that are empty are filled in from the lead.
       4. Leave **Create a Contact from this lead** ticked to add the person to the account.
       5. Check the **Buyers**. The lead's person is the **Buyer** and the lead's second person (if there is one) is the **Co-Buyer**. Fix a name, email or phone here, add a Co-Buyer with **Add a co-buyer**, or click **Remove** if there is none.
       6. Tick **Create a Deal now** to start the sale in the same step, then set the deal name, stage and expected close date.
-      7. Click **Convert to Account**. You land on the account.
+      7. Click **Convert to Account** (or **Convert and Join Account** for an existing one). You land on the account.
 
       The Buyer and Co-Buyer become contacts on the account. With a deal, they are also the deal's Buyer and Co-Buyer, so their names go on the Deal Sheet and agreements. See [People on a deal](deal-people).
 
@@ -46,6 +48,13 @@ articles:
       - **Make a new account** with the same name, when it is a different customer.
 
       The convert button tells you which one you picked, and nothing is converted until you choose. Changing the account name clears the question. Joining an existing account only fills in the account details it is missing.
+
+      ### Adding a lead to an account that already exists
+      When the lead belongs to a household you already have, you do not need the whole convert window:
+      - On the lead, click **Add to Account** (on a phone, in the actions menu). Type part of the account's name, email or phone, pick it and click **Add to** the account.
+      - Or open the account, click the **Contacts** tab, then **Add Existing Lead**. Type part of the lead's name, email or phone, pick them and click **Add**.
+
+      The lead becomes a contact on that account, and so does the lead's second person if there is one. Everything listed under **What goes to the account** moves over, and the lead leaves your Leads list. No deal is made; add one from the account's **Deals** tab, or use **Convert Lead** to start one in the same step. The account's own email, phone and address are kept.
 
       ### What goes to the account
       - Notes, activities and tags
@@ -100,7 +109,9 @@ articles:
       {{shot: accounts-new "Adding an account"}}
 
       ### The people on an account
-      Open the account and click the **Contacts** tab. It lists everyone on the account. Click **Add Contact** to add someone. Each contact belongs to one account.
+      Open the account and click the **Contacts** tab. It lists everyone on the account. Click **Add Contact** to add someone new. Each contact belongs to one account.
+
+      When the person is already a lead, click **Add Existing Lead** instead. Type part of their name, email or phone, pick them and click **Add**. The lead becomes a contact here (with their second person, if the lead has one), their notes, activities, tags and open follow-ups move to the account, and they leave your Leads list. No deal is made. See [Converting a Lead to a Customer](lead-conversion).
 
       Under each name you see the person's role on the account's open deals, for example **Buyer on D-000024 Smith home** or **Co-Buyer on ...**. Click it to open that deal. An account can also hold people who are not buying, such as a relative or a realtor; they have no badge.
 

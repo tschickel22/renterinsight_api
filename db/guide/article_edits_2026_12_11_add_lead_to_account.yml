@@ -1,0 +1,40 @@
+# Help text for adding a lead to an account that already exists (Tom asked,
+# 2026-12-11): Add to Account on the lead, Add Existing Lead on the account's
+# Contacts tab, and New or Existing account in Convert Lead.
+# Applied by migration 20261211193000 to the live articles (production copies
+# article edits from staging) and to the source files. Each edit is an exact
+# replacement and is skipped when its old text is no longer there.
+
+- slug: lead-conversion
+  old: |-
+    2. Check the **Account Name**. For a household it is usually the buyer's name.
+    3. Check the **Account details**: email, phone and address, filled in from the lead. Change anything that should be different on the account. The lead itself is not changed.
+  new: |-
+    2. Choose **New Account** or **Existing Account** at the top.
+       - **New Account**: check the **Account Name**. For a household it is usually the buyer's name.
+       - **Existing Account**: when the household already has an account, type part of its name, email or phone and pick it from the list.
+    3. For a new account, check the **Account details**: email, phone and address, filled in from the lead. Change anything that should be different on the account. The lead itself is not changed. An existing account keeps its own details, and any that are empty are filled in from the lead.
+- slug: lead-conversion
+  old: |-
+    7. Click **Convert to Account**. You land on the account.
+  new: |-
+    7. Click **Convert to Account** (or **Convert and Join Account** for an existing one). You land on the account.
+- slug: lead-conversion
+  old: |-
+    The convert button tells you which one you picked, and nothing is converted until you choose. Changing the account name clears the question. Joining an existing account only fills in the account details it is missing.
+  new: |-
+    The convert button tells you which one you picked, and nothing is converted until you choose. Changing the account name clears the question. Joining an existing account only fills in the account details it is missing.
+
+    ### Adding a lead to an account that already exists
+    When the lead belongs to a household you already have, you do not need the whole convert window:
+    - On the lead, click **Add to Account** (on a phone, in the actions menu). Type part of the account's name, email or phone, pick it and click **Add to** the account.
+    - Or open the account, click the **Contacts** tab, then **Add Existing Lead**. Type part of the lead's name, email or phone, pick them and click **Add**.
+
+    The lead becomes a contact on that account, and so does the lead's second person if there is one. Everything listed under **What goes to the account** moves over, and the lead leaves your Leads list. No deal is made; add one from the account's **Deals** tab, or use **Convert Lead** to start one in the same step. The account's own email, phone and address are kept.
+- slug: managing-accounts
+  old: |-
+    Open the account and click the **Contacts** tab. It lists everyone on the account. Click **Add Contact** to add someone. Each contact belongs to one account.
+  new: |-
+    Open the account and click the **Contacts** tab. It lists everyone on the account. Click **Add Contact** to add someone new. Each contact belongs to one account.
+
+    When the person is already a lead, click **Add Existing Lead** instead. Type part of their name, email or phone, pick them and click **Add**. The lead becomes a contact here (with their second person, if the lead has one), their notes, activities, tags and open follow-ups move to the account, and they leave your Leads list. No deal is made. See [Converting a Lead to a Customer](lead-conversion).
