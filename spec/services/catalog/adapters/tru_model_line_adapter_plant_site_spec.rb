@@ -39,7 +39,7 @@ RSpec.describe Catalog::Adapters::TruModelLineAdapter do
     allow(a).to receive(:http_get).and_return(model_page('Harrison', '3 beds / 2 baths / 958 sq.ft. / 16x64'))
     home = a.parse(a.fetch('56ind16643ah'))
 
-    expect(home.series).to eq('Independence series')
+    expect(home.series).to eq('Independence Series')
     expect(home.features['Kitchen']).to include('Samsung Stainless Stl Appliances')
   end
 

@@ -95,7 +95,7 @@ module Catalog
           model_id:         sku,
           # The card's seriesName, else the Product block's "model" ("TRU
           # series"). Clayton's own lines (KAR...) carry neither.
-          series:           card['seriesName'].presence || product_series(prod) || line&.dig('series'),
+          series:           card['seriesName'].presence || product_series(prod) || line&.dig('series') || line_series(sku),
           property_type:    dec ? [dec[:property_type]] : [],
           bedrooms:         beds,
           bathrooms:        baths,
@@ -416,6 +416,25 @@ module Catalog
 
       def strip_query(src)
         src.to_s.split('?').first
+      end
+
+      # Series by the SKU's line code, for lines whose pages name no series
+      # (Northern Mobile Homes, 2026-12-11: GEM, CEJ, CEE and IND pages carry
+      # only the model name). Names as Clayton's own sites use them; the Epic
+      # codes were matched by count on the Epic sites (region 5: 14 CEJ on
+      # claytonepicjourney.com, 6 CEE on claytonepicexperience.com, 7 CEA on
+      # claytonepicadventure.com). Add a code here when a new line turns up blank.
+      LINE_SERIES = {
+        'GEM' => 'Gem Series',
+        'IND' => 'Independence Series',
+        'CEJ' => 'Clayton Epic Journey',
+        'CEE' => 'Clayton Epic Experience',
+        'CEA' => 'Clayton Epic Adventure'
+      }.freeze
+
+      def line_series(sku)
+        code = sku.to_s.upcase[/\A\d{0,2}([A-Z]{2,4})\d/, 1]
+        LINE_SERIES[code]
       end
 
       def decode_sku(sku)
