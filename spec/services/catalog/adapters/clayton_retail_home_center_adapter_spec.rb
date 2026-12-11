@@ -224,6 +224,20 @@ RSpec.describe Catalog::Adapters::ClaytonRetailHomeCenterAdapter do
     end
   end
 
+  describe "a line whose features are in the plant's brochure (Lewistown Independence, 56IND16643AH Harrison)" do
+    it 'adds the brochure sections and the series to every model of that line' do
+      home = adapter.parse(adapter.fetch('56IND16643AH'))
+      expect(home.series).to eq('Independence series')
+      expect(home.features.keys).to include('Exterior', 'Construction', 'Utilities', 'Interior', 'Kitchen', 'Baths', 'Insulation')
+      expect(home.features['Insulation']).to include('R-38 Ceiling Insulation')
+      expect(home.features.values.flatten).not_to include('eBuilt Plus Home') # an option, not a feature
+    end
+
+    it 'leaves other lines alone' do
+      expect(adapter.parse(adapter.fetch('35MYO18803FH')).features.keys).to eq(['Home features'])
+    end
+  end
+
   describe 'a Product description that is only the model name (Northern NH, 56GEM14663AH TOPAZ)' do
     let(:detail_html) do
       product = { '@context' => 'https://schema.org', '@type' => 'Product', 'name' => 'TOPAZ', 'mpn' => '35MYO18803FH',

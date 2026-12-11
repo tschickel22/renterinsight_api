@@ -1,0 +1,103 @@
+{
+  "sku_prefix": "56IND",
+  "line": "Independence",
+  "plant": "Clayton Lewistown, PA",
+  "source_url": "https://claytonbuiltlewistown.com/wp-content/uploads/2026/08/Lewistown_IndependenceBrochure_082426.pdf",
+  "source_page": "https://claytonbuiltlewistown.com/model-lines/independence/",
+  "transcribed": "2026-12-11, page 4 (Standard Features), checked by eye against the brochure",
+  "series": "Independence series",
+  "features": {
+    "Exterior": [
+      "OSB w/ housewrap A/A",
+      "Architectural Asphalt Shingles",
+      "Shingle-Over Ridge Vent",
+      "Ice-guard applied at eaves",
+      "12\" F&R Gable Overhangs",
+      "6-Panel Fiberglass Front Door",
+      "6-Panel Fiberglass Rear Door (single wides)",
+      "LUX Sliding Patio Door (sectionals)",
+      "Kwikset Lock Sets w/ Smartkey",
+      "Exterior Light at Each Door",
+      "LUX Vinyl Low-e Argon Windows",
+      "Vinyl Dutchlap Siding",
+      "Raised Panel Shutters (doorside on sectionals; hitch and doorside on single wides)",
+      "Exterior G.F.I. Receptacle"
+    ],
+    "Construction": [
+      "Energy Star Ready",
+      "2 x 6 Exterior Walls @ 16\" O.C.",
+      "2 x 6 Floor Joists @ 16\" O.C. (2 x 8 floor joists on 16' wides)",
+      "5/8\" T&G O.S.B. Floor Decking",
+      "20# Roof Trusses @ 24\" O.C.",
+      "Removable Hitch",
+      "Recessed Frame"
+    ],
+    "Utilities": [
+      "Rheem 40 Gal. Elec. W/H w/pan",
+      "Carrier Elect. Forced-Air Furnace",
+      "Ventilaire Air Exchange",
+      "200 Amp Electrical Service",
+      "In-Line Aluminum Heat Ducts",
+      "Smoke Detector in each BR",
+      "Plumb for Washer",
+      "Wire and Vent for Dryer",
+      "PEX Water Supply Lines",
+      "PVC Drain and Vent Lines",
+      "Whole House Shut-off",
+      "Honeywell prog. Thermostat",
+      "Fan prep in BR1 and LR"
+    ],
+    "Interior": [
+      "Designer-select Décor",
+      "POG Wall Panels t/o",
+      "Accent walls per print",
+      "8ft Sidewall with flat ceilings",
+      "Drywall Ceilings t/o with Stipple Texture Finish",
+      "Congoleum Floor vinyl t/o",
+      "2-Panel White Interior Doors",
+      "Pfister Metal Faucets t/o",
+      "Wilsonart Laminate c-tops t/o",
+      "LED Can Lights throughout",
+      "Wire Vented Shelf in Closets",
+      "Laundry Overhead Shelf"
+    ],
+    "Kitchen": [
+      "DuraCraft Cabinets & Doors t/o",
+      "Bank of Drawers in Kitchen",
+      "Hidden Cabinet Door Hinges",
+      "Round BSN Cabinet Pulls t/o",
+      "Adj. Shelf, Kit OH cabs",
+      "Shelf over Refrigerator",
+      "Bottom Shelf in Base Cabinet",
+      "Kitchen Island (sectionals)",
+      "SS Double Bowl Kitchen Sink",
+      "Samsung Stainless Stl Appliances",
+      "18 CU. FT. FF Refer w/ice maker",
+      "30\" Electric Smoothtop Range",
+      "30\" Range Hood w/Light"
+    ],
+    "Baths": [
+      "1 Pc. Fglass shower, BA1",
+      "Acrylic Tub/Shower, guest bath",
+      "Trad. Style Vanities w/ drawers",
+      "Acrylic Vanity Bowl with Stop",
+      "Vanity Mirror over Sink Bowl",
+      "Dual Control Vanity Faucets",
+      "1.6 Gal. Porcelain Stools",
+      "Power Bath Vent Fan"
+    ],
+    "Insulation": [
+      "Thermal Zone III",
+      "R-38 Ceiling Insulation",
+      "R-22 Floor Insulation",
+      "R-21 Exterior Wall Insulation"
+    ]
+  },
+  "available_options_note": "Listed on the brochure for reference only. Options are priced and offered through TrueBuild, not ingested as features.",
+  "available_options": [
+    "eBuilt Plus Home", "New England Safety Switch", "30# or 40# Homes", "Carbon Monoxide Detectors",
+    "Gas Furnace and/or Range", "Medium Dormer (sectionals only)", "Skirting Ready", "Wind Zone II",
+    "A/C Make Ready", "Dishwasher (stainless steel)", "Brakes on all axles", "Fiberglass Tub/Shower, BA2",
+    "100-Amp service", "Extra Shutter Pairs", "Frost Free Exterior Faucet"
+  ]
+}
