@@ -95,9 +95,12 @@ class Public::InventoryController < ApplicationController
       @vehicles = @vehicles.where('square_feet <= ?', params[:square_feet_max])
     end
     
-    # Sections filter
+    # Sections filter. Homes whose record leaves sections blank are placed by
+    # their home type, width or model number (HomeSections), or a site's
+    # Single-Section link missed every home a feed sent with only a width.
     if params[:sections].present?
-      @vehicles = @vehicles.where(sections: params[:sections])
+      # Interpolated as an integer: the rule's regex holds "?", which a bind would take.
+      @vehicles = @vehicles.where(Arel.sql("(#{HomeSections::SQL}) = #{params[:sections].to_i}"))
     end
     
     # Condition filter
@@ -145,7 +148,7 @@ class Public::InventoryController < ApplicationController
     end
 
     # Vehicle filters
-    @vehicles = @vehicles.where(make: params[:make]) if params[:make].present?
+    @vehicles = where_make(@vehicles, params[:make]) if params[:make].present?
     @vehicles = @vehicles.where(model: params[:model]) if params[:model].present?
     @vehicles = @vehicles.where(year: params[:year]) if params[:year].present?
     @vehicles = apply_listing_type(@vehicles, params[:listing_type])
@@ -366,7 +369,7 @@ class Public::InventoryController < ApplicationController
     # Manufactured home specific options
     bedrooms = vehicles.where.not(bedrooms: nil).distinct.pluck(:bedrooms).compact.sort
     bathrooms = vehicles.where.not(bathrooms: nil).distinct.pluck(:bathrooms).compact.sort
-    sections = vehicles.where.not(sections: nil).distinct.pluck(:sections).compact.sort
+    sections = vehicles.distinct.pluck(Arel.sql(HomeSections::SQL)).compact.sort
     building_codes = vehicles.where.not(building_code: nil).group(:building_code).count
                              .sort_by { |code, _| BuildingCode::ALL.index(code) || 99 }
                              .map { |code, count| { value: code, label: BuildingCode.label(code), count: count } }
@@ -522,6 +525,14 @@ class Public::InventoryController < ApplicationController
     keys.reduce(scope) do |rel, key|
       params[key].present? ? rel.with_building_code(params[key].to_s.split(',')) : rel
     end
+  end
+
+  # A make from a link matches the make as stored or its first word: a dealer's
+  # logo links to /floor-plans?make=Skyline and the feed stores "Skyline Homes".
+  def where_make(scope, make)
+    make = make.to_s.strip
+    scope.where('LOWER(vehicles.make) = LOWER(?) OR vehicles.make ILIKE ?', make,
+                "#{ActiveRecord::Base.sanitize_sql_like(make)} %")
   end
 
   def apply_source_filter(scope, value)
@@ -969,7 +980,7 @@ class Public::InventoryController < ApplicationController
       bedrooms: vehicle.bedrooms,
       bathrooms: vehicle.bathrooms,
       square_feet: vehicle.square_feet,
-      sections: vehicle.sections,
+      sections: HomeSections.for(vehicle),
       # A home's size is quoted as width by length (28' x 60'); only the
       # second and third sections' widths were sent, so a sheet said "60' long".
       width: vehicle.width,
