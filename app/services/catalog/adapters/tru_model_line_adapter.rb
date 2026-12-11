@@ -24,7 +24,9 @@ module Catalog
       # Clayton SKU encoding: 2–4 letter brand prefix, width (2 digits), length
       # (2 digits), bedroom count (1 digit), 2-letter model suffix.
       # e.g. TRT14562EH -> width 14ft, length 56ft, 2 bedrooms.
-      SKU_RE            = /\A([A-Z]{2,4})(\d{2})(\d{2})(\d)([A-Z]{2})\z/
+      # Clayton plant sites (claytonbuilt<plant>.com, same chbg theme family)
+      # lead the SKU with the plant number: 56GEM14663AH is plant 56 Lewistown.
+      SKU_RE            = /\A\d{0,2}([A-Z]{2,4})(\d{2})(\d{2})(\d)([A-Z]{2})\z/
       CLAYTON_IMG_HOST  = 'api.claytonhomes.com'
       TOUR_HOSTS_RE     = %r{https?://(?:my\.)?(?:matterport\.com|momento360\.com)/[^\s"'<>)]+}i
 
@@ -70,20 +72,22 @@ module Catalog
         specs  = extract_specs(doc)
         sku_id = raw[:key].to_s.upcase.presence
         sku    = decode_sku(sku_id)
+        line   = Catalog::ClaytonLineFeatures.for_sku(sku_id)
 
         NormalizedHome.new(
           source_key:       raw[:key],
           source_url:       raw[:url],
           model_name:       extract_name(doc),
           model_id:         sku_id,
-          series:           series_from_base_url,
+          series:           line&.dig('series') || series_from_base_url,
           property_type:    sku ? [sku[:property_type]] : [],
           bedrooms:         specs[:bedrooms],
           bathrooms:        specs[:bathrooms],
-          dimensions:       sku ? sku[:dimensions] : nil,
+          dimensions:       specs[:dimensions] || (sku ? sku[:dimensions] : nil),
           square_feet:      specs[:square_feet],
           description:      nil,
-          features:         {},
+          # A plant brochure's standard features for the line, if we have one.
+          features:         line ? line['features'].to_h : {},
           images:           extract_images(doc),
           virtual_tour_url: extract_virtual_tour(doc, html),
           video_url:        nil,
@@ -117,26 +121,34 @@ module Catalog
       # name (e.g. "ELM"), no suffix. Fall back to og:title parsed as
       # "SKU :: NAME - TRU" if the h1 disappears.
       def extract_name(doc)
-        h1 = doc&.at_css('section.page-title h1')&.text&.strip
+        # Plant sites: <h1 class="model-name">Topaz</h1>; og:title there ends
+        # "- Clayton Lewistown", which must not become part of the name.
+        h1 = doc&.at_css('section.page-title h1, h1.model-name')&.text&.strip
         return h1 if h1.present?
 
         og = doc&.at_css('meta[property="og:title"]')&.[]('content').to_s
-        og.split('::', 2).last.to_s.sub(/-\s*TRU\s*\z/i, '').strip.presence
+        og.split('::', 2).last.to_s.sub(/\s*-\s*(TRU|Clayton\b.*)\s*\z/i, '').strip.presence
       end
 
       # "2 beds / 1 baths / 737 sq.ft." rendered as plain text inside
       # <div class="model-specs">. If markup changes, fall back to scanning the
       # whole page for the same pattern so we degrade gracefully.
       def extract_specs(doc)
-        text = doc&.at_css('div.model-specs')&.text.to_s
-        text = doc&.text.to_s if text.strip.empty?
+        # div on owntru.com, h4 on the plant sites ("3 beds / 2 baths / 880
+        # sq.ft. / 14x66"). Reading the whole page instead ran "ONYX 48" into
+        # "2 beds" and gave 482 bedrooms.
+        text = doc&.at_css('.model-specs')&.text.to_s
+        own  = text.strip.present?
+        text = doc&.text.to_s unless own
         m = text.match(SPEC_RE)
-        return { bedrooms: nil, bathrooms: nil, square_feet: nil } unless m
+        return { bedrooms: nil, bathrooms: nil, square_feet: nil, dimensions: nil } unless m
 
+        dims = own && text[%r{/\s*(\d{2})\s*x\s*(\d{2,3})\b}i] && "#{Regexp.last_match(1)}x#{Regexp.last_match(2)}"
         {
           bedrooms:    m[:bed].to_i,
           bathrooms:   m[:bath],
-          square_feet: m[:sqft].delete(',').to_i
+          square_feet: m[:sqft].delete(',').to_i,
+          dimensions:  dims
         }
       end
 
