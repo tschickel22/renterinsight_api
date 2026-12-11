@@ -202,6 +202,26 @@ RSpec.describe Catalog::Adapters::ClaytonRetailHomeCenterAdapter do
     it 'passes the ingestion smoke test' do
       expect(home).to be_valid_smoke
     end
+
+    it 'leaves series and description empty when the page carries neither (Clayton-built lines)' do
+      expect(home.series).to be_nil
+      expect(home.description).to be_nil
+    end
+  end
+
+  describe 'a line that publishes a series and description (Buckeye AZ TRU Elm, 97TRT14562EH)' do
+    let(:detail_html) do
+      product = { '@context' => 'https://schema.org', '@type' => 'Product', 'name' => 'The Elm', 'mpn' => '35MYO18803FH',
+                  'model' => 'TRU series', 'image' => ['https://api.claytonhomes.com/images/mfg/ext/elm.jpg'],
+                  'description' => "The Elm offers two bedrooms, one bathroom, and 737 square feet.\n\nOpen layout." }.to_json
+      %(<html><head><script type="application/ld+json">#{product}</script></head><body></body></html>)
+    end
+
+    it 'reads both from the Product block' do
+      home = adapter.parse(adapter.fetch('35MYO18803FH'))
+      expect(home.series).to eq('TRU series')
+      expect(home.description).to start_with('The Elm offers two bedrooms')
+    end
   end
 
   describe 'models Clayton does not merchandise in this market' do

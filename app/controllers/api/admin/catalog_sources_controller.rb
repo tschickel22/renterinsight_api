@@ -11,9 +11,9 @@ class Api::Admin::CatalogSourcesController < ApplicationController
   before_action :require_platform_admin
   before_action :set_source, only: %i[show update destroy test run_now runs seed_inventory]
 
-  # Clayton publishes neither a series nor an on-page description for retail
-  # home center models, so both would sit at 0% extraction and trip the
-  # degradation threshold. Marked untracked at creation (same escape hatch Tru
+  # Clayton publishes a series and a description only on some lines (TRU,
+  # Tempo), never on its own Clayton-built models (KAR...), so both sit well
+  # under the threshold and would trip the degradation check. Marked untracked at creation (same escape hatch Tru
   # uses) so a healthy Clayton dealer source can reach a clean "success".
   CLAYTON_UNTRACKED_FIELDS = %w[series description].freeze
   # Trove exposes series (it leads the model name) but publishes the description
@@ -476,6 +476,11 @@ class Api::Admin::CatalogSourcesController < ApplicationController
     # enable gate) treat it as a problem even though no error was raised.
     warnings = []
     warnings << 'Discovery returned 0 homes — check base_url and adapter selectors.' if homes.empty?
+
+    # Features are not a tracked field (many sources publish them on only
+    # some homes), so they never trip the threshold, but the sample's share is
+    # shown so "is it pulling features?" can be answered from this screen.
+    rates = rates.merge('features' => homes.any? ? (homes.count { |h| h.features.present? }.to_f / homes.size).round(4) : 0.0)
 
     payload = {
       discovered:             homes.size,

@@ -92,15 +92,18 @@ module Catalog
           source_url:       raw[:url],
           model_name:       (prod && prod['name'].presence) || card['modelName'],
           model_id:         sku,
-          series:           card['seriesName'].presence,
+          # The card's seriesName, else the Product block's "model" ("TRU
+          # series"). Clayton's own lines (KAR...) carry neither.
+          series:           card['seriesName'].presence || product_series(prod),
           property_type:    dec ? [dec[:property_type]] : [],
           bedrooms:         beds,
           bathrooms:        baths,
           dimensions:       dec && dec[:dimensions],
           square_feet:      sqft,
-          # Clayton publishes no prose blurb for retail models: the detail page
-          # goes straight from the spec line to "Home features".
-          description:      nil,
+          # Some lines (TRU, Tempo) carry a written description in the Product
+          # block, shown under the spec line; Clayton's own lines (KAR...) have
+          # none. Buckeye AZ, 2026-12-11: 6 of 30 sampled models had one.
+          description:      product_text(prod, 'description'),
           features:         extract_features(raw[:html]),
           images:           extract_images(prod, card),
           virtual_tour_url: scan_regex(raw[:html].to_s, TOUR_HOSTS_RE),
@@ -382,6 +385,15 @@ module Catalog
       rescue StandardError => e
         Rails.logger.warn "[#{self.class.name}] feature extraction failed: #{e.class}: #{e.message}"
         {}
+      end
+
+      def product_text(prod, key)
+        prod.is_a?(Hash) ? prod[key].to_s.strip.presence : nil
+      end
+
+      def product_series(prod)
+        model = product_text(prod, 'model')
+        model if model&.match?(/series\z/i)
       end
 
       def strip_query(src)
