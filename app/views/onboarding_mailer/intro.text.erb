@@ -5,12 +5,17 @@ Your setup plan for <%= @company.name %> is ready in <%= @brand.name %>. This is
 
 <%= @note %>
 <% end %>
+<% if @accept_url %>
 
-Where to find it: in <%= @brand.name %>, click the Getting started button at the top of the screen, then Your project. On most screens the button shows only a compass and two numbers, such as 3/21 (how many setup steps are done). On a phone, tap the round ? help button at the bottom of the screen, then Getting started checklist.
+First, set up your sign-in: accept your invitation and choose a password here (this link replaces the one in any earlier invitation email):
+<%= @accept_url %>
+<% end %>
+
+Where to find it: <% if @accept_url %>once you are signed in, <% end %>in <%= @brand.name %>, click the Getting started button at the top of the screen, then Your project. On most screens the button shows only a compass and two numbers, such as 3/21 (how many setup steps are done). On a phone, tap the round ? help button at the bottom of the screen, then Getting started checklist.
 
 On each item you can mark it done, write us a note or upload a file, and we hear about it right away. When something changes, you get one short email the next morning.
 
-Open your setup plan: <%= @url %>
+<% unless @accept_url %>Open your setup plan: <%= @url %><% end %>
 
 Questions? Reply to this email<% if @sender&.full_name.present? %> and it goes to <%= @sender.full_name %><% end %>.
 

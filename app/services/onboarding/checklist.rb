@@ -214,11 +214,14 @@ module Onboarding
 
     # The client's people for an item: whoever it is assigned to, else their
     # admins, plus anyone at the client following the list.
-    def self.client_people(company, item = nil)
+    # include_invited: also people who have not accepted their invitation yet
+    # (the intro reaches them with a link to accept it; nothing else does).
+    def self.client_people(company, item = nil, include_invited: false)
+      ok = ->(u) { u.active? || (include_invited && u.status == 'invited') }
       assignee = item&.assignee if item&.assignee&.company_id == company.id
-      base = assignee ? [assignee] : User.where(company_id: company.id).includes(:roles).select { |u| u.active? && !u.platform_admin? && admin_like?(u) }
+      base = assignee ? [assignee] : User.where(company_id: company.id).includes(:roles).select { |u| ok.(u) && !u.platform_admin? && admin_like?(u) }
       followers = User.where(id: company.onboarding_followers.select(:user_id), company_id: company.id).to_a
-      (base + followers).uniq.select(&:active?)
+      (base + followers).uniq.select(&ok)
     end
 
     # A client's admins. Dealers copy and rename the admin role ("Company
@@ -226,6 +229,7 @@ module Onboarding
     # named like an administrator counts too.
     def self.admin_like?(user)
       return true if user.effective_admin?
+      return true if user.role.to_s == 'tenant' # the owner, made the company's admin with the tenant
 
       names = [user.role.to_s] + (user.respond_to?(:roles) ? user.roles.map { |r| r.try(:name).to_s } : [])
       names.any? { |n| n.match?(/admin/i) }

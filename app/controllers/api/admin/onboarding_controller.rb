@@ -166,7 +166,10 @@ class Api::Admin::OnboardingController < ApplicationController
   def template_json(t) = { id: t.id, section: t.section, title: t.title, detail: t.detail, owed_by: t.owed_by, position: t.position }
 
   def client_json
-    people = User.where(company_id: @client.id).active.order(:first_name, :last_name).to_a + User.where(role: 'platform_admin').active.order(:first_name).to_a
+    # The client's invited people are listed too (marked invited): an owner
+    # added with the tenant can get the intro and be assigned items before
+    # they first sign in.
+    people = User.where(company_id: @client.id, status: %w[active invited]).order(:first_name, :last_name).to_a + User.where(role: 'platform_admin').active.order(:first_name).to_a
     {
       client: { id: @client.id, name: @client.name }, items: Onboarding::View.items(@client),
       progress: Onboarding::View.progress(@client), events: Onboarding::View.events(@client),
