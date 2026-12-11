@@ -570,6 +570,22 @@ class Vehicle < ApplicationRecord
     self.catalog_plan_variant_id = Truebuild::HomeMatcher.new.by_name(self)&.id
   end
 
+  # Capitalizes a typed make or model name without touching model numbers.
+  # A word with a digit in it is kept exactly as typed: titleize re-spaced
+  # "Liberty 28604A" into "Liberty 28604 A" on every home entered by hand
+  # (Best Buy Homes, 2026-12-11). Plain words are still tidied ("CAVCO" and
+  # "cavco" read "Cavco"), and hyphens stay ("cross-mod" reads "Cross-Mod",
+  # where titleize dropped the hyphen).
+  def self.title_case_name(text)
+    return text if text.nil?
+
+    text.to_s.split(/(\s+)/).map do |word|
+      next word if word.match?(/\s|\d/)
+
+      word.downcase.gsub(/(\A|[-\/(])([[:alpha:]])/) { "#{Regexp.last_match(1)}#{Regexp.last_match(2).upcase}" }
+    end.join
+  end
+
   def factory_model_name?
     number = catalog_plan_variant&.model_number.to_s
     number.present? && model.to_s.include?(number)
@@ -585,8 +601,8 @@ class Vehicle < ApplicationRecord
     # Nor a home whose model carries its catalog model number (one received on a
     # factory PO, "Apex 2856H32P01"), which titleizing re-spaces to "2856 H32 P01".
     unless %w[champion_ims catalog_import catalog_import_clone catalog_inventory].include?(source) || factory_model_name?
-      self.make = make&.titleize
-      self.model = model&.titleize
+      self.make = self.class.title_case_name(make)
+      self.model = self.class.title_case_name(model)
     end
     self.status = normalize_status(status)
     self.listing_type = listing_type&.downcase
