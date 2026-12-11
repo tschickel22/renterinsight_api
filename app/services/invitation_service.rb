@@ -49,11 +49,8 @@ class InvitationService
     # Normalize email for dedupe checks below (Invitation also normalizes on save)
     normalized_email = email&.downcase&.strip
 
-    # For tenant invitations there's no placeholder User created at invite time,
-    # so the User.email uniqueness validation never fires until the invitee
-    # accepts. That made it possible to silently issue two tenant invites for
-    # the same email pointing at different companies; only one could ever be
-    # accepted. Guard here. An owner who already signs in elsewhere is fine: they
+    # Two tenant invites for the same email pointing at different companies
+    # could once be issued silently; only one could ever be accepted. Guard here. An owner who already signs in elsewhere is fine: they
     # get a linked account on accept, so any number of those can be accepted.
     if invitation_type == 'tenant' && normalized_email.present?
       problem = tenant_owner_email_problem(normalized_email)
@@ -111,8 +108,11 @@ class InvitationService
     # Store raw token temporarily for sending
     invitation.token = raw_token
     
-    # Create placeholder user with 'invited' status for company users
-    if invitation_type == 'company_user'
+    # An invited user record straight away, for company users and for a new
+    # tenant's owner alike, so the owner is on the users list, can be assigned
+    # work and named on the onboarding checklist before they first sign in.
+    # Accepting turns the same record active (create_tenant / create_company_user).
+    if invitation_type.in?(%w[company_user tenant])
       create_invited_user_placeholder(invitation, recipient_name)
     end
     
@@ -320,6 +320,27 @@ class InvitationService
   end
   
   # Resend an invitation
+  # The owner's email was changed on a tenant invitation that is still pending:
+  # the invited user record made with it follows, so the old address is not left
+  # on the users list and the new one is there before they sign in.
+  def move_tenant_owner_placeholder!(invitation, old_email)
+    old = User.where(company_id: invitation.company_id, status: 'invited')
+              .where('LOWER(email) = ?', old_email.to_s.downcase).first
+    name = invitation.recipient_name.presence
+    first, last = name&.split(' ', 2)
+    if old
+      login = User.sign_in_accounts.where('LOWER(email) = ?', invitation.email.to_s.downcase).first
+      old.update!(email: login&.email || invitation.email, primary_user: login, invitation_id: invitation.id,
+                  phone: invitation.phone.presence || old.phone,
+                  first_name: login&.first_name || first || old.first_name,
+                  last_name: login&.last_name || last || old.last_name,
+                  name: login ? login.read_attribute(:name) : (name || old.read_attribute(:name)))
+      old
+    else
+      create_invited_user_placeholder(invitation, name)
+    end
+  end
+
   def resend_invitation(invitation_id)
     invitation = Invitation.find(invitation_id)
     
@@ -735,8 +756,9 @@ class InvitationService
     
     Rails.logger.info "📧 [InvitationService] Created placeholder user: #{user.id} (#{user.email})"
     
-    # Assign RBAC role
-    assign_rbac_role_to_user(user, invitation.role, invitation.company_id)
+    # Assign RBAC role. A tenant owner is the company's admin, as on accept.
+    rbac_role = invitation.invitation_type == 'tenant' ? 'company_admin' : invitation.role
+    assign_rbac_role_to_user(user, rbac_role, invitation.company_id)
     
     # Assign to locations immediately so they show in Assigned Users
     assignments = assign_user_to_locations_safe(invitation, user)

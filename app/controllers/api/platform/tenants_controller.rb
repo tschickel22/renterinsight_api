@@ -511,7 +511,11 @@ module Api
             }, status: :unprocessable_entity
           end
           
+          old_email = invitation.email
           if invitation.update(update_params)
+            unless invitation.accepted?
+              InvitationService.new(invited_by: current_user, company: @tenant).move_tenant_owner_placeholder!(invitation, old_email)
+            end
             render json: {
               success: true,
               invitation: tenant_owner_invitation_status(@tenant),
