@@ -103,7 +103,7 @@ module Catalog
           # Some lines (TRU, Tempo) carry a written description in the Product
           # block, shown under the spec line; Clayton's own lines (KAR...) have
           # none. Buckeye AZ, 2026-12-11: 6 of 30 sampled models had one.
-          description:      product_text(prod, 'description'),
+          description:      product_description(prod),
           features:         extract_features(raw[:html]),
           images:           extract_images(prod, card),
           virtual_tour_url: scan_regex(raw[:html].to_s, TOUR_HOSTS_RE),
@@ -389,6 +389,21 @@ module Catalog
 
       def product_text(prod, key)
         prod.is_a?(Hash) ? prod[key].to_s.strip.presence : nil
+      end
+
+      # Northern NH (New England Mobile & Manufactured Homes), 2026-12-11: on
+      # the GEM, CEJ, CEE and IND lines the Product "description" is only the
+      # model name ("TOPAZ"), which is not a description. Keep it only when it
+      # says more than the name.
+      def product_description(prod)
+        text = product_text(prod, 'description')
+        return nil if text.nil?
+
+        name = product_text(prod, 'name').to_s.sub(/\Athe\s+/i, '')
+        bare = text.sub(/\Athe\s+/i, '')
+        return nil if bare.casecmp?(name) || bare.split.size < 4
+
+        text
       end
 
       def product_series(prod)
