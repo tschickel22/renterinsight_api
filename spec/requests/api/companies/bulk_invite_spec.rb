@@ -389,7 +389,17 @@ RSpec.describe 'Bulk invite and linked first logins', type: :request do
         accept(old_token, password: 'Attacker123!')
 
         expect(rep.reload.password_digest).to eq(digest)
-        expect(tenant.users.where(email: rep.email)).to be_empty
+        # The new owner is listed as invited from the moment the email changes,
+        # but nothing was accepted for them.
+        expect(tenant.users.where(email: rep.email).pluck(:status)).to eq(['invited'])
+      end
+
+      it 'moves the invited owner record to the new email, so the old one is not left behind' do
+        tenant
+        update_owner(tenant, 'right.person@new.example')
+
+        expect(response).to have_http_status(:ok)
+        expect(tenant.users.pluck(:email, :status)).to eq([['right.person@new.example', 'invited']])
       end
 
       it 'refuses a platform admin' do
@@ -411,6 +421,36 @@ RSpec.describe 'Bulk invite and linked first logins', type: :request do
         expect(response).to have_http_status(:unprocessable_entity)
         expect(invitation.reload.email).to eq('placeholder@new.example')
       end
+    end
+
+    it "lists a brand new owner as an invited admin straight away, without waiting for them to sign in" do
+      tokens = capture_tokens
+      post '/api/platform/tenants', headers: headers_for(platform_admin), params: {
+        tenant: { name: 'Owner Now Co', subdomain: "ownernow#{SecureRandom.hex(3)}", owner_email: 'eric@ownernow.example',
+                  owner_first_name: 'Eric', owner_last_name: 'Owner', send_invitation: true }
+      }.to_json
+      tenant = ::Company.find(body['tenant']['id'])
+
+      owner = tenant.users.find_by!(email: 'eric@ownernow.example')
+      expect(owner.status).to eq('invited')
+      expect(owner.role).to eq('tenant')
+      expect([owner.first_name, owner.last_name]).to eq(%w[Eric Owner])
+      expect(owner.user_role_assignments.map(&:role)).to include(admin_role)
+
+      accept(tokens['eric@ownernow.example'], password: 'BrandNew123!', first_name: 'Eric', last_name: 'Owner')
+      expect(body['success']).to be(true)
+      expect(tenant.users.where(email: 'eric@ownernow.example').pluck(:id, :status)).to eq([[owner.id, 'active']])
+    end
+
+    it 'lists an owner who already has a login as an invited linked account straight away' do
+      owner = dealer_user('owner@easy.example', admin_role)
+      capture_tokens
+      create_tenant(owner.email)
+      tenant = ::Company.find(body['tenant']['id'])
+
+      linked = tenant.users.find_by!(email: owner.email)
+      expect(linked.status).to eq('invited')
+      expect(linked.primary_user).to eq(owner)
     end
 
     it 'says so when the owner invite could not be made' do
