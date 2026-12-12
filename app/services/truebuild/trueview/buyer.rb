@@ -17,11 +17,22 @@ module Truebuild
         'bath' => /cabinet|counter|lav|floor|accent|wall ?board/i,
         'exterior' => /siding|shutter|shingle|corner post|shake/i
       }.freeze
+      # A set named for the other room is not drawn here. Clayton Lewistown's
+      # Gem decor (2026-12-12) picks the kitchen cabinets, countertops and
+      # accent wall as a package while the bath keeps Alabaster White
+      # cabinets and a Lisola top, so "Kitchen Cabinets: Evergreen" must not
+      # turn the bath vanity green.
+      OTHER_ROOM = { 'kitchen' => /\bbath/i, 'bath' => /\bkitchen|\bisland/i }.freeze
       # A choice of nothing ("Accent wall: None") is the photo as built.
       NOTHING = /\A\s*(none|no\b.*|n\/?a|omit.*)\s*\z/i
       PREDRAW_EVERY = 6.hours # a model's missing layers are queued at most this often
       STALE_AFTER = 15.minutes # without Solid Queue to ask, a job this old was lost
       DAILY_LIMIT_DEFAULT = 300 # layers a day across the platform; TRUEVIEW_DAILY_LIMIT overrides
+
+      # Whether a finish set (its name, "Kitchen Cabinets") is drawn on a photo of this room.
+      def self.shows_in?(surface, room)
+        (re = ROOMS[room]) && surface.to_s.match?(re) && !(OTHER_ROOM[room] && surface.to_s.match?(OTHER_ROOM[room]))
+      end
 
       def initialize(company, variant)
         @company = company
@@ -224,7 +235,7 @@ module Truebuild
           groups = BuyerCatalog.finish_groups(@variant)
           finishes = finish_choices(groups)
           photos.flat_map do |room, photo|
-            finishes.select { |f| f[:surface].match?(ROOMS[room]) }.map do |f|
+            finishes.select { |f| self.class.shows_in?(f[:surface], room) }.map do |f|
               selection = TruebuildRender.normalize([{ 'surface' => f[:surface], 'value' => f[:value] }])
               swatches = Trueview.swatches_for(@variant, selection)
               { photo: photo, room: room, option_id: f[:option_id], selection: selection, key: TruebuildRender.key_for(selection),

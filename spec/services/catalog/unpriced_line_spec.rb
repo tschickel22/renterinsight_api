@@ -41,6 +41,18 @@ RSpec.describe Catalog::UnpricedLine do
     expect(echo.external_ids['champion_model_id']).to be_present
   end
 
+  it 'loads the Clayton Lewistown spec as checked in, with SKUs the dealer feed matches' do
+    s3 = instance_double(S3UploadService, bucket_name: 'assets', region: 'us-west-2', s3_client: double(put_object: true))
+    allow(S3UploadService).to receive(:new).and_return(s3)
+    result = described_class.load!(JSON.parse(File.read(Rails.root.join('db/catalog_specs/clayton_lewistown_line.json'))))
+    expect(result).to include(models: 40, options: 59)
+    expect(result[:factory]).to have_attributes(name: 'Lewistown', code: 'LEWISTOWN', state: 'PA')
+    tigers_eye = CatalogPlanVariant.find_by(model_number: '56GEM16703AH')
+    expect(tigers_eye).to have_attributes(series: 'Gem Series', width_ft: 16, length_ft: 70, beds: 3)
+    expect(tigers_eye.catalog_plan.name).to eq("Tiger's Eye")
+    expect(CatalogPlanVariant.find_by(model_number: '56IND28544AH')).to have_attributes(series: 'Independence Series', beds: 4)
+  end
+
   it 'loads models and finishes with no prices, offers them to a dealer without pricing, and links feed homes by name' do
     result = described_class.load!(spec)
     described_class.load!(spec) # again: updates, adds nothing
