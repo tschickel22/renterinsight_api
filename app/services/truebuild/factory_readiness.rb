@@ -93,7 +93,8 @@ module Truebuild
           stage: stage(f, books[f.id], stats, run, share),
           released: f.truebuild_released? ? { at: f.truebuild_released_at, by: f.truebuild_released_by&.full_name,
                                                 note: f.truebuild_release_note, below_bar: stats[:share] < share } : nil,
-          dealers: dealers[f.id].to_i }
+          dealers: dealers[f.id].to_i,
+          resource_links: f.resource_links || [] }
       end.sort_by { |r| [STAGE_ORDER.index(r[:stage]), -r[:held_back], r[:manufacturer][:name].to_s, r[:name]] }
     end
 

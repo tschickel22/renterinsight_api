@@ -3687,6 +3687,7 @@ Rails.application.routes.draw do
       put    'truebuild_factories/ready_share', to: 'truebuild_factories#update_ready_share'
       post   'truebuild_factories/:id/preview', to: 'truebuild_factories#preview'
       post   'truebuild_factories/:id/release', to: 'truebuild_factories#release'
+      put    'truebuild_factories/:id/links', to: 'truebuild_factories#update_links'
       delete 'truebuild_factories/:id/release', to: 'truebuild_factories#unrelease'
       get    'truebuild_catalog_reviews', to: 'truebuild_catalog_reviews#index'
       post   'truebuild_catalog_reviews/:id/decide', to: 'truebuild_catalog_reviews#decide'

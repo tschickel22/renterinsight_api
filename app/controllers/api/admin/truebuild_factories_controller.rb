@@ -5,7 +5,7 @@
 # dealers. Platform data, platform admins only, so no company scope.
 class Api::Admin::TruebuildFactoriesController < ApplicationController
   before_action :require_platform_admin!
-  before_action :set_factory, only: %i[release unrelease preview]
+  before_action :set_factory, only: %i[release unrelease preview update_links]
 
   # GET /api/admin/truebuild_factories?refresh=1
   def index
@@ -25,6 +25,17 @@ class Api::Admin::TruebuildFactoriesController < ApplicationController
     end
 
     @factory.update!(truebuild_released_at: Time.current, truebuild_released_by_id: current_user&.id, truebuild_release_note: note.presence)
+    Truebuild::FactoryReadiness.bust!
+    render json: Truebuild::FactoryReadiness.row(@factory.id)
+  end
+
+  # PUT /api/admin/truebuild_factories/:id/links { links: [{ label, url }] }
+  # The factory's sales material (its manufacturer's Box folder and the like),
+  # kept so the next dealer with homes from this plant starts from it.
+  def update_links
+    links = Array(params[:links]).map { |l| l.respond_to?(:permit) ? l.permit(:label, :url).to_h : {} }
+    return render json: { error: @factory.errors.full_messages.to_sentence }, status: :unprocessable_entity unless @factory.update(resource_links: links)
+
     Truebuild::FactoryReadiness.bust!
     render json: Truebuild::FactoryReadiness.row(@factory.id)
   end
