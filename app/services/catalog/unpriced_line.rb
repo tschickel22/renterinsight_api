@@ -14,7 +14,12 @@ module Catalog
   #   factory: { name:, code:, city:, state: }
   #   book: { name: }
   #   groups: [{ key:, name:, position:, sets: [{ name:, options: [{ name:, standard:, swatch: { image_url:, hex:, page: } }] }] }]
-  #   models: [{ number:, name:, series:, width_ft:, length_ft:, beds:, baths:, square_feet:, names: [], media: {} }]
+  #   models: [{ number:, name:, series:, width_ft:, length_ft:, beds:, baths:, square_feet:, names: [], media: {},
+  #              external_ids: {} }]
+  #
+  # external_ids ties a model to the manufacturer's own record of it, such as
+  # Champion's champion_model_id (Skyline Leola, 2026-12-12), so the photo
+  # linker (Truebuild::ModelMedia) matches it exactly, not by name.
   #
   # A finish not marked standard is an upgrade with no price (price on request).
   class UnpricedLine
@@ -113,7 +118,8 @@ module Catalog
       variant.update!(catalog_plan: plan, building_code: spec['building_code'] || 'HUD', status: 'active',
                       width_ft: spec['width_ft'], length_ft: spec['length_ft'], beds: spec['beds'], baths: spec['baths'],
                       square_feet: spec['square_feet'], media: media,
-                      external_ids: variant.external_ids.to_h.merge('unpriced' => true, 'names' => Array(spec['names'])))
+                      external_ids: variant.external_ids.to_h.merge(spec['external_ids'].to_h)
+                                           .merge('unpriced' => true, 'names' => Array(spec['names'])))
       variant
     end
   end

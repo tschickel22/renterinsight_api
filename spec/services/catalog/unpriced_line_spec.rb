@@ -22,6 +22,25 @@ RSpec.describe Catalog::UnpricedLine do
     expect(url).to start_with("https://assets.s3.us-west-2.amazonaws.com/truebuild/swatches/#{result[:manufacturer].id}/")
   end
 
+  it "keeps a model's tie to the manufacturer's own record, so the photo linker matches it exactly (Skyline Leola)" do
+    spec[:models][0][:external_ids] = { champion_model_id: '82009f57-b55a', champion_slug: 'lake-manor-echo' }
+    described_class.load!(spec)
+    described_class.load!(spec)
+    expect(CatalogPlanVariant.find_by(model_number: 'CS-3240').external_ids)
+      .to include('champion_model_id' => '82009f57-b55a', 'champion_slug' => 'lake-manor-echo', 'unpriced' => true)
+  end
+
+  it 'loads the Skyline Leola spec as checked in' do
+    s3 = instance_double(S3UploadService, bucket_name: 'assets', region: 'us-west-2', s3_client: double(put_object: true))
+    allow(S3UploadService).to receive(:new).and_return(s3)
+    result = described_class.load!(JSON.parse(File.read(Rails.root.join('db/catalog_specs/skyline_leola_line.json'))))
+    expect(result).to include(models: 18, options: 54, swatches: 54)
+    expect(result[:factory]).to have_attributes(name: 'Leola, Skyline Homes', city: 'Leola', brand: 'Skyline Homes')
+    echo = CatalogPlanVariant.find_by(model_number: '1440H11P01')
+    expect(echo).to have_attributes(width_ft: 14, length_ft: 40, beds: 1)
+    expect(echo.external_ids['champion_model_id']).to be_present
+  end
+
   it 'loads models and finishes with no prices, offers them to a dealer without pricing, and links feed homes by name' do
     result = described_class.load!(spec)
     described_class.load!(spec) # again: updates, adds nothing
