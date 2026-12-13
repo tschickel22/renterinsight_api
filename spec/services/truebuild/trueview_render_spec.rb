@@ -308,6 +308,12 @@ RSpec.describe 'TrueView rendering' do
         .to include('never add hardware')
     end
 
+    it "keeps an open shelf open and a flat island back flat (Lewistown Gem's shelf above the refrigerator drawn with doors)" do
+      prompt = Truebuild::Trueview.prompt(room: 'kitchen', selection: [{ 'surface' => 'Kitchen Cabinets', 'value' => 'Onyx Black' }])
+      expect(prompt).to include('An open shelf with no doors (often above the refrigerator) stays open')
+      expect(prompt).to include('never add doors, drawers or a cabinet box')
+    end
+
     it 'tries the larger model last, told everything the checks found, before holding a layer back' do
       models = []
       prompts = []
