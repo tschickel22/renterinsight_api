@@ -174,6 +174,12 @@ RSpec.describe Catalog::Adapters::ClaytonRetailHomeCenterAdapter do
       )
     end
 
+    it "unwraps an image address Clayton wraps in its own image host (Easy Homesource's Addison BOU homes)" do
+      wrapped = 'https://api.claytonhomes.com/images/https://media.ffycdn.net/us/clayton-homes/N1nTqsCqt3zgLM9kwXZn.jpg?width=800'
+      expect(adapter.send(:strip_query, wrapped)).to eq('https://media.ffycdn.net/us/clayton-homes/N1nTqsCqt3zgLM9kwXZn.jpg')
+      expect(adapter.send(:strip_query, 'https://api.claytonhomes.com/images/mfg/ext/one.jpg?x=1')).to eq('https://api.claytonhomes.com/images/mfg/ext/one.jpg')
+    end
+
     it 'flags floor plan art via the CDN path segment' do
       expect(home.floorplan_images.map { |i| i['source_url'] })
         .to eq(['https://api.claytonhomes.com/images/mfg/flp/plan.jpg'])

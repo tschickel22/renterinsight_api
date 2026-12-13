@@ -414,8 +414,17 @@ module Catalog
         model if model&.match?(/series\z/i)
       end
 
+      # Clayton's own data sometimes wraps a full image address in its image
+      # host: "https://api.claytonhomes.com/images/https://media.ffycdn.net/
+      # us/clayton-homes/N1nT....jpg" answers 404, the inner address answers
+      # with the photo (Easy Homesource's Addison BOU homes, 6 or 7 photos
+      # each, 2026-12-12). Keep the inner address.
+      WRAPPED_IMG_RE = %r{\Ahttps?://api\.claytonhomes\.com/images/(https?://.+)\z}i
+
       def strip_query(src)
-        src.to_s.split('?').first
+        url = src.to_s.split('?').first.to_s
+        url = Regexp.last_match(1) while url.match(WRAPPED_IMG_RE)
+        url
       end
 
       # Series by the SKU's line code, for lines whose pages name no series

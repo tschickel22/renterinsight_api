@@ -221,7 +221,8 @@ module Truebuild
       # The listing's own images include the floor plan render
       # ("Main_0003_3268H32396-"): a floor plan, never a gallery photo.
       feed_plans, feed_photos = Array(home['images']).map { |i| i['path'] }.compact.partition { |u| floor_plan_url?(u) }
-      gallery = (Array(pdp[:gallery]) + feed_photos).uniq.reject { |u| floor_plan_url?(u) }
+      # The page and the feed spell one photo two ways ("kitchen%20(1)", "kitchen (1)").
+      gallery = (Array(pdp[:gallery]) + feed_photos).uniq { |u| u.gsub('%20', ' ') }.reject { |u| floor_plan_url?(u) }
       {
         'source' => 'champion', 'slug' => home['slug'], 'name' => home['name'], 'plant' => home['factoryBrand'],
         'photos' => gallery.map { |url| { 'url' => url, 'room' => room_for(url) } },
