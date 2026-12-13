@@ -42,7 +42,9 @@ module Scrapers
                         '(KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'
 
     # URL patterns used to classify media found in PDP HTML.
-    SCENE7_IMG_REGEX   = %r{https?://s7d9\.scene7\.com/is/image/championhomes/[^\s"'<>)]+}i
+    # A name may hold a balanced "(1)": "043-prime-crown-043-staged-kitchen%20(1)"
+    # was cut to "...kitchen%20(1", which answers 403 (Champion 2856H42P01, 2026-12-12).
+    SCENE7_IMG_REGEX   = %r{https?://s7d9\.scene7\.com/is/image/championhomes/(?:[^\s"'<>()]|\([^\s"'<>()]*\))+}i
     MATTERPORT_REGEX   = %r{https?://(?:my\.)?matterport\.com/show/\?[^\s"'<>)]*m=[A-Za-z0-9]+[^\s"'<>)]*}i
     YOUTUBE_EMBED_REGEX = %r{https?://(?:www\.)?youtube(?:-nocookie)?\.com/embed/[A-Za-z0-9_-]+(?:\?[^\s"'<>)]*)?}i
 
@@ -188,7 +190,8 @@ module Scrapers
         next if src.blank?
         next unless src.match?(SCENE7_IMG_REGEX)
 
-        normalized = src.match(SCENE7_IMG_REGEX).to_s
+        # The attribute is the whole address, spaces and all ("...kitchen (1)").
+        normalized = src.strip
         next unless model_specific_url?(normalized, slug_fragments)
 
         alt        = img['alt'].to_s
@@ -204,6 +207,7 @@ module Scrapers
         classified[url] ||= classify_scene7(url, alt_for_url[url].to_s)
       end
 
+      classified = drop_cut_scene7(classified)
       gallery     = classified.select { |_, kind| kind == :gallery }.keys
       elevations  = classified.select { |_, kind| kind == :elevation }.keys
       floor_plans = classified.select { |_, kind| kind == :floor_plan }.keys
@@ -251,6 +255,18 @@ module Scrapers
       asset_part = URI.decode_www_form_component(asset_part) rescue asset_part
 
       slug_fragments.any? { |frag| asset_part.include?(frag) }
+    end
+
+    # The raw-HTML sweep stops at a space, so "...staged-kitchen (1)" also
+    # yields "...staged-kitchen", which answers 403. Drop an address that is
+    # only the start of another one, and keep one of "a (1)" and "a%20(1)".
+    def drop_cut_scene7(classified)
+      decoded = classified.keys.index_with { |u| u.gsub('%20', ' ') }
+      kept = classified.reject do |url, _|
+        d = decoded[url]
+        decoded.any? { |other, od| other != url && od.start_with?(d) && od[d.length].to_s.match?(/[\s(]/) }
+      end
+      kept.to_a.uniq { |url, _| decoded[url] }.to_h
     end
 
     def first_attr(node, names)
