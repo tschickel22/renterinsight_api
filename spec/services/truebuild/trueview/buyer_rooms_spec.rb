@@ -25,6 +25,13 @@ RSpec.describe Truebuild::Trueview::Buyer do
       expect(described_class.shows_in?('Bath Cabinets', 'bath')).to be true
     end
 
+    it "Clayton Lewistown's board and batten band is drawn on the exterior as the gable cladding, not the siding" do
+      expect(described_class.shows_in?('Gable Board and Batten', 'exterior')).to be true
+      expect(Truebuild::Trueview::Surfaces.category('Gable Board and Batten')).to eq('gable cladding')
+      # The old name was outlined as the main siding and painted the lap siding.
+      expect(Truebuild::Trueview::Surfaces.category('Board and Batten Siding')).to eq('siding')
+    end
+
     it 'draws nothing for a room it does not know' do
       expect(described_class.shows_in?('Cabinets', 'bedroom')).to be_falsey
       expect(described_class.shows_in?('Siding', 'exterior')).to be true
