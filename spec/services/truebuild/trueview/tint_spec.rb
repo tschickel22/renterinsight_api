@@ -46,6 +46,20 @@ RSpec.describe Truebuild::Trueview::Tint do
     rest.each { |v| expect(v).to be_within(3).of(40) }
   end
 
+  # Lewistown run 46 (2026-12-13): Alabaster White laid over dark stained
+  # cabinets came out in streaks, the grain's contrast multiplied with the
+  # color. Their light and shade spread 7 to 8 times; painted ones under 4.
+  it "draws instead of tinting cabinets of dark wood grain (Lewistown Gem's Alabaster White over a stained kitchen)" do
+    grain = (Vips::Image.black(200, 100, bands: 3) + [40, 40, 40]).cast(:uchar)
+    10.times { |i| grain = grain.draw_rect([i.even? ? 90 : 12] * 3, i * 10, 0, 10, 100, fill: true) } # dark and darker boards
+    painted = (Vips::Image.black(200, 100, bands: 3) + [180, 180, 180]).cast(:uchar)
+
+    expect(described_class.paint(grain.jpegsave_buffer, mask, '#c7c6c2', grain_check: true)).to be_nil
+    expect(described_class.paint(painted.jpegsave_buffer, mask, '#c7c6c2', grain_check: true)).to be_present
+    # Siding in sun on one wall and shade on the next is not grain: tinted.
+    expect(described_class.paint(grain.jpegsave_buffer, mask, '#c7c6c2')).to be_present
+  end
+
   it 'tints only plain colors from a factory sample: never a texture, a shake, a guess from the name, or when turned off' do
     plain = swatch('Standard Vinyl Siding', 'Clay', '#8c887d')
     painted = swatch('Shaker Style Cabinets', 'Destin White', '#eff0e5')

@@ -35,6 +35,18 @@ module Truebuild
       # back as too light (7 of 19 passed; 10 of 19 at 0.85 and at 0.72).
       EXPOSURE = 0.85
       SHADE = (0.15..2.6) # how far the photo's light and shade may scale the color, so noise in a dark photo is not blown up
+      # A surface whose own light and shade varies this much (its brighter
+      # pixels over its darker ones, 90th over 10th percentile) is a wood
+      # grain or a dark stain, not a painted panel: laid in a light color, the
+      # grain's contrast is multiplied with it and the color streaks. Drawn
+      # instead. Lewistown run 46 (2026-12-13): dark wood cabinets measured
+      # 7.0 to 8.3 and all four tints over them streaked (Alabaster White
+      # 2 of 5 twice, Evergreen 3 of 5 twice); painted cabinets and walls that
+      # took a clean tint measured 1.5 to 3.7. Only for surfaces that can be
+      # wood: siding in sun on one wall and shade on the next spreads as far
+      # and tints well.
+      SPREAD_MAX = 5.0
+      GRAINED = ['cabinets', 'accent wall'].freeze
 
       def enabled? = ActiveModel::Type::Boolean.new.cast(Setting.get('platform', nil, SETTING, false))
 
@@ -87,7 +99,7 @@ module Truebuild
       # come from the photo: each pixel keeps its brightness relative to the
       # surface's typical brightness, so the color sits where the photo was
       # lit as the sample, darker in shadow and lighter in the sun.
-      def paint(source_bytes, mask_image, hex, exposure: EXPOSURE)
+      def paint(source_bytes, mask_image, hex, exposure: EXPOSURE, grain_check: false)
         photo = Surfaces.rgb(Vips::Image.new_from_buffer(source_bytes, ''))
         mask = Layer.fit(mask_image.bands > 1 ? mask_image.extract_band(0) : mask_image, photo.width, photo.height) > 127
         linear = photo.colourspace(:scrgb)
@@ -95,6 +107,7 @@ module Truebuild
         inside = mask.ifthenelse(light, 0)
         typical = median(inside, mask)
         return nil unless typical&.positive?
+        return nil if grain_check && grained?(inside, mask)
 
         shade = (light * exposure / typical).cast(:float)
         shade = (shade < SHADE.min).ifthenelse(SHADE.min, shade)
@@ -119,7 +132,7 @@ module Truebuild
           accent = accent_area(render.source_url, bytes) or return false
           mask, blocked = without(accent, mask, blocked, bytes) if accent.is_a?(Vips::Image)
         end
-        tinted = paint(bytes, mask, hex) or return false
+        tinted = paint(bytes, mask, hex, grain_check: GRAINED.include?(ctx[:mask].key)) or return false
         layer = Layer.build(bytes, tinted[:bytes], mask: mask, blocked: blocked)
         if SessionChecks.session?(render)
           SessionChecks.await!(render, kind: 'tint', layer: layer, image: tinted, usage: { 'tint_hex' => hex })
@@ -190,14 +203,26 @@ module Truebuild
       end
 
       # Median brightness of the surface, from its histogram.
-      def median(inside, mask)
+      def median(inside, mask) = percentile(inside, mask, 0.5)
+
+      # The surface's light and shade spread past SPREAD_MAX: a wood grain.
+      def grained?(inside, mask)
+        low = percentile(inside, mask, 0.1)
+        high = percentile(inside, mask, 0.9)
+        return false unless low && high
+
+        high / [low, 0.001].max > SPREAD_MAX
+      end
+
+      # The brightness below which q of the surface lies, from its histogram.
+      def percentile(inside, mask, q)
         count = (mask.cast(:uchar) / 255).avg * mask.width * mask.height
         return nil if count < 50
 
         scaled = (inside * 1000).cast(:ushort)
         hist = scaled.hist_find.hist_cum
-        half = (count / 2.0) + ((mask.width * mask.height) - count) # the zeros outside the mask come first
-        (0...hist.width).bsearch { |i| hist.getpoint(i, 0).first >= half }.to_f / 1000
+        target = (count * q) + ((mask.width * mask.height) - count) # the zeros outside the mask come first
+        (0...hist.width).bsearch { |i| hist.getpoint(i, 0).first >= target }.to_f / 1000
       end
 
       def target_linear(hex)
