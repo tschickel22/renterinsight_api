@@ -15,7 +15,12 @@ module Truebuild
       ROOMS = {
         'kitchen' => /cabinet|counter|backsplash|floor|accent|wall ?board|hw |appliance|refrigerator/i,
         'bath' => /cabinet|counter|lav|floor|accent|wall ?board/i,
-        'exterior' => /siding|shutter|shingle|corner post|shake/i
+        # gable: Clayton Lewistown's board and batten is the house's accent
+        # band (gable, above the porch, around windows). Named "Board and
+        # Batten Siding" it was outlined as the main siding, and on run 46
+        # (2026-12-13) every one of its 30 colors painted the lap siding; set
+        # as "Gable Board and Batten" it is outlined as the gable cladding.
+        'exterior' => /siding|shutter|shingle|corner post|shake|gable/i
       }.freeze
       # A set named for the other room is not drawn here. Clayton Lewistown's
       # Gem decor (2026-12-12) picks the kitchen cabinets, countertops and
