@@ -3379,6 +3379,8 @@ Rails.application.routes.draw do
           get :forecast
           get :by_stage
           get :owners
+          # The walk-in: customer, contact and deal in one save (Tom, 2026-12-14).
+          post :quick_start
         end
         
         member do

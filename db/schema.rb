@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.0].define(version: 2026_12_09_120000) do
+ActiveRecord::Schema[8.0].define(version: 2026_12_12_060000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
   enable_extension "vector"
@@ -423,6 +423,11 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_09_120000) do
     t.boolean "signed_in_person", default: false, null: false
     t.bigint "hosted_by_user_id"
     t.datetime "in_person_until"
+    t.string "phone_code_digest"
+    t.datetime "phone_code_sent_at"
+    t.integer "phone_code_attempts", default: 0, null: false
+    t.datetime "phone_verified_at"
+    t.text "draft_values"
     t.index ["access_token"], name: "index_agreement_signers_on_access_token", unique: true
     t.index ["agreement_id", "role"], name: "idx_agr_signers_agreement_role"
     t.index ["agreement_id"], name: "index_agreement_signers_on_agreement_id"
@@ -526,6 +531,7 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_09_120000) do
     t.boolean "sensitive", default: false, null: false
     t.text "sensitive_values"
     t.datetime "share_until"
+    t.bigint "lead_id"
     t.index ["account_id"], name: "index_agreements_on_account_id"
     t.index ["agreement_template_id"], name: "index_agreements_on_agreement_template_id"
     t.index ["company_id", "account_id"], name: "idx_agreements_company_account"
@@ -533,6 +539,7 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_09_120000) do
     t.index ["company_id", "category"], name: "idx_agreements_company_category"
     t.index ["company_id", "contact_id"], name: "idx_agreements_company_contact"
     t.index ["company_id", "deal_id"], name: "idx_agreements_company_deal"
+    t.index ["company_id", "lead_id"], name: "idx_agreements_company_lead"
     t.index ["company_id", "status", "is_deleted"], name: "idx_agreements_company_status"
     t.index ["company_id"], name: "index_agreements_on_company_id"
     t.index ["contact_id"], name: "index_agreements_on_contact_id"
@@ -1047,6 +1054,7 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_09_120000) do
     t.datetime "updated_at", null: false
     t.boolean "voided", default: false, null: false
     t.datetime "voided_at"
+    t.boolean "awaiting_print", default: false, null: false
     t.index ["bank_account_id"], name: "index_bill_payments_on_bank_account_id"
     t.index ["bill_id", "voided"], name: "index_bill_payments_on_bill_id_and_voided"
     t.index ["bill_id"], name: "index_bill_payments_on_bill_id"
@@ -3721,6 +3729,7 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_09_120000) do
     t.datetime "truebuild_released_at"
     t.bigint "truebuild_released_by_id"
     t.text "truebuild_release_note"
+    t.jsonb "resource_links", default: [], null: false
     t.index ["is_active"], name: "index_factories_on_is_active"
     t.index ["manufacturer_id", "code"], name: "index_factories_on_manufacturer_id_and_code", unique: true
     t.index ["manufacturer_id"], name: "index_factories_on_manufacturer_id"
@@ -3936,6 +3945,7 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_09_120000) do
     t.string "assignment_mode"
     t.bigint "round_robin_list_id"
     t.string "forward_to_emails", default: [], null: false, array: true
+    t.bigint "credit_application_template_id"
     t.index ["company_id"], name: "index_intake_forms_on_company_id"
     t.index ["location_id"], name: "index_intake_forms_on_location_id"
     t.index ["notified_user_id"], name: "index_intake_forms_on_notified_user_id"
@@ -7062,6 +7072,7 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_09_120000) do
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
     t.bigint "vendor_id"
+    t.jsonb "last_run_error"
     t.index ["company_id", "is_active"], name: "index_recurring_bills_on_company_id_and_is_active"
     t.index ["company_id"], name: "index_recurring_bills_on_company_id"
     t.index ["contact_id"], name: "index_recurring_bills_on_contact_id"
@@ -7086,6 +7097,7 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_09_120000) do
     t.text "memo"
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
+    t.jsonb "last_run_error"
     t.index ["company_id", "is_active"], name: "index_recurring_journal_entries_on_company_id_and_is_active"
     t.index ["company_id"], name: "index_recurring_journal_entries_on_company_id"
     t.index ["next_run_date"], name: "index_recurring_journal_entries_on_next_run_date"

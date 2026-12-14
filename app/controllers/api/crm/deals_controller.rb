@@ -142,6 +142,56 @@ module Api
         render json: { owners: owners, hasUnassigned: has_unassigned }
       end
 
+      # Quick Deal (Tom, 2026-12-14). Never includes company_id: the account,
+      # contact and deal are all built through @company.
+      QUICK_START_PERSON = %i[first_name last_name email phone street city state zip country].freeze
+      QUICK_START_DEAL = %i[name stage vehicle_id value down_payment expected_close_date source_id
+                            delivery_street delivery_city delivery_state delivery_zip].freeze
+
+      # POST /api/crm/deals/quick_start
+      #   buyer: { ...person }, co_buyer: { ...person }, deal: { ...deal }
+      # The walk-in. One save makes the customer, the contact, an optional
+      # co-buyer and the deal with its home line, so an agreement can print
+      # straight away instead of the rep entering a lead and converting it while
+      # the buyer waits. See Deals::QuickStart.
+      def quick_start
+        return unless authorize_action!('deals', 'create')
+
+        buyer = params.require(:buyer).permit(*QUICK_START_PERSON)
+        co_buyer = params[:co_buyer].present? ? params.require(:co_buyer).permit(*QUICK_START_PERSON) : nil
+        deal_attrs = params[:deal].present? ? params.require(:deal).permit(*QUICK_START_DEAL) : {}
+
+        # Same location rule as #create: the selector, else a location-limited
+        # user's first location. Without one they could not see their own deal.
+        location_id = Current.location_id.presence
+        if location_id.nil? && current_user.uses_rbac? && !current_user.effective_admin?
+          location_id = permission_service.accessible_location_ids.first
+        end
+
+        result = ActiveRecord::Base.transaction do
+          Deals::QuickStart.new(company: @company, user: current_user, location_id: location_id)
+                           .call(buyer: buyer, co_buyer: co_buyer, deal: deal_attrs)
+        end
+
+        render json: {
+          accountId: result.account.id,
+          contactId: result.contact.id,
+          coBuyerId: result.co_buyer&.id,
+          dealId: result.deal.id,
+          dealNumber: result.deal.deal_number,
+          # The rep is told when we filed this on someone already here rather
+          # than making a second copy of them.
+          reusedContact: result.reused_contact,
+          # The account the co-buyer was on before, when they were moved to this one.
+          coBuyerMovedFrom: result.co_buyer_moved_from,
+          customerName: [result.contact.first_name, result.contact.last_name].compact.join(' ')
+        }, status: :created
+      rescue Deals::QuickStart::Problem => e
+        render json: { error: e.message }, status: :unprocessable_entity
+      rescue ActiveRecord::RecordInvalid => e
+        render json: { error: e.record.errors.full_messages.to_sentence }, status: :unprocessable_entity
+      end
+
       # GET /api/crm/deals/by_stage
       def by_stage
         return unless authorize_action!('deals', 'read')
