@@ -8,20 +8,26 @@ module Deals
   # Add Account on a contact. A problem here must not stop the caller: the rep
   # can still add the home by hand.
   class HomeLine
-    def self.add(deal, company:)
-      new(deal, company).add
+    # price: what the rep agreed at the desk, when it is not the list price.
+    def self.add(deal, company:, price: nil)
+      new(deal, company, price: price).add
     end
 
-    def initialize(deal, company)
+    def initialize(deal, company, price: nil)
       @deal = deal
       @company = company
+      @price = price.to_s.to_d
     end
 
     def add
       vehicle = @deal.vehicle_id && @company.vehicles.find_by(id: @deal.vehicle_id)
       return unless vehicle
 
-      price = Truebuild::InventoryPricing.new(@company).list_price(vehicle)&.dig(:amount).to_f
+      price = if @price.positive?
+                @price.to_f
+              else
+                Truebuild::InventoryPricing.new(@company).list_price(vehicle)&.dig(:amount).to_f
+              end
       # Taxed the way the deal form taxes a home added from inventory: the dealer's
       # rate for the buyer's state, else the company default.
       rate = AccountingSettings.for_company(@company).combined_tax_rate(tax_state)[:combined].to_d

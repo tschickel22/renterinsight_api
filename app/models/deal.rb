@@ -189,7 +189,11 @@ class Deal < ApplicationRecord
   # so guard the three ways a picker can go wrong: another tenant's contact, the
   # primary applicant listed as their own co-applicant, or someone who isn't on
   # this deal's account.
-  validate :co_applicant_contact_is_valid
+  # Only when one of the three changes: Quick Deal can move a co-buyer to another
+  # account, and their older deals must still save.
+  validate :co_applicant_contact_is_valid, if: lambda {
+    new_record? || co_applicant_contact_id_changed? || contact_id_changed? || account_id_changed?
+  }
 
   # Auto-generate deal number on creation
   before_create :generate_deal_number
