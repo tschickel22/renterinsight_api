@@ -68,25 +68,37 @@ module Truebuild
       end
 
       # A floor drawing that draws a fixture onto the floor. On Lewistown run 46
-      # (2026-12-14) three bath floors (19660, 19661, 20553) drew a second
+      # (2026-12-14) three bath floors (19660, 20553, 22042) drew a second
       # toilet in front of the first, inside the floor outline, and every look
-      # passed them ("nothing spilled or added"): asked whether anything was
-      # added, the check looks at the floor. Counting is a plainer question,
-      # so the fixtures are counted in both pictures and any more in the
-      # drawing fail it. A light floor and a white toilet are too close in
-      # color to tell apart by measuring (LX392 floors measured as high as the
-      # toilets), so it is asked, about $0.005 a floor.
+      # passed them ("nothing spilled or added"). Asked to count fixtures in
+      # the whole room, before and after side by side, it read one toilet in
+      # each on all three; asked about the drawing alone it still said one.
+      # Cut to the redrawn part and counted one picture at a time, it found
+      # the second bowl on all three and on a fourth (22043, a toilet base
+      # chopped by the outline), and one bowl on the two good drawings. So
+      # the photo and the drawing are each cut to the part that changed and
+      # counted alone; more of anything, or a doubled fixture the photo does
+      # not have, holds the floor. A light floor and a white toilet are too
+      # close in color to tell apart by measuring (LX392 floors measured as
+      # high as the toilets). Two small looks, about a cent a floor.
       FIXTURE_SURFACES = ['flooring'].freeze
-      FIXTURES = %w[toilets sinks tubs].freeze
+      FIXTURES = %w[toilets bowls sinks tubs].freeze
       COUNT = {
         name: 'count_fixtures',
-        description: 'Count the plumbing fixtures in two pictures of the same room.',
+        description: 'Count the plumbing fixtures in a close-up of a room.',
         input_schema: {
           type: 'object',
-          properties: FIXTURES.flat_map { |f| [["first_#{f}", { type: 'integer' }], ["second_#{f}", { type: 'integer' }]] }.to_h,
-          required: FIXTURES.flat_map { |f| ["first_#{f}", "second_#{f}"] }
+          properties: FIXTURES.to_h { |f| [f, { type: 'integer' }] }
+                              .merge('doubled' => { type: 'boolean', description: 'Something looks doubled or chopped: two toilets one in front of the other, a toilet with two bowls, a fixture cut off or pasted over.' },
+                                     'odd' => { type: 'string', description: 'What looks doubled, chopped or odd, or "none".' }),
+          required: FIXTURES + %w[doubled odd]
         }
       }.freeze
+      COUNT_ASK = 'Count the toilets, the toilet bowls, the sinks and the bathtubs or shower pans in this close-up. ' \
+                  'A badly edited photo can show two toilets, one standing in front of the other, a toilet with two ' \
+                  'bowls, or a fixture chopped or pasted over. Count a reflection in a mirror or glass as nothing.'
+      CHANGED = 6   # dE above which a pixel was redrawn, as the cut measures (Layer)
+      CROP_PAD = 0.15
 
       def fixture_gate(verdict, photo, composite, surface)
         return verdict unless verdict['ok'] && FIXTURE_SURFACES.include?(Surfaces.category(surface))
@@ -96,27 +108,46 @@ module Truebuild
         added = counted['added']
         return verdict if added.empty?
 
+        what = added == ['doubled'] ? "A fixture looks doubled or chopped (#{counted.dig('drawing', 'odd')})" :
+                 "#{added.reject { |f| f == 'doubled' }.map { |f| f.delete_suffix('s') }.join(' and ').capitalize} added"
         verdict.merge('ok' => false, 'score' => [verdict['score'] || MIN_SCORE, 2].min, 'held_note' => verdict['note'],
-                      'note' => "A #{added.map { |f| f.delete_suffix('s') }.join(' and ')} was added to the room: the drawing has more than the photo.")
+                      'note' => "#{what}: the drawing has more on the floor than the photo.".first(300))
       end
 
-      # => { 'added' => [...], counts, 'cost_usd' => } or nil when it could not run.
+      # => { 'added' => [...], 'photo' =>, 'drawing' =>, 'cost_usd' => } or nil when it could not run.
       def count_fixtures(photo, composite)
-        result = Catalog::PriceBooks::ClaudeClient.call(
-          system: 'You count objects in photographs exactly.', tool: COUNT, max_tokens: 200, temperature: 0,
-          content: [{ type: 'text', text: 'First picture:' }, image(photo, cache: true),
-                    { type: 'text', text: 'Second picture, the same room:' }, image(composite),
-                    { type: 'text', text: 'Count, in each picture, the toilets, the sinks and the bathtubs or shower pans you can ' \
-                                          'see. Count a reflection in a mirror or glass as nothing. Count each one once.' }]
-        )
-        input = result[:input]
-        added = FIXTURES.select { |f| input["second_#{f}"].to_i > input["first_#{f}"].to_i }
-        input.slice(*COUNT[:input_schema][:required]).merge('added' => added,
-                                                            'cost_usd' => Catalog::PriceBooks::ClaudeClient.cost_of(result).round(4))
+        box = changed_box(photo, composite) or return { 'added' => [], 'cost_usd' => 0.0, 'unchanged' => true }
+        cost = 0.0
+        before, after = [photo, composite].map do |img|
+          result = Catalog::PriceBooks::ClaudeClient.call(
+            system: 'You inspect photographs closely and count objects exactly.', tool: COUNT, max_tokens: 250, temperature: 0,
+            content: [image(img.extract_area(*box)), { type: 'text', text: COUNT_ASK }]
+          )
+          cost += Catalog::PriceBooks::ClaudeClient.cost_of(result)
+          result[:input].slice(*COUNT[:input_schema][:required])
+        end
+        added = FIXTURES.select { |f| after[f].to_i > before[f].to_i }
+        added << 'doubled' if after['doubled'] == true && before['doubled'] != true
+        { 'added' => added, 'photo' => before, 'drawing' => after, 'box' => box, 'cost_usd' => cost.round(4) }
       rescue Catalog::PriceBooks::ClaudeClient::OutOfCredits => e
         Credits.claude_out!(e)
       rescue Catalog::PriceBooks::ClaudeClient::Error
         nil
+      end
+
+      # [left, top, width, height] around what the drawing changed, padded
+      # (more above, where a toilet stands over its floor); nil when nothing did.
+      def changed_box(photo, composite)
+        changed = photo.colourspace(:lab).dE76(composite.colourspace(:lab)) > CHANGED
+        return nil if changed.max.zero?
+
+        left, top, width, height = changed.ifthenelse(255, 0).cast(:uchar).find_trim(threshold: 0, background: [0])
+        return nil if width.zero? || height.zero?
+
+        pad = (CROP_PAD * [width, height].max).round
+        x = [left - pad, 0].max
+        y = [top - (2 * pad), 0].max
+        [x, y, [width + (2 * pad), photo.width - x].min, [height + (3 * pad), photo.height - y].min]
       end
 
       # [photo, photo with the layer laid over it], both Vips images.

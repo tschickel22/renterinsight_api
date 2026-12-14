@@ -402,19 +402,38 @@ RSpec.describe 'TrueView rendering' do
     end
 
     it 'Lewistown run 46 (Apatite 44): holds a bath floor that drew a second toilet, which every look passed' do
-      allow(Catalog::PriceBooks::ClaudeClient).to receive(:call) do |tool:, **|
+      counts = []
+      allow(Catalog::PriceBooks::ClaudeClient).to receive(:call) do |tool:, content:, **|
         case tool[:name]
         when 'judge_layer' then { input: { 'score' => 5, 'note' => 'Nothing spilled or added.' }, input_tokens: 1, output_tokens: 1 }
         when 'count_fixtures'
-          { input: { 'first_toilets' => 1, 'second_toilets' => 2, 'first_sinks' => 1, 'second_sinks' => 1, 'first_tubs' => 1, 'second_tubs' => 1 },
+          counts << content.first
+          # The photo, then the drawing: one toilet, then a toilet with two bowls.
+          bowls = counts.size.odd? ? 1 : 2
+          { input: { 'toilets' => 1, 'bowls' => bowls, 'sinks' => 0, 'tubs' => 1, 'doubled' => bowls > 1, 'odd' => 'two bowls' },
             input_tokens: 1, output_tokens: 1 }
         end
       end
       layer = png((photo + 50).cast(:uchar))
       verdict = Truebuild::Trueview::LayerCheck.judge(photo.jpegsave_buffer, layer, surface: 'Flooring', value: 'CS025 Farmhouse Timber')
-      expect(verdict).to include('ok' => false, 'score' => 2, 'note' => 'A toilet was added to the room: the drawing has more than the photo.')
+      expect(verdict).to include('ok' => false, 'score' => 2, 'note' => 'Bowl added: the drawing has more on the floor than the photo.')
+      # Each picture is counted on its own, cut to what the drawing changed.
+      expect(counts.size).to eq(2)
+      expect(counts).to all(include(type: 'image'))
       # Other surfaces are not counted.
       expect(Truebuild::Trueview::LayerCheck.judge(photo.jpegsave_buffer, layer, surface: 'Siding', value: 'Clay')['ok']).to be(true)
+    end
+
+    it 'counts fixtures only where the drawing changed, and not at all when it changed nothing' do
+      lc = Truebuild::Trueview::LayerCheck
+      img = Vips::Image.black(200, 100, bands: 3).add(120).cast(:uchar).copy(interpretation: :srgb)
+      expect(lc.changed_box(img, img)).to be_nil
+      drawn = img.draw_rect([30, 30, 30], 100, 80, 40, 20, fill: true)
+      x, y, w, h = lc.changed_box(img, drawn)
+      expect(x).to be < 100
+      expect(y).to be < 80
+      expect(x + w).to be <= 200
+      expect(y + h).to be <= 100
     end
 
     it 'Lewistown 65f79712: the floor outline and drawing leave a shower pan out of the floor' do
