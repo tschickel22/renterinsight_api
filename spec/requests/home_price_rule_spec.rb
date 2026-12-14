@@ -117,6 +117,12 @@ RSpec.describe 'One rule for a home\'s price', type: :request do
       expect(response).to have_http_status(:unprocessable_entity)
     end
 
+    it 'shows the sale price of an old home that has no asking price' do
+      unit = home(catalog_plan_variant_id: nil)
+      unit.update_columns(sale_price: 61_561, special_discount_enabled: true, discount_type: '% of Home Price', discount_value: 3)
+      expect(row(unit)['pricing']).to include('amount' => 61_561.0, 'edit' => 'home')
+    end
+
     it 'needs price list permission for the model, and refuses another company\'s home' do
       allow_any_instance_of(Api::V1::VehiclesController).to receive(:authorize_action!).and_wrap_original do |m, res, action|
         next true unless res.to_s == 'company_settings'
