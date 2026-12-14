@@ -68,6 +68,9 @@ class StorewideSale < ApplicationRecord
       vehicle.special_discount_starts_on == starts_on && vehicle.special_discount_ends_on == ends_on
   end
 
+  # A home switched to on sale with no amount entered has no sale to keep.
+  NO_SALE = '(vehicles.special_discount_enabled IS NOT TRUE OR COALESCE(vehicles.discount_value, 0) <= 0)'
+
   # Puts the sale on, changes it on, or takes it off every home it should.
   # Homes with their own sale, homes taken out, and homes no longer for sale (a
   # deal is on them at the price it was made at) are left alone.
@@ -75,10 +78,12 @@ class StorewideSale < ApplicationRecord
     changed = 0
     scope = company.vehicles.where(is_deleted: [false, nil], status: FOR_SALE_STATUSES)
     scope.where(special_discount_source: 'storewide')
-         .or(scope.where(special_discount_source: nil, special_discount_enabled: [false, nil]))
+         .or(scope.where(special_discount_source: nil).where(NO_SALE))
          .includes(:inventory_packages).find_each do |vehicle|
       vehicle.association(:company).target = company
-      covers?(vehicle) ? vehicle.join_storewide_sale(self) : vehicle.leave_storewide_sale
+      if covers?(vehicle) then vehicle.join_storewide_sale(self)
+      elsif vehicle.special_discount_source == 'storewide' then vehicle.leave_storewide_sale
+      end
       next unless vehicle.changed?
 
       # The sale is the news, not one entry in the activity feed per home.

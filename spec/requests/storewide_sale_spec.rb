@@ -78,6 +78,15 @@ RSpec.describe 'Storewide sale', type: :request do
     expect(body['counts']).to include('on_sale' => 1, 'own_sale' => 1)
   end
 
+  it 'counts only homes with a price, and takes in one switched on with no amount' do
+    home(msrp: nil)
+    blank = home(msrp: 100_000)
+    blank.update_columns(special_discount_enabled: true, special_discount_source: nil)
+    put_sale
+    expect(body['counts']).to include('on_sale' => 1, 'own_sale' => 0, 'no_price' => 1)
+    expect(blank.reload.sale_price.to_f).to eq(90_000.0)
+  end
+
   it 'covers only the builders chosen' do
     clayton = home
     other = home(make: 'Commodore')
