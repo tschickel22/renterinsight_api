@@ -212,6 +212,18 @@ class Vehicle < ApplicationRecord
   scope :by_year, ->(year) { where(year: year) }
   scope :by_make, ->(make) { where('LOWER(make) = ?', make.to_s.downcase) }
   scope :by_model, ->(model) { where('LOWER(model) = ?', model.to_s.downcase) }
+  # The feed's series name, else the linked catalog model's (Websites::InventorySettings).
+  scope :by_series, ->(series) { where("#{Websites::InventorySettings.field_sql('series')} = LOWER(TRIM(?))", series.to_s) }
+
+  # Each series in a scope once, in the spelling most of its homes use
+  # (capitalized on a tie), A to Z: the Series filter's choices.
+  def self.series_names(scope = all)
+    scope.group(Arel.sql("TRIM(#{Websites::InventorySettings::SERIES_SQL})")).count
+         .reject { |name, _| name.blank? }
+         .group_by { |name, _| name.downcase }
+         .map { |_, spellings| spellings.max_by { |name, count| [count, name == name.downcase ? 0 : 1] }.first }
+         .sort_by(&:downcase)
+  end
   scope :rvs, -> { where(listing_type: 'rv') }
   scope :manufactured_homes, -> { where(listing_type: 'manufactured_home') }
   scope :with_building_code, ->(codes) { where(building_code: BuildingCode.matching(codes)) }

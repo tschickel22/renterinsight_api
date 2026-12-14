@@ -149,6 +149,8 @@ class Public::InventoryController < ApplicationController
 
     # Vehicle filters
     @vehicles = where_make(@vehicles, params[:make]) if params[:make].present?
+    # The series (Northern, 2026-12-14: Clayton Lewistown's Gem and Independence side by side).
+    @vehicles = @vehicles.by_series(params[:series]) if params[:series].present?
     @vehicles = @vehicles.where(model: params[:model]) if params[:model].present?
     @vehicles = @vehicles.where(year: params[:year]) if params[:year].present?
     @vehicles = apply_listing_type(@vehicles, params[:listing_type])
@@ -361,6 +363,7 @@ class Public::InventoryController < ApplicationController
     
     # Get unique values for filters
     makes = vehicles.where.not(make: [nil, '']).distinct.pluck(:make).compact.sort
+    series = Vehicle.series_names(vehicles)
     models = vehicles.where.not(model: [nil, '']).distinct.pluck(:model).compact.sort
     years = vehicles.where.not(year: nil).distinct.pluck(:year).compact.sort.reverse
     types = vehicles.where.not(listing_type: [nil, '']).distinct.pluck(:listing_type).compact
@@ -416,6 +419,7 @@ class Public::InventoryController < ApplicationController
       # Homes a buyer can design (TrueBuild), so the filter shows only when there are some.
       designable_count: truebuild_reachable? ? Truebuild::BuyerCatalog.designable_homes(@company, vehicles).count : 0,
       makes: makes,
+      series: series,
       models: models,
       models_by_make: models_by_make,
       years: years,
