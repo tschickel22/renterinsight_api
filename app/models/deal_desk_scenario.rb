@@ -23,6 +23,9 @@ class DealDeskScenario < ApplicationRecord
   belongs_to :quote, optional: true
   belongs_to :created_by, class_name: 'User', foreign_key: 'created_by_id', optional: true
 
+  include LinksOwnRecords
+  links_own_records deal: 'deal', vehicle: 'home', lender_program: 'lender program'
+
   validates :status, inclusion: { in: STATUSES }
   validates :tax_mode, inclusion: { in: DealDesk::Engine::TAX_MODES.map(&:to_s) }
 
