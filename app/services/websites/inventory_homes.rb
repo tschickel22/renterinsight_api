@@ -118,7 +118,8 @@ module Websites
       own = Truebuild::HomeSale.own_price(vehicle)&.to_f
       follows = own.nil? && book.present?
       {
-        amount: own || book&.dig(:retail), follows_book: follows, book_price: book&.dig(:retail),
+        # An old record can hold a sale price and no asking price: buyers see that one.
+        amount: own || book&.dig(:retail) || vehicle.sale_price.presence&.to_f, follows_book: follows, book_price: book&.dig(:retail),
         book_id: book&.dig(:book_id), model_number: book&.dig(:model_number),
         homes: (@model_counts || {})[vehicle.catalog_plan_variant_id] || 1,
         edit: (if follows then 'model' if @price_book_editor && @inventory_editor
