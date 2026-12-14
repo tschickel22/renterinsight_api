@@ -417,6 +417,8 @@ RSpec.describe 'TrueView rendering' do
       layer = png((photo + 50).cast(:uchar))
       verdict = Truebuild::Trueview::LayerCheck.judge(photo.jpegsave_buffer, layer, surface: 'Flooring', value: 'CS025 Farmhouse Timber')
       expect(verdict).to include('ok' => false, 'score' => 2, 'note' => 'Bowl added: the drawing has more on the floor than the photo.')
+      # A sink or tub counted differently in the two crops holds nothing: 15 of 23 false holds on 587 floors.
+      expect(Truebuild::Trueview::LayerCheck::HOLDS).to eq(%w[toilets bowls])
       # Each picture is counted on its own, cut to what the drawing changed.
       expect(counts.size).to eq(2)
       expect(counts).to all(include(type: 'image'))
