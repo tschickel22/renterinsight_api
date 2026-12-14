@@ -190,7 +190,17 @@ module Truebuild
         held = run.renders.where(status: 'rejected').to_a.select { |r| r.usage['mask_version'].to_i >= Layer::VERSION }
         passed = run.renders.done.where(source_url: held.map(&:source_url)).pluck(:source_url, :selection_key, :prompt).to_set
         cost = rates[:layer] * 2 # on the larger model
+        # What each model offers now. A finish renamed or retired since it was
+        # drawn is not drawn again: on Lewistown run 46 (2026-12-13) the
+        # "Board and Batten Siding" set was renamed "Gable Board and Batten"
+        # mid-run, and repair round 1 redrew three of the old set's held
+        # drawings at the larger model's price, to be thrown away.
+        offered = variants.to_h { |v| [v.id, Buyer.new(nil, v).plan.to_set { |p| p[:key] }] }
         held.each do |old|
+          unless offered.fetch(old.catalog_plan_variant_id, Set.new).include?(old.selection_key)
+            old.update!(status: 'cancelled', usage: old.usage.merge('cancelled_reason' => 'finish no longer offered'))
+            next
+          end
           next if passed.include?([old.source_url, old.selection_key, old.prompt])
           next if HeldSummary.shown_anyway?(old, old.usage['check'])
           next if recutting.include?([old.source_url, Surfaces.category(old.selection.first&.dig('surface'))])

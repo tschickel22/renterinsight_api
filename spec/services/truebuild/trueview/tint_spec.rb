@@ -67,6 +67,8 @@ RSpec.describe Truebuild::Trueview::Tint do
     shake = swatch('Optional Shake Accent', 'Pewter', '#7a7b79')
 
     expect(described_class.hex_for(finish('Siding', 'Clay'), plain.id)).to eq('#8c887d')
+    # Lewistown run 46: the band drawn by the image model read beige and gained blue bars.
+    expect(described_class.hex_for(finish('Gable Board and Batten', 'Clay'), plain.id)).to eq('#8c887d')
     expect(described_class.hex_for(finish('Cabinets', 'Destin White'), painted.id)).to eq('#eff0e5')
     expect(described_class.hex_for(finish('Cabinets', 'Urban Oak'), oak.id)).to be_nil
     expect(described_class.hex_for(finish('Siding', 'Pewter'), shake.id)).to be_nil

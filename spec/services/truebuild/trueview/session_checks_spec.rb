@@ -31,6 +31,17 @@ RSpec.describe Truebuild::Trueview::SessionChecks do
     expect(Truebuild::Trueview::FactoryRun.progress(run)).to include(phase: 'waiting_on_claude_code', awaiting_checks: 1, checks: 'session')
   end
 
+  # Lewistown run 46 (2026-12-13): Grey shutters tinted on sage green siding
+  # measured neutral grey, and every check called them brown.
+  it 'Lewistown run 46: does not judge the hue of a tint, only of a drawing' do
+    swatch = instance_double(CatalogSwatch, hex: '#515056')
+    drawn = described_class.rubric('Shutters', 'Grey', swatch)
+    tinted = described_class.rubric('Shutters', 'Grey', swatch, laid: true)
+    expect(drawn).to include("must match the sample's color (#515056)")
+    expect(tinted).not_to include('must match')
+    expect(tinted).to include('Do not judge its hue')
+  end
+
   it 'passes, draws again, or holds back as the API verdict would' do
     passed = row.tap { |r| described_class.await!(r, kind: 'batch', layer: layer) }
     again = row.tap { |r| described_class.await!(r, kind: 'batch', layer: layer) }

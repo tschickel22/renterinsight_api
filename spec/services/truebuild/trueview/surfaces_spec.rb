@@ -15,6 +15,48 @@ RSpec.describe Truebuild::Trueview::Surfaces do
     end
   end
 
+  describe '.fill_same_holes' do
+    # Lewistown's rendered single-wide (/ext/31d07f82, run 46): the outline
+    # left window-shaped slots on a blank wall, and every siding color drew
+    # grey bars there.
+    it "Lewistown's single-wide: fills a slot that shows the same wall and keeps a window cut out" do
+      wall = Vips::Image.black(200, 100).new_from_image([150, 150, 150]).cast(:uchar).copy(interpretation: :srgb)
+      photo = wall.draw_rect([20, 20, 20], 120, 30, 30, 40, fill: true) # a dark window
+      mask = Vips::Image.black(200, 100).new_from_image(255).cast(:uchar)
+      mask = mask.draw_rect(0, 40, 30, 12, 40, fill: true)  # a slot on plain wall
+      mask = mask.draw_rect(0, 120, 30, 30, 40, fill: true) # the window
+
+      filled = described_class.fill_same_holes(mask, photo)
+      expect(filled.extract_area(40, 30, 12, 40).min).to eq(255)
+      expect(filled.extract_area(120, 30, 30, 40).max).to eq(0)
+    end
+  end
+
+  describe '.without_lap' do
+    # Lewistown run 46 (/ext/fb39a6ce): the band's outline took the brown lap
+    # siding below it, and every band color turned the lap into board and batten.
+    def striped(vertical)
+      Vips::Image.new_from_array(Array.new(120) { |y| Array.new(200) { |x| ((vertical ? x : y) / 6).even? ? 200 : 90 } })
+                 .cast(:uchar).bandjoin([Vips::Image.black(200, 120) + 0] * 2).copy(interpretation: :srgb)
+    end
+
+    it 'Lewistown run 46: cuts the lap siding below a board and batten band out of its outline' do
+      band = striped(true).extract_area(0, 0, 200, 60)
+      lap = striped(false).extract_area(0, 60, 200, 60)
+      photo = band.join(lap, :vertical)
+      mask = Vips::Image.black(200, 120).new_from_image(255).cast(:uchar)
+
+      cut = described_class.without_lap(mask, photo)
+      expect(cut.extract_area(0, 0, 200, 50).min).to eq(255)
+      expect(cut.extract_area(0, 75, 200, 45).max).to eq(0)
+    end
+
+    it 'leaves a band with no lap below it as it is' do
+      mask = Vips::Image.black(200, 120).new_from_image(255).cast(:uchar)
+      expect(described_class.without_lap(mask, striped(true)).avg).to eq(255)
+    end
+  end
+
   describe '.strict_fit' do
     let(:slight_miss) { { 'fit' => 3, 'spills_onto' => 'none', 'spill_size' => 'none', 'misses' => 'a sliver by the dining table', 'miss_size' => 'slight' } }
 
