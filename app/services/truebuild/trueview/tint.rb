@@ -19,14 +19,19 @@ module Truebuild
     module Tint
       module_function
 
-      SURFACES = ['siding', 'shutters', 'accent wall', 'corner posts', 'cabinets', 'shingles'].freeze
+      # The gable band (board and batten, vertical siding) is the siding's
+      # product in another profile. Drawn by the image model on Lewistown run
+      # 46 (2026-12-13), 23 of its 63 drawings were held back: Grey read beige
+      # three times on one photo, blue bars appeared over windows, panel lines
+      # and a grid were added. A tint keeps the photo's own battens and light.
+      SURFACES = ['siding', 'shutters', 'accent wall', 'corner posts', 'cabinets', 'shingles', 'gable cladding'].freeze
       SETTING = 'trueview_tint'
       CHECK_COST = 0.012 # what a tint costs: its check (FactoryRun::RECUT_COST measured the same)
       # Fine detail (grain, print) in the middle of the sample above which it
       # is a texture, per surface whose finishes can be either. Measured on
       # production's 66 samples: painted doors 0.0 to 0.6, Urban Oak 1.07,
       # Chai Oak 1.99; plain wall boards to 1.0, printed ones 2.3 to 6.9.
-      # Siding, shutters and shingles are the same product in another color,
+      # Siding, the gable band, shutters and shingles are the same product in another color,
       # so their samples (photographs with some noise) are not measured.
       TEXTURE_ABOVE = { 'cabinets' => 0.8, 'accent wall' => 1.5 }.freeze
       SHAKE = /\bshakes?\b/i # cedar shake is a texture, not a lap siding color ("Shaker" cabinets are not)
@@ -140,7 +145,7 @@ module Truebuild
         end
 
         verdict = LayerCheck.judge(ctx[:source][:bytes], layer[:bytes], surface: render.selection.first['surface'],
-                                                                         value: render.selection.first['value'], **ctx[:check_with])
+                                                                         value: render.selection.first['value'], laid: true, **ctx[:check_with])
         spent = render.cost_usd.to_f + verdict['cost_usd'].to_f
         unless verdict['ok']
           render.update!(cost_usd: spent.round(4), usage: render.usage.merge('tint_failed' => true, 'tint_note' => verdict['note']).compact)

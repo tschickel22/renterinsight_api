@@ -236,6 +236,19 @@ RSpec.describe Truebuild::Trueview::FactoryRun do
       expect(described_class.progress(run.reload)[:phase]).to eq('finished')
     end
 
+    # Lewistown run 46 (2026-12-13): "Board and Batten Siding" was renamed
+    # "Gable Board and Batten" mid-run, and repair round 1 redrew three held
+    # drawings of the old name.
+    it 'Lewistown run 46: does not redraw a held finish the model no longer offers' do
+      held('Clay', 'Patchy.')
+      clay = run.renders.find_by(status: 'rejected')
+      CatalogOption.find_by(name: 'Clay').update!(metadata: { 'color_set' => 'Gable Board and Batten' })
+      described_class.repair!(run.reload)
+      expect(clay.reload.status).to eq('cancelled')
+      expect(clay.usage['cancelled_reason']).to eq('finish no longer offered')
+      expect(run.renders.where(status: 'queued').where("selection->0->>'surface' = 'Siding'")).to be_empty
+    end
+
     it 'stops repairing at the budget' do
       held('Clay', 'Patchy.')
       run.update!(budget_usd: run.renders.sum(:cost_usd).to_f + 0.01)

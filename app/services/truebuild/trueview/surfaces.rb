@@ -343,6 +343,9 @@ module Truebuild
           mask = without_others(magenta(Vips::Image.new_from_buffer(result[:bytes], ''), image.width, image.height),
                                 source_url, key)
           mask = main_parts(mask, image) if MAIN_PARTS_ONLY.include?(key)
+          mask = without_lap(mask, image) if key == 'gable cladding'
+          # Filled, then cut again: a hole that is a higher surface (the gable band) stays theirs.
+          mask = without_others(fill_same_holes(mask, image), source_url, key) if FILL_SAME_HOLES.include?(key)
           verdict = (mask.avg / 255.0).positive? ? check(image, mask, key, description, accent: accent) : { 'present' => false, 'fit' => 0 }
           spent += verdict['cost_usd'].to_f
           attempts << verdict
@@ -614,6 +617,91 @@ module Truebuild
           same_floor?(floor, labels == i, main_color) ? 255 : 0
         end
         labels.maplut(Vips::Image.new_from_array([keep]).cast(:uchar))
+      end
+
+      # Holes inside a wall outline that show the same wall are filled. The
+      # outliner left window-shaped slots on a blank stretch of Lewistown's
+      # rendered single-wide (/ext/31d07f82, run 46, 2026-12-13), the check
+      # took them for windows and passed it at 4, and every siding color drew
+      # grey bars there, four tries running. Measured as the hole's mean color
+      # against a 6 pixel ring of the outline around it: those four slots
+      # were 0.3 to 0.7 apart, and a flat strip under a window on another
+      # Gem (/ext/eaa5f83c, the grey bar on Flint) 0.6. Real openings on four
+      # Gem photos: windows with shutters 6.9 to 37.1, the nearest 5.4 (a
+      # small dark fixture).
+      FILL_SAME_HOLES = ['siding'].freeze
+      SAME_WALL_DE = 3.0
+      HOLE_MIN = 0.0003 # of the photo: smaller holes are left to the speck cleanup
+      HOLE_RING = 6     # pixels
+
+      def fill_same_holes(mask, image)
+        on = (mask > 127).ifthenelse(255, 0).cast(:uchar)
+        off = (on == 0).ifthenelse(255, 0).cast(:uchar)
+        regions = off.labelregions
+        count = regions.max.to_i
+        return mask if count.zero? || count > 300 # a speckled outline: left as it is
+
+        lab = Layer.fit(image, mask.width, mask.height).colourspace(:lab)
+        filled = on
+        (0..count).each do |i|
+          hole = (regions == i).ifthenelse(off, 0).cast(:uchar)
+          share = hole.avg / 255.0
+          next if share < HOLE_MIN || touches_edge?(hole)
+
+          ring = hole.morph(Layer.disc(HOLE_RING), :dilate) & on
+          next if ring.avg.zero?
+
+          de = Math.sqrt(mean_color(lab, hole).zip(mean_color(lab, ring)).sum { |a, b| (a - b)**2 })
+          filled |= hole if de < SAME_WALL_DE
+        end
+        filled
+      end
+
+      # The gable band without the lap siding below it. On Lewistown run 46
+      # (/ext/fb39a6ce, 2026-12-13) the band's outline took the whole middle
+      # section, brown lap siding and all, and every band color turned the lap
+      # into board and batten. Lap siding is horizontal lines and board and
+      # batten vertical ones: measured as horizontal over vertical shading
+      # (blurred gradients), the lap below the band was 7.3 and 9.0 on two Gem
+      # photos and the side walls 5.0 and 11.8; the board and batten bands
+      # 0.18 and 0.92.
+      LAP_RATIO = 3.0
+      LAP_BLUR = 8       # pixels: shading is judged over a few boards, not one edge
+      LAP_ROW_SHARE = 0.5 # of a row's outline that reads as lap, for the row to be lap
+      LAP_MIN_ROWS = 0.05 # of the outline's height: a thinner run at the bottom (a sill, trim) stays
+      # The band sits above the lap, split by a level line, so the cut is a
+      # line too: the run of lap rows at the bottom of the outline goes.
+      # Taken pixel by pixel, a window's sashes read as lap and holes were
+      # punched through the band.
+      def without_lap(mask, image)
+        gray = Layer.fit(image, mask.width, mask.height).colourspace(:b_w).extract_band(0).cast(:float)
+        across = gray.conv(Vips::Image.new_from_array([[-1, 0, 1]])).abs.gaussblur(LAP_BLUR)
+        down = gray.conv(Vips::Image.new_from_array([[-1], [0], [1]])).abs.gaussblur(LAP_BLUR)
+        on = (mask > 127).ifthenelse(1, 0).cast(:uchar)
+        lap = (down > across * LAP_RATIO).ifthenelse(on, 0).cast(:uchar)
+        _, on_rows = on.project
+        _, lap_rows = lap.project
+        totals = on_rows.to_a.map { |r| r.first.first }
+        laps = lap_rows.to_a.map { |r| r.first.first }
+        filled = totals.each_index.select { |y| totals[y].positive? }
+        return mask if filled.empty?
+
+        cut = nil
+        filled.reverse_each do |y|
+          break unless laps[y] >= totals[y] * LAP_ROW_SHARE
+
+          cut = y
+        end
+        return mask if cut.nil? || (filled.last - cut + 1) < (filled.last - filled.first + 1) * LAP_MIN_ROWS
+
+        mask.draw_rect(0, 0, cut, mask.width, mask.height - cut, fill: true)
+      end
+
+      def touches_edge?(part)
+        cols, rows = part.project
+        across = cols.to_a.first.map(&:first)
+        down = rows.to_a.map { |row| row.first.first }
+        across.first.positive? || across.last.positive? || down.first.positive? || down.last.positive?
       end
 
       def same_floor?(lab, part, main_color)
