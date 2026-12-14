@@ -115,6 +115,31 @@ RSpec.describe 'Deal Sheet lock and buyer change orders', type: :request do
     expect(draft.reload.lines.find_by(catalog_option_id: beam.id).retail.to_f).to eq(beam_retail) # not repriced
   end
 
+  # Tom, 2026-12-14: an outdated draft is deleted from the deal's Agreements tab.
+  it 'forgets a deleted draft change order, so the next one can be made' do
+    agreement = create_agreement
+    post "/api/v1/agreements/#{agreement.id}/send_agreement", headers: headers
+    sign_all(agreement)
+    post "#{path}/versions", headers: headers, params: { copy_from_id: deal.home_build.id, label: 'Add a beam' }.to_json
+    draft = deal.home_builds.find_by(label: 'Add a beam')
+    post "#{path}/lines?version_id=#{draft.id}", headers: headers, params: { kind: 'option', option_id: beam.id, quantity: 12 }.to_json
+    post "#{path}/buyer_change_order?version_id=#{draft.id}", headers: headers
+    co = company.agreements.find(body['agreement']['id'])
+
+    delete "/api/v1/agreements/#{agreement.id}", headers: headers
+    expect(response).to have_http_status(:unprocessable_entity) # signed: it stays
+    delete "/api/v1/agreements/#{co.id}", headers: headers
+    expect(response).to have_http_status(:no_content)
+
+    get '/api/v1/agreements', headers: headers, params: { entity_type: 'Deal', entity_id: deal.id }
+    expect(body['items'].pluck('id')).to eq([agreement.id])
+    get "#{path}/buyer_change_order", headers: headers, params: { version_id: draft.id }
+    expect(body['blocking']).to be_empty
+    expect(body['number']).to eq(1)
+    get "#{path}/agreement", headers: headers
+    expect(body['agreements'].pluck('id')).to eq([agreement.id])
+  end
+
   it 'refuses a change order while the sheet is not signed' do
     post "#{path}/versions", headers: headers, params: { copy_from_id: deal.home_build.id, label: 'Other' }.to_json
     draft = deal.home_builds.find_by(label: 'Other')
