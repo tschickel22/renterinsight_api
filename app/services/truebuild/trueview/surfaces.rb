@@ -705,16 +705,22 @@ module Truebuild
         down = gray.conv(Vips::Image.new_from_array([[-1], [0], [1]])).abs.gaussblur(LAP_BLUR)
         on = (mask > 127).ifthenelse(1, 0).cast(:uchar)
         lap = (down > across * LAP_RATIO).ifthenelse(on, 0).cast(:uchar)
+        board = (across > down).ifthenelse(on, 0).cast(:uchar)
         _, on_rows = on.project
         _, lap_rows = lap.project
-        totals = on_rows.to_a.map { |r| r.first.first }
+        _, board_rows = board.project
+        filled_rows = on_rows.to_a.map { |r| r.first.first }
         laps = lap_rows.to_a.map { |r| r.first.first }
-        filled = totals.each_index.select { |y| totals[y].positive? }
+        # Judged among the boards only: a window or a door beside the lap is
+        # neither, and counted in the row it kept the cut below the window
+        # on fc4e6c0d (lap beside the window and door, under half of each row).
+        totals = board_rows.to_a.map { |r| r.first.first }.zip(laps).map(&:sum)
+        filled = filled_rows.each_index.select { |y| filled_rows[y].positive? }
         return mask if filled.empty?
 
         cut = nil
         filled.reverse_each do |y|
-          break unless laps[y] >= totals[y] * LAP_ROW_SHARE
+          break unless totals[y].positive? && laps[y] >= totals[y] * LAP_ROW_SHARE
 
           cut = y
         end
