@@ -148,6 +148,9 @@ module Api
       QUICK_START_DEAL = %i[name stage vehicle_id value down_payment expected_close_date source_id
                             delivery_street delivery_city delivery_state delivery_zip].freeze
 
+      # What to do about someone already here (Deals::QuickStart).
+      QUICK_START_MATCH = %i[mode type id].freeze
+
       # POST /api/crm/deals/quick_start
       #   buyer: { ...person }, co_buyer: { ...person }, deal: { ...deal },
       #   lines: [{ template_id | allowance_id, name, price, quantity, taxable }]
@@ -170,10 +173,13 @@ module Api
           location_id = permission_service.accessible_location_ids.first
         end
 
+        starter = Deals::QuickStart.new(company: @company, user: current_user, location_id: location_id)
         result = ActiveRecord::Base.transaction do
-          Deals::QuickStart.new(company: @company, user: current_user, location_id: location_id)
-                           .call(buyer: buyer, co_buyer: co_buyer, deal: deal_attrs, lines: lines)
+          starter.call(buyer: buyer, co_buyer: co_buyer, deal: deal_attrs, lines: lines,
+                       buyer_match: params.permit(buyer_match: QUICK_START_MATCH)[:buyer_match],
+                       co_buyer_match: params.permit(co_buyer_match: QUICK_START_MATCH)[:co_buyer_match])
         end
+        starter.notify_reps
 
         render json: {
           accountId: result.account.id,
@@ -186,12 +192,28 @@ module Api
           reusedContact: result.reused_contact,
           # The account the co-buyer was on before, when they were moved to this one.
           coBuyerMovedFrom: result.co_buyer_moved_from,
+          convertedLead: result.lead.present?,
+          # Named when the deal went to someone else (the lead's salesperson).
+          dealOwnerName: (result.deal.owner&.name if result.deal.owner_id != current_user.id),
           customerName: [result.contact.first_name, result.contact.last_name].compact.join(' ')
         }, status: :created
+      rescue Deals::QuickStart::AlreadyHere => e
+        people = Deals::WalkInPeople.new(company: @company, user: current_user)
+        render json: { error: e.message, who: e.who, people: e.people.map { |p| people.as_json_for(p) } }, status: :conflict
       rescue Deals::QuickStart::Problem => e
         render json: { error: e.message }, status: :unprocessable_entity
       rescue ActiveRecord::RecordInvalid => e
         render json: { error: e.record.errors.full_messages.to_sentence }, status: :unprocessable_entity
+      end
+
+      # GET /api/crm/deals/quick_start_people?search=  (the search box)
+      #                                    ?email=&phone=  (who they belong to)
+      def quick_start_people
+        return unless authorize_action!('deals', 'create')
+
+        people = Deals::WalkInPeople.new(company: @company, user: current_user)
+        found = params[:search].present? ? people.search(params[:search]) : people.matching(email: params[:email], phone: params[:phone])
+        render json: { people: found.map { |p| people.as_json_for(p) } }
       end
 
       # GET /api/crm/deals/by_stage

@@ -3384,6 +3384,7 @@ Rails.application.routes.draw do
           get :owners
           # The walk-in: customer, contact and deal in one save (Tom, 2026-12-14).
           post :quick_start
+          get :quick_start_people
         end
         
         member do
