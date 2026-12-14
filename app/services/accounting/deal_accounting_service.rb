@@ -26,6 +26,9 @@ module Accounting
       if (problem = missing_cost_problem)
         return { error: problem, code: 'cost_not_entered' }
       end
+      if (problem = missing_trade_account_problem)
+        return { error: problem, code: 'trade_account_missing' }
+      end
 
       posting_service = ManualPostingService.new(@company)
 
@@ -68,9 +71,29 @@ module Accounting
         'without one would record no cost of goods and pay commission on the full price.'
     end
 
+    # Why this deal cannot post as it stands, for the approvals queue, or nil.
+    def posting_problem = missing_cost_problem || missing_trade_account_problem
+
+    # A trade with nowhere to go would bill the buyer the full price again.
+    def missing_trade_account_problem
+      return nil unless AccountingSettings.for_company(@company).default_ar_account
+      if trade_allowance.positive? && trade_inventory_account.nil?
+        return 'This deal has a trade-in, but there is no home inventory account to put it in. ' \
+               'Choose one in Accounting settings, then post it.'
+      end
+      return nil unless trade_payoff.positive? && TradeInAccounts.payoff(@company).nil?
+
+      'This deal pays off a loan on the trade-in, but there is no accounts payable account to owe it from. ' \
+        'Choose one in Accounting settings, then post it.'
+    end
+
+    # What the trade takes off what the buyer owes: the allowance, less the loan
+    # the dealer pays off. Below 0 when they owe more on it than it is worth.
+    def trade_credit = trade_allowance - trade_payoff
+
     # The lines the closing entry posts for the deal as it stands: revenue, COGS
-    # and inventory relief, reconditioning, floor plan payoff, the deal's other
-    # line items and commission. Posts nothing; post_closing_entries! posts them
+    # and inventory relief, reconditioning, the trade-in and the deal's other
+    # line items. Posts nothing; post_closing_entries! posts them
     # and post_change_adjustment! posts the difference a change makes to them.
     def closing_lines
       settings = AccountingSettings.for_company(@company)
@@ -116,10 +139,7 @@ module Accounting
         cogs_account = AccountLinkResolver.resolve(company: @company, entity: @deal, purpose: 'cogs',
                                                    location_id: deal_location_id) ||
                        settings.default_cogs_account
-        # The company's own home inventory account when set (Accounting
-        # Settings), else 1210 as on the default chart.
-        inventory_account = settings.try(:default_vehicle_inventory_account) ||
-                            @company.chart_of_accounts.find_by(account_number: '1210')
+        inventory_account = TradeInAccounts.home_inventory(@company, used: @deal.try(:vehicle)&.condition.to_s.casecmp?('used'))
 
         if cogs_account && inventory_account
           lines << { chart_of_account_id: cogs_account.id, debit_amount: cogs_relief, credit_amount: 0,
@@ -191,6 +211,8 @@ module Accounting
                      memo: line_memo, location_id: deal_location_id, department: department, deal_id: @deal.id }
         end
       end
+
+      lines.concat(trade_lines(ar_account, deal_location_id))
 
       # Commission is not in the closing entry. It is booked once, right
       # after approval, from what the deal's commission payments add up to
@@ -414,6 +436,34 @@ module Accounting
     end
 
     private
+
+    # The buyer's trade (Tom, 2026-12-14). They pay part of the price with it, so it
+    # comes off what they owe and goes into used home inventory at its allowance.
+    # A loan the dealer pays off for them goes back on what they owe, and is owed to
+    # their lender until the dealer pays it. Revenue stays the full price. Before
+    # this the books and the invoice asked the buyer for the price with no trade off.
+    def trade_lines(ar_account, location_id)
+      return [] unless ar_account
+
+      trade_pair(trade_inventory_account, ar_account, trade_allowance, 'Trade-in allowance', location_id) +
+        trade_pair(ar_account, TradeInAccounts.payoff(@company), trade_payoff, 'Payoff owed on the trade-in', location_id)
+    end
+
+    # The traded home is not the home sold, so these lines name no vehicle.
+    def trade_pair(debit, credit, amount, memo, location_id)
+      return [] unless amount.positive? && debit && credit
+
+      line = { memo: "#{memo}: #{deal_description}", location_id: location_id, department: deal_department, deal_id: @deal.id,
+               contact_id: @deal.try(:contact_id) || @deal.try(:lead_id) }
+      [line.merge(chart_of_account_id: debit.id, debit_amount: amount, credit_amount: 0),
+       line.merge(chart_of_account_id: credit.id, debit_amount: 0, credit_amount: amount)]
+    end
+
+    def trade_allowance = @deal.try(:trade_allowance).to_d
+
+    def trade_payoff = @deal.try(:trade_payoff).to_d
+
+    def trade_inventory_account = TradeInAccounts.home_inventory(@company, used: true)
 
     def deal_selling_price
       @deal.try(:selling_price) || @deal.try(:amount) || @deal.try(:total_amount) || BigDecimal('0')

@@ -46,6 +46,7 @@ class DefaultChartOfAccountsSeeder
       { number: '2000', name: 'Accounts Payable', type: 'liability', header: true },
       { number: '2010', name: 'Trade Payables', type: 'liability', sub: 'accounts_payable', system: true },
       { number: '2020', name: 'Accrued Expenses', type: 'liability', sub: 'accounts_payable' },
+      { number: '2030', name: 'Trade-In Payoffs Payable', type: 'liability', sub: 'current_liability' },
 
       { number: '2100', name: 'Floor Plan', type: 'liability', header: true },
       { number: '2110', name: 'Floor Plan - New Homes', type: 'liability', sub: 'current_liability' },

@@ -645,7 +645,7 @@ class Api::V1::DealApprovalsController < ApplicationController
       gl_posted: deal.try(:gl_posted) || false,
       # Why Approve will refuse this deal, in words the queue shows as is. nil once
       # posted, or when nothing is in the way.
-      posting_problem: (accounting.missing_cost_problem unless deal.try(:gl_posted)),
+      posting_problem: (accounting.posting_problem unless deal.try(:gl_posted)),
       commission_posted: deal.try(:commission_posted) || false,
       # Journal entry references
       gl_journal_entry_id: gl_je_id,

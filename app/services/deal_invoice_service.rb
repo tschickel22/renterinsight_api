@@ -3,7 +3,7 @@
 # Creates and syncs the AR invoice that backs a closed deal.
 #
 # Called after a deal is GL-approved. The invoice mirrors the deal's selling price
-# plus tax and add-on fees, and optionally attaches a draw schedule derived from
+# plus tax and add-on fees, less the buyer's trade-in, and optionally attaches a draw schedule derived from
 # the location's (or company's) default DrawScheduleTemplate so the cash flow
 # forecast and portal payment UI can track draws independently.
 class DealInvoiceService
@@ -110,7 +110,7 @@ class DealInvoiceService
 
     total = pending_total
     base_date = resolve_base_date
-    description = invoice_line_description
+    description = invoice_line_description(total)
     line = invoice.invoice_items.first
     unchanged = invoice.invoice_items.size == 1 && line && line.amount.to_d == total && line.description == description &&
                 invoice.contact_id == @deal.contact_id && invoice.location_id == @deal.location_id &&
@@ -195,13 +195,14 @@ class DealInvoiceService
     fees = used_products_total ? 0.to_d : ADDON_FEE_METHODS.sum { |m| (@deal.try(m) || 0).to_d }
     # Everything billed besides the price: other line items when the books
     # carry them, else the fee types.
-    fees = booked_receivable - base if booked_receivable
-    tax = calculate_total - base - fees
+    fees = booked_receivable + trade_credit - base if booked_receivable
+    tax = billed_tax
     # Before approval nothing is posted yet: show the tax approval will post.
     unless tax.positive? || @deal.gl_posted_at.present?
       tax = Accounting::DealAccountingService.new(@deal).sales_tax_lines.sum { |l| l[:credit_amount].to_d }
     end
-    { base: base.round(2).to_f, fees: fees.round(2).to_f, tax: tax.round(2).to_f }
+    # trade: what the trade-in takes off (below 0), so the parts add up to the bill.
+    { base: base.round(2).to_f, fees: fees.round(2).to_f, tax: tax.round(2).to_f, trade: -trade_credit.round(2).to_f }
   end
 
   # The plan the approval screen starts from.
@@ -225,7 +226,7 @@ class DealInvoiceService
     Invoice.transaction do
       invoice.invoice_items.destroy_all
       invoice.invoice_items.create!(
-        description: invoice_line_description,
+        description: invoice_line_description(total),
         quantity: 1,
         rate: total,
         amount: total,
@@ -290,12 +291,12 @@ class DealInvoiceService
   # One line for the sale: what the home is and what is owed. Never cost.
   def fill_line(invoice, total)
     invoice.invoice_items.destroy_all if invoice.persisted?
-    invoice.invoice_items.build(description: invoice_line_description, quantity: 1, rate: total, amount: total, position: 1)
+    invoice.invoice_items.build(description: invoice_line_description(total), quantity: 1, rate: total, amount: total, position: 1)
   end
 
   # Before approval nothing is posted, so the tax is the tax approval will post.
   def pending_total
-    total_parts.values.sum.to_d.round(2)
+    [total_parts.values.sum.to_d.round(2), 0.to_d].max
   end
 
   def existing_invoice
@@ -327,23 +328,33 @@ class DealInvoiceService
     base = (@deal.try(:selling_price) || 0).to_d
     used_products_total = base.zero?
     base = (@deal.try(:calculated_value) || @deal.try(:value) || 0).to_d if used_products_total
-    # Sales tax posted at approval lands in total_tax_amount; tax_amount is the
-    # deal sheet's figure and is often 0, not nil, which used to leave the
-    # posted tax off the invoice while the ledger billed it.
-    posted_tax = (@deal.try(:total_tax_amount) || 0).to_d
-    tax_amount = posted_tax.positive? ? posted_tax : (@deal.try(:tax_amount) || 0).to_d
+    tax_amount = billed_tax
     # The invoice bills what approval books as owed: the price and every other
     # line item on the deal (accessories, fees, F&I products), so the invoice
     # and the books agree. It used to add only four fee types, and a $5,000 F&I
     # product on staging's D-000042 was owed on the books but not invoiced.
     booked = booked_receivable
-    return (booked + tax_amount).round(2) if booked
+    # Never below 0: a trade worth more than the sale is money back to the buyer,
+    # which the books show as a credit on their account.
+    return [(booked + tax_amount).round(2), 0.to_d].max if booked
 
     # Add fees ONLY when base is the home price. When we fell back to calculated_value
     # (= sum of ALL deal_products, which already includes the category:fee line items),
     # adding them again would double-count the fees.
     addons = used_products_total ? 0.to_d : ADDON_FEE_METHODS.sum { |m| (@deal.try(m) || 0).to_d }
-    (base + tax_amount + addons).round(2)
+    [(base + tax_amount + addons - trade_credit).round(2), 0.to_d].max
+  end
+
+  # Sales tax posted at approval lands in total_tax_amount; tax_amount is the
+  # deal sheet's figure and is often 0, not nil, which used to leave the
+  # posted tax off the invoice while the ledger billed it.
+  def billed_tax
+    posted_tax = (@deal.try(:total_tax_amount) || 0).to_d
+    posted_tax.positive? ? posted_tax : (@deal.try(:tax_amount) || 0).to_d
+  end
+
+  def trade_credit
+    @trade_credit ||= Accounting::DealAccountingService.new(@deal).trade_credit
   end
 
   # What the closing entry debits to receivables (before sales tax, which
@@ -356,7 +367,8 @@ class DealInvoiceService
                            lines = Accounting::DealAccountingService.new(@deal).closing_lines
                            sum = lines.select { |l| l[:chart_of_account_id] == ar.id }
                                       .sum { |l| l[:debit_amount].to_d - l[:credit_amount].to_d }
-                           sum.positive? ? sum : nil
+                           # A trade can bring it to 0 or below, and that is still the answer.
+                           sum.positive? || (lines.any? && trade_credit.positive?) ? sum : nil
                          end
   rescue => e
     Rails.logger.warn("[DealInvoiceService] Booked receivable failed for deal #{@deal.id}: #{e.message}")
@@ -390,13 +402,22 @@ class DealInvoiceService
     nil
   end
 
-  def invoice_line_description
+  # The home, and when there is a trade how the price came down to the total: the
+  # invoice is one line, so this is where the buyer sees their trade.
+  def invoice_line_description(total)
     vehicle = @deal.try(:vehicle)
-    if vehicle
-      label = [vehicle.try(:year), vehicle.try(:make), vehicle.try(:model)].compact.join(' ')
-      return label.presence || @deal.try(:name) || "Deal #{@deal.deal_number}"
-    end
-    @deal.try(:name) || "Deal #{@deal.deal_number || @deal.id}"
+    label = [vehicle.try(:year), vehicle.try(:make), vehicle.try(:model)].compact.join(' ') if vehicle
+    label = label.presence || @deal.try(:name).presence || "Deal #{@deal.deal_number || @deal.id}"
+    allowance = @deal.try(:trade_allowance).to_d
+    payoff = @deal.try(:trade_payoff).to_d
+    return label unless allowance.positive? || payoff.positive?
+
+    money = ->(amount) { ActiveSupport::NumberHelper.number_to_currency(amount) }
+    steps = []
+    steps << "total price #{money.(total + trade_credit)}" if total.positive?
+    steps << "less your trade-in #{money.(allowance)}" if allowance.positive?
+    steps << "plus the payoff on your trade-in #{money.(payoff)}" if payoff.positive?
+    "#{label}: #{steps.join(', ')}"
   end
 
   # Rebuild unpaid draw amounts proportionally to the new total while preserving

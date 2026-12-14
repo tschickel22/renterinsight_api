@@ -15,8 +15,7 @@ module Accounting
 
       settings = AccountingSettings.for_company(@company)
       ap_account = settings.default_ap_account
-      inventory_account = settings.default_vehicle_inventory_account ||
-                          @company.chart_of_accounts.find_by(account_number: '1210')
+      inventory_account = TradeInAccounts.home_inventory(@company, used: @vehicle.try(:condition).to_s.casecmp?('used'))
 
       unless ap_account && inventory_account
         Rails.logger.warn("[Accounting] Skipping Vehicle #{@vehicle.id} post — missing AP (#{ap_account&.id}) or Vehicle Inventory (#{inventory_account&.id}) account")
