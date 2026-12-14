@@ -55,7 +55,8 @@ module Truebuild
                                   'ok' => second['acceptable'] != false,
                                   'note' => second['acceptable'] == false ? second['defect'] : verdict['note'])
         end
-        reconsider(verdict, photo, composite, surface: surface, value: value, pulls: pulls, sample: sample, hex: hex, laid: laid)
+        verdict = reconsider(verdict, photo, composite, surface: surface, value: value, pulls: pulls, sample: sample, hex: hex, laid: laid)
+        fixture_gate(verdict, photo, composite, surface)
       rescue Catalog::PriceBooks::ClaudeClient::OutOfCredits => e
         # Out of credits is not a blip: every check would pass unchecked.
         # Raised, so the drawing waits for credits (Credits).
@@ -64,6 +65,58 @@ module Truebuild
         # The check could not run: show the layer rather than hide good work,
         # and say so in review.
         { 'score' => nil, 'note' => "Not checked: #{e.message.first(120)}", 'ok' => true, 'cost_usd' => 0 }
+      end
+
+      # A floor drawing that draws a fixture onto the floor. On Lewistown run 46
+      # (2026-12-14) three bath floors (19660, 19661, 20553) drew a second
+      # toilet in front of the first, inside the floor outline, and every look
+      # passed them ("nothing spilled or added"): asked whether anything was
+      # added, the check looks at the floor. Counting is a plainer question,
+      # so the fixtures are counted in both pictures and any more in the
+      # drawing fail it. A light floor and a white toilet are too close in
+      # color to tell apart by measuring (LX392 floors measured as high as the
+      # toilets), so it is asked, about $0.005 a floor.
+      FIXTURE_SURFACES = ['flooring'].freeze
+      FIXTURES = %w[toilets sinks tubs].freeze
+      COUNT = {
+        name: 'count_fixtures',
+        description: 'Count the plumbing fixtures in two pictures of the same room.',
+        input_schema: {
+          type: 'object',
+          properties: FIXTURES.flat_map { |f| [["first_#{f}", { type: 'integer' }], ["second_#{f}", { type: 'integer' }]] }.to_h,
+          required: FIXTURES.flat_map { |f| ["first_#{f}", "second_#{f}"] }
+        }
+      }.freeze
+
+      def fixture_gate(verdict, photo, composite, surface)
+        return verdict unless verdict['ok'] && FIXTURE_SURFACES.include?(Surfaces.category(surface))
+
+        counted = count_fixtures(photo, composite) or return verdict
+        verdict = verdict.merge('fixtures' => counted.except('cost_usd'), 'cost_usd' => (verdict['cost_usd'].to_f + counted['cost_usd']).round(4))
+        added = counted['added']
+        return verdict if added.empty?
+
+        verdict.merge('ok' => false, 'score' => [verdict['score'] || MIN_SCORE, 2].min, 'held_note' => verdict['note'],
+                      'note' => "A #{added.map { |f| f.delete_suffix('s') }.join(' and ')} was added to the room: the drawing has more than the photo.")
+      end
+
+      # => { 'added' => [...], counts, 'cost_usd' => } or nil when it could not run.
+      def count_fixtures(photo, composite)
+        result = Catalog::PriceBooks::ClaudeClient.call(
+          system: 'You count objects in photographs exactly.', tool: COUNT, max_tokens: 200, temperature: 0,
+          content: [{ type: 'text', text: 'First picture:' }, image(photo, cache: true),
+                    { type: 'text', text: 'Second picture, the same room:' }, image(composite),
+                    { type: 'text', text: 'Count, in each picture, the toilets, the sinks and the bathtubs or shower pans you can ' \
+                                          'see. Count a reflection in a mirror or glass as nothing. Count each one once.' }]
+        )
+        input = result[:input]
+        added = FIXTURES.select { |f| input["second_#{f}"].to_i > input["first_#{f}"].to_i }
+        input.slice(*COUNT[:input_schema][:required]).merge('added' => added,
+                                                            'cost_usd' => Catalog::PriceBooks::ClaudeClient.cost_of(result).round(4))
+      rescue Catalog::PriceBooks::ClaudeClient::OutOfCredits => e
+        Credits.claude_out!(e)
+      rescue Catalog::PriceBooks::ClaudeClient::Error
+        nil
       end
 
       # [photo, photo with the layer laid over it], both Vips images.
@@ -129,8 +182,13 @@ module Truebuild
 
       # The South Fork's kitchen (2026-12-04): painted cabinets round a wood
       # island, which keeps its wood. The check held every color back for it.
+      # Lewistown run 46 (2026-12-14): the drawing now changes an island that
+      # was in the cabinets' own finish (Trueview SURFACE_SCOPE), and the check
+      # held a right one back saying the island should keep its original.
       TWO_TONE = ' In a two tone kitchen, an island base in a different finish from the other cabinets (wood under ' \
-                 'painted cabinets) correctly keeps its own finish: that is not a flaw.'
+                 'painted cabinets) correctly keeps its own finish: that is not a flaw. An island base that was in the ' \
+                 'same finish as the other cabinets in the photo changes with them: that is correct, and one left in the ' \
+                 'old finish is a flaw.'
 
       # French door and side-by-side are the same full-width box and Tom is
       # fine showing one for the other: the image model seldom redraws the

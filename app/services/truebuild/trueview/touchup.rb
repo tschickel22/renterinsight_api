@@ -97,9 +97,12 @@ module Truebuild
         clean = %w[old_finish_left spilled_onto added_or_changed].all? { |k| second[k].to_s.strip.match?(/\A(none\b|\z)/i) }
         return [verdict, cost] unless ran && clean
 
-        [verdict.merge('ok' => true, 'shade_set' => true, 'second' => second.except('cost_usd'), 'held_note' => verdict['note'],
-                       'note' => "Set to the sample's measured color; nothing of the old #{surface.to_s.downcase} left, nothing spilled or added."),
-         cost]
+        passed = verdict.merge('ok' => true, 'shade_set' => true, 'second' => second.except('cost_usd'), 'held_note' => verdict['note'],
+                               'note' => "Set to the sample's measured color; nothing of the old #{surface.to_s.downcase} left, nothing spilled or added.")
+        # Lewistown's 20553 passed here with a second toilet drawn on the floor.
+        photo, composite = LayerCheck.composed(source_bytes, layer_bytes)
+        gated = LayerCheck.fixture_gate(passed.merge('cost_usd' => 0), photo, composite, surface)
+        [gated.merge('cost_usd' => passed['cost_usd']).compact, cost + gated['cost_usd'].to_f]
       end
 
       # The parts of the outline the drawing skipped, as patches. A drawing that
