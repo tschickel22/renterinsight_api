@@ -87,6 +87,7 @@ module Api
         vehicles = vehicles.with_images if params[:has_images].to_s == 'true'
         vehicles = vehicles.by_year(params[:year]) if params[:year].present?
         vehicles = vehicles.by_make(params[:make]) if params[:make].present?
+        vehicles = vehicles.by_series(params[:series]) if params[:series].present?
         vehicles = vehicles.by_model(params[:model]) if params[:model].present?
         # Source filter (e.g., 'champion_ims', 'manual') - used by Champion IMS Feeds tab
         vehicles = vehicles.where(source: params[:source]) if params[:source].present?
@@ -1079,7 +1080,7 @@ module Api
         makes = scope.where.not(make: [nil, '']).distinct.pluck(:make).sort_by { |m| m.to_s.downcase }
         years = scope.where.not(year: nil).distinct.pluck(:year).sort.reverse
 
-        render json: { makes: makes, years: years }
+        render json: { makes: makes, years: years, series: Vehicle.series_names(scope) }
       end
 
       def stats
@@ -1138,6 +1139,7 @@ module Api
         vehicles = vehicles.by_status(params[:status]) if params[:status].present?
         vehicles = vehicles.by_year(params[:year]) if params[:year].present?
         vehicles = vehicles.by_make(params[:make]) if params[:make].present?
+        vehicles = vehicles.by_series(params[:series]) if params[:series].present?
         vehicles = vehicles.by_model(params[:model]) if params[:model].present?
         vehicles = vehicles.search(params[:search]) if params[:search].present?
         
