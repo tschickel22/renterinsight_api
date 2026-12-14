@@ -314,6 +314,12 @@ RSpec.describe 'TrueView rendering' do
       expect(prompt).to include('never add doors, drawers or a cabinet box')
     end
 
+    it 'Lewistown run 46: changes an island in the cabinets\' own dark wood with them (nine drawings kept it as it was)' do
+      prompt = Truebuild::Trueview.prompt(room: 'kitchen', selection: [{ 'surface' => 'Kitchen Cabinets', 'value' => 'Evergreen' }])
+      expect(prompt).to include('An island base in the same finish as the other cabinets', 'its front, its ends and its flat back all take the new finish')
+      expect(prompt).to include('Only in a two tone kitchen, where the island base is clearly a different color')
+    end
+
     it 'tries the larger model last, told everything the checks found, before holding a layer back' do
       models = []
       prompts = []
