@@ -514,7 +514,7 @@ class Api::V1::DealHomeBuildsController < ApplicationController
     # platform admin (not in the list) nothing, then Create failed.
     render json: { templates: maker.templates.map { |t| { id: t.id, name: t.name } }, managers: maker.managers,
                    check: maker.check(manager: nil), live: @build.live,
-                   agreements: @company.agreements.where(deal_id: @deal.id).where.not(status: 'voided').order(created_at: :desc).limit(5)
+                   agreements: @company.agreements.active.where(deal_id: @deal.id).where.not(status: 'voided').order(created_at: :desc).limit(5)
                                     .map { |a| { id: a.id, number: a.agreement_number, status: a.status, deal_sheet: a.deal_sheet_status } } }
   end
 

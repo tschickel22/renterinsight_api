@@ -30,14 +30,15 @@ module Agreements
       end
     end
 
-    # One still on its way to the buyers, or nil.
+    # One still on its way to the buyers, or nil. A deleted draft is gone: counted
+    # here it blocked the next change order, and nobody could void it.
     def open_change_order
-      @company.agreements.where(deal_id: @deal.id, status: %w[draft sent viewed partially_signed])
+      @company.agreements.active.where(deal_id: @deal.id, status: %w[draft sent viewed partially_signed])
               .find { |a| a.metadata.to_h.dig('buyer_change_order', 'from_build_id') == @live&.id }
     end
 
     def number
-      @company.agreements.where(deal_id: @deal.id).where.not(status: Agreement::STATUS_VOIDED)
+      @company.agreements.active.where(deal_id: @deal.id).where.not(status: Agreement::STATUS_VOIDED)
               .count { |a| DealSheetLock.change_order?(a) } + 1
     end
 

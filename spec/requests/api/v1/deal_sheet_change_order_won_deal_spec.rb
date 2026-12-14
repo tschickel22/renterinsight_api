@@ -112,7 +112,35 @@ RSpec.describe 'Deal Sheet change order on a won deal', type: :request do
     deal.deal_products.create!(product_name: 'Doc fee', product_sku: 'FEE-doc', unit_price: 300, tax: 21, quantity: 1, notes: 'category:fee')
     win!
     Accounting::DealAccountingService.new(deal).post_closing_entries!(user: rep)
-    credits = JournalEntryLine.where(journal_entry_id: deal.reload.gl_journal_entry_id).where(chart_of_account_id: AccountingSettings.for_company(company).default_ar_account.id).sum(:debit_amount)
-    expect(credits.to_d).to eq(deal.selling_price.to_d + 300)
+    lines = JournalEntryLine.where(journal_entry_id: deal.reload.gl_journal_entry_id)
+    receivable = lines.where(chart_of_account_id: AccountingSettings.for_company(company).default_ar_account.id).sum(:debit_amount)
+    # The home once, and each other line the buyer pays for: the sheet's freight and the fee.
+    freight = deal.deal_products.find_by(product_name: 'Freight').unit_price
+    expect(freight).to be_positive
+    expect(receivable).to eq(deal.selling_price.to_d + freight + 300)
+    revenue = AccountingSettings.for_company(company).default_sales_revenue_account
+    expect(lines.where(chart_of_account_id: revenue.id).sum(:credit_amount)).to eq(deal.selling_price)
+  end
+
+  # What the buyer owes on the books is what they signed and what they are billed,
+  # tax and freight included, at close and after a change order.
+  it 'keeps the books, the contract and the invoice on the same total' do
+    AccountingSettings.for_company(company).update!(sales_tax_enabled: true,
+                                                    tax_rates_by_state: { 'IN' => { 'state' => 7, 'rules' => { 'taxable_pct' => 65 } } })
+    win!
+    Accounting::DealAccountingService.new(deal).post_closing_entries!(user: rep)
+    invoice = DealInvoiceService.new(deal.reload, user: rep).create_invoice!
+    entries = JournalEntryLine.where(journal_entry_id: company.journal_entries.where(source_entity: deal).select(:id))
+    net = ->(id) { entries.where(chart_of_account_id: id).sum('debit_amount - credit_amount').to_d }
+    matches = lambda do
+      totals = deal.reload.home_build.totals
+      expect([net.(AccountingSettings.for_company(company).default_ar_account.id), invoice.reload.total.to_d, deal.total_amount.to_d])
+        .to all(eq(totals['contract_total'].to_d))
+      expect(net.(account('5010').id)).to eq(totals['cost'].to_d)
+      totals['contract_total'].to_d
+    end
+    signed = matches.call
+    sign_change_order!
+    expect(matches.call).to be > signed
   end
 end
