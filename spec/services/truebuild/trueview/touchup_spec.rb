@@ -40,6 +40,18 @@ RSpec.describe Truebuild::Trueview::Touchup do
     expect([verdict['touched'], cost]).to eq([['filled'], 0.01])
   end
 
+  # Jade 40's kitchen floor in CS025 (2026-12-14): the drawing barely changed
+  # the floor, its unchanged pixels were specks all over it, and filled one
+  # by one the floor came out flecked.
+  it "Jade 40: fills a skipped patch, never single specks across a changed surface" do
+    specks = Vips::Image.black(100, 100)
+    (0...100).step(5) { |y| (0...100).step(5) { |x| specks = specks.draw_rect(255, x, y, 2, 2, fill: true) } }
+    band = Vips::Image.black(100, 100).draw_rect(255, 0, 60, 100, 40, fill: true)
+    expect(described_class.skipped(specks > 127).ifthenelse(255, 0).max).to eq(0)
+    kept = described_class.skipped(band > 127).ifthenelse(255, 0)
+    expect([kept.crop(0, 62, 100, 36).min, kept.crop(0, 0, 100, 58).max]).to eq([255, 0])
+  end
+
   it 'keeps the drawing as it was when the touched one fails its check too, charging the check' do
     drawn = photo.insert((photo.crop(0, 0, 100, 60).cast(:float) * [0.9, 0.6, 0.35]).cast(:uchar), 0, 0)
     allow(Truebuild::Trueview::LayerCheck).to receive(:judge).and_return('ok' => false, 'note' => 'streaked', 'cost_usd' => 0.01)

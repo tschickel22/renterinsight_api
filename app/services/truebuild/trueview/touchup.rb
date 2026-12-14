@@ -47,7 +47,7 @@ module Truebuild
 
         touched = drawn
         how = []
-        if changed < PAINTED && changed >= LEARN_FROM && (filled = fill(original, drawn, inside, still))
+        if changed < PAINTED && changed >= LEARN_FROM && (filled = fill(original, drawn, inside, skipped(still)))
           touched = filled
           how << 'filled'
         end
@@ -100,6 +100,20 @@ module Truebuild
         [verdict.merge('ok' => true, 'shade_set' => true, 'second' => second.except('cost_usd'), 'held_note' => verdict['note'],
                        'note' => "Set to the sample's measured color; nothing of the old #{surface.to_s.downcase} left, nothing spilled or added."),
          cost]
+      end
+
+      # The parts of the outline the drawing skipped, as patches. A drawing that
+      # barely changed a floor leaves single pixels within CHANGED_DE of the
+      # photo all over it; filled one by one, each was brightened on its own
+      # (a sunlit one most) and the floor came out flecked: Jade 40's kitchen
+      # floor in CS025 (2026-12-14). A patch narrower than SKIP_PATCH pixels
+      # keeps the drawing.
+      SKIP_PATCH = 7
+
+      def skipped(still)
+        k = Vips::Image.new_from_array(Array.new(SKIP_PATCH) { Array.new(SKIP_PATCH, 255) })
+        mask = still.ifthenelse(255, 0).cast(:uchar)
+        mask.erode(k).dilate(k) > 127
       end
 
       def delta(original, drawn)
