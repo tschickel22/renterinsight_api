@@ -83,6 +83,12 @@ module Truebuild
       # high as the toilets). Two small looks, about a cent a floor.
       FIXTURE_SURFACES = ['flooring'].freeze
       FIXTURES = %w[toilets bowls sinks tubs].freeze
+      # What holds a floor. Swept over 587 shown bath floors on other
+      # factories (2026-12-14), 23 were flagged and none was wrong: 15 for a
+      # sink or tub counted differently in the two crops, 8 for a toilet half
+      # hidden behind a vanity or wall. Every real case was a toilet, so sinks
+      # and tubs are counted for the record only.
+      HOLDS = %w[toilets bowls].freeze
       COUNT = {
         name: 'count_fixtures',
         description: 'Count the plumbing fixtures in a close-up of a room.',
@@ -126,7 +132,7 @@ module Truebuild
           cost += Catalog::PriceBooks::ClaudeClient.cost_of(result)
           result[:input].slice(*COUNT[:input_schema][:required])
         end
-        added = FIXTURES.select { |f| after[f].to_i > before[f].to_i }
+        added = HOLDS.select { |f| after[f].to_i > before[f].to_i }
         added << 'doubled' if after['doubled'] == true && before['doubled'] != true
         { 'added' => added, 'photo' => before, 'drawing' => after, 'box' => box, 'cost_usd' => cost.round(4) }
       rescue Catalog::PriceBooks::ClaudeClient::OutOfCredits => e
