@@ -1265,6 +1265,7 @@ Rails.application.routes.draw do
       resources :vehicles do
         member do
           get :print
+          put :asking_price  # One home's price, or its model's price book price
           get :max_advance  # Max Advance (lender cap) worksheet for this unit (invoice + applied items)
           get :service_tickets, path: 'service-tickets'  # Service history for this home (incl. dealer-only)
           post :clone

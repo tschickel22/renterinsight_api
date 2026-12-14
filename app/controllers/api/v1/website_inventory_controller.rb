@@ -27,7 +27,7 @@ class Api::V1::WebsiteInventoryController < ApplicationController
                                                      company: @company)
 
     stored = {
-      'show_prices' => incoming.key?('show_prices') ? incoming['show_prices'] : current.show_prices?,
+      'show_prices' => incoming.key?('show_prices') ? incoming['show_prices'] : current.own_show_prices?,
       'hide_serial_numbers' => incoming.key?('hide_serial_numbers') ? incoming['hide_serial_numbers'] : current.hide_serial_numbers?,
       'hide_rules' => raw.key?(:hide_rules) ? incoming['hide_rules'] : current.rules,
       'hidden_vehicle_ids' => raw.key?(:hidden_vehicle_ids) ? incoming['hidden_vehicle_ids'] : current.hidden_ids
@@ -35,13 +35,13 @@ class Api::V1::WebsiteInventoryController < ApplicationController
     # A site from before the switch keeps price list prices hidden until the
     # dealer turns the switch on themselves or asks for them to show.
     release = ActiveModel::Type::Boolean.new.cast(raw[:release_price_list]) == true ||
-              stored['show_prices'] != current.show_prices?
-    stored['price_list_held'] = true if current.price_list_held? && !release
-    stored['featured_price_held'] = true if current.featured_price_held? && !release
+              stored['show_prices'] != current.own_show_prices?
+    stored['price_list_held'] = true if current.own_price_list_held? && !release
+    stored['featured_price_held'] = true if current.own_featured_price_held? && !release
 
     @website.update!(inventory_settings: stored.deep_stringify_keys)
     # The switch and TrueBuild "What buyers see" stay in step (Websites::PriceSync).
-    synced = (Websites::PriceSync.new(@company).from_site(stored['show_prices']) if stored['show_prices'] != current.show_prices?)
+    synced = (Websites::PriceSync.new(@company).from_site(stored['show_prices']) if stored['show_prices'] != current.own_show_prices?)
     render json: settings_json.merge(price_display_changed: synced)
   rescue ActiveRecord::RecordInvalid => e
     render json: { error: e.message }, status: :unprocessable_entity
@@ -50,7 +50,8 @@ class Api::V1::WebsiteInventoryController < ApplicationController
   def homes
     return unless authorize_action!('websites', 'read')
 
-    list = Websites::InventoryHomes.new(@website)
+    list = Websites::InventoryHomes.new(@website, inventory_editor: can?('inventory', 'update'),
+                                                  price_book_editor: can?('company_settings', 'update') && @company.has_module?(Truebuild::BuyerCatalog::MODULE))
     render json: list.page(search: params[:search], page: params[:page] || 1,
                            per_page: params[:per_page] || Websites::InventoryHomes::PER_PAGE)
                      .tap { |body| body[:meta].merge!(list.counts) }

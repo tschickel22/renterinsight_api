@@ -46,16 +46,16 @@ module Websites
       @company.websites.where(is_deleted: [false, nil]).find_each do |website|
         settings = InventorySettings.new(website)
         stored = (website.inventory_settings || {}).to_h.deep_stringify_keys
-        next if settings.show_prices? == show && stored.key?('show_prices') && !stored['price_list_held']
+        next if settings.own_show_prices? == show && stored.key?('show_prices') && !stored['price_list_held']
 
         stored['show_prices'] = show
         stored.delete('price_list_held')
         # A site from before the switch keeps its Featured Homes cards as they were.
-        stored['featured_price_held'] = true if !stored.key?('featured_price_held') && settings.featured_price_held?
+        stored['featured_price_held'] = true if !stored.key?('featured_price_held') && settings.own_featured_price_held?
         stored['hide_rules'] ||= []
         stored['hidden_vehicle_ids'] ||= []
         website.update_columns(inventory_settings: stored, updated_at: Time.current)
-        changed += 1 if settings.show_prices? != show
+        changed += 1 if settings.own_show_prices? != show
       end
       changed
     end

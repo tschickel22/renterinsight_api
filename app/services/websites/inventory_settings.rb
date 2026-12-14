@@ -23,6 +23,10 @@ module Websites
   # Stored on websites.inventory_settings (jsonb). A hidden home stays in
   # inventory; it is only left out of this site's public inventory answers.
   #
+  # While a storewide sale runs (StorewideSale.shows_prices?) prices show and
+  # nothing is held, whatever is stored. The own_ readers give what the dealer
+  # chose: use them to store or to compare a change.
+  #
   # A site saved before the setting existed has no show_prices key: it shows
   # what its sections showed (#legacy_show_prices), so nothing a live site
   # shows changes until a dealer flips the switch.
@@ -132,10 +136,19 @@ module Websites
       @raw = (website.try(:inventory_settings) || {}).to_h.deep_stringify_keys
     end
 
-    def show_prices?
-      return @show_prices if defined?(@show_prices)
+    def show_prices? = on_for_sale? || own_show_prices?
 
-      @show_prices = @raw.key?('show_prices') ? @raw['show_prices'] == true : self.class.legacy_show_prices(@website)
+    def own_show_prices?
+      return @own_show_prices if defined?(@own_show_prices)
+
+      @own_show_prices = @raw.key?('show_prices') ? @raw['show_prices'] == true : self.class.legacy_show_prices(@website)
+    end
+
+    # A storewide sale is running, which shows prices on every site.
+    def on_for_sale?
+      return @on_for_sale if defined?(@on_for_sale)
+
+      @on_for_sale = StorewideSale.shows_prices?(@website&.company)
     end
 
     def hide_serial_numbers?
@@ -144,10 +157,12 @@ module Websites
 
     # Price list prices and the design page's prices held back (see above).
     # Only matters while show_prices is on.
-    def price_list_held?
-      return @price_list_held if defined?(@price_list_held)
+    def price_list_held? = !on_for_sale? && own_price_list_held?
 
-      @price_list_held = if @raw.key?('show_prices')
+    def own_price_list_held?
+      return @own_price_list_held if defined?(@own_price_list_held)
+
+      @own_price_list_held = if @raw.key?('show_prices')
                            @raw['price_list_held'] == true
                          else
                            self.class.legacy_price_list_held(@website.company)
@@ -157,10 +172,12 @@ module Websites
     # Featured Homes cards keep showing no price, as before the switch (a
     # Featured Homes sale the dealer turned on still shows). Only matters
     # while show_prices is on.
-    def featured_price_held?
-      return @featured_price_held if defined?(@featured_price_held)
+    def featured_price_held? = !on_for_sale? && own_featured_price_held?
 
-      @featured_price_held = if @raw.key?('show_prices')
+    def own_featured_price_held?
+      return @own_featured_price_held if defined?(@own_featured_price_held)
+
+      @own_featured_price_held = if @raw.key?('show_prices')
                                @raw['featured_price_held'] == true
                              else
                                self.class.legacy_featured_held(@website)
@@ -203,6 +220,8 @@ module Websites
     def to_h
       { show_prices: show_prices?, price_list_held: show_prices? && price_list_held?,
         featured_price_held: show_prices? && featured_price_held?,
+        # On because of the storewide sale, and what the dealer's own setting is.
+        on_for_sale: on_for_sale?, own_show_prices: own_show_prices?,
         hide_serial_numbers: hide_serial_numbers?,
         hide_rules: rules.map(&:symbolize_keys), hidden_vehicle_ids: hidden_ids }
     end

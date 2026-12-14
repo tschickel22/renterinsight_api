@@ -37,11 +37,11 @@ module Api
       rbac_resource :inventory,
         read_actions: [:index, :show, :stats, :export, :print, :service_tickets],
         create_actions: [:create, :clone, :import],
-        update_actions: [:update, :bulk_update],
+        update_actions: [:update, :bulk_update, :asking_price],
         delete_actions: [:destroy, :bulk_delete]
 
       before_action :set_company
-      before_action :set_vehicle, only: [:show, :update, :destroy, :print, :max_advance, :clone, :tags, :add_tags, :remove_tag, :share, :post_to_accounting, :service_tickets]
+      before_action :set_vehicle, only: [:show, :update, :asking_price, :destroy, :print, :max_advance, :clone, :tags, :add_tags, :remove_tag, :share, :post_to_accounting, :service_tickets]
 
       def index
         # Location-less CATALOG homes are company-wide and must show under EVERY
@@ -461,6 +461,28 @@ module Api
         else
           render json: { errors: @vehicle.errors.full_messages }, status: :unprocessable_entity
         end
+      end
+
+      # PUT /api/v1/vehicles/:id/asking_price   { scope:, amount: }
+      # One way to change a home's price, for the website's Inventory list and
+      # the home's Pricing tab (Truebuild::AskingPrice). scope:
+      #   model       the price book's price for this model; this home follows it
+      #   home        this home only, overriding the price book
+      #   price_book  drop the override and follow the price book again
+      def asking_price
+        return unless authorize_action!('inventory', 'update')
+
+        if params[:scope] == 'model'
+          # Changes every home of the model, so it takes the price list's permission.
+          return unless authorize_action!('company_settings', 'update')
+          unless @company.has_module?(Truebuild::BuyerCatalog::MODULE)
+            return render json: { error: 'TrueBuild pricing is not on your plan' }, status: :forbidden
+          end
+        end
+
+        render json: Truebuild::AskingPrice.new(@company, @vehicle).set!(scope: params[:scope], amount: params[:amount])
+      rescue ArgumentError, ActiveRecord::RecordInvalid => e
+        render json: { error: e.message }, status: :unprocessable_entity
       end
 
       def destroy

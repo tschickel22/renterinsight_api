@@ -155,6 +155,8 @@ class Api::V1::WebsiteFeaturedHomesController < ApplicationController
         msrp: vehicle.msrp&.to_f,
         # With no asking price typed, the price book's price, which a sale comes off.
         book_price: book_price,
+        # The price book's price even when an asking price overrides it.
+        price_book_price: (inventory_pricing.summary(vehicle)&.dig(:retail) if vehicle.catalog_plan_variant_id),
         package_total: vehicle.inventory_packages.select(&:include_in_total).sum { |p| p.price.to_f },
         special_discount_enabled: !!vehicle.special_discount_enabled,
         discount_type: vehicle.discount_type,

@@ -36,7 +36,7 @@ module Truebuild
       return save_for_signed_in_buyer if @buyer_access
 
       validate!
-      catalog = BuyerCatalog.new(@company, @variant, location: @vehicle&.location)
+      catalog = BuyerCatalog.new(@company, @variant, vehicle: @vehicle)
       price = catalog.price(@option_ids, @addon_ids)
 
       design = @company.truebuild_designs.create!(
@@ -125,7 +125,7 @@ module Truebuild
 
     def save_for_signed_in_buyer
       buyer = @buyer_access.buyer
-      price = BuyerCatalog.new(@company, @variant, location: @vehicle&.location).price(@option_ids, @addon_ids)
+      price = BuyerCatalog.new(@company, @variant, vehicle: @vehicle).price(@option_ids, @addon_ids)
       contact = buyer.is_a?(Contact) ? buyer : nil
       design = @company.truebuild_designs.create!(
         variant: @variant, vehicle: @vehicle, option_ids: price[:option_ids], price_book: BookResolver.current_for(@variant),
@@ -154,6 +154,7 @@ module Truebuild
 
     def snapshot(price)
       { 'show_prices' => price[:show_prices], 'total' => price[:total], 'lines' => price[:lines],
+        'regular_total' => price[:regular_total],
         'book_id' => price[:book_id], 'priced_at' => Time.current.iso8601 }
     end
 

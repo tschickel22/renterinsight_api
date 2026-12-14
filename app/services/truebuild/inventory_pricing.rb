@@ -57,14 +57,16 @@ module Truebuild
     #   { amount:, source: 'home' | 'book', before_surcharge: }  or nil
     def list_price(vehicle)
       own = vehicle.total_home_price.to_f
-      return { amount: own.round(2), source: 'home', before_surcharge: false } if own.positive?
+      # Add-ons alone are not an asking price: a home with none still follows the price book.
+      priced = vehicle.msrp.to_f.positive? || vehicle.sale_price.to_f.positive? || !vehicle.catalog_plan_variant_id
+      return { amount: own.round(2), source: 'home', before_surcharge: false } if own.positive? && priced
 
       if vehicle.catalog_plan_variant_id && (book = summary(vehicle))
         # A sale on a home with no asking price comes off the marked-up price.
         return { amount: vehicle.sale_price_off(book[:retail]) || book[:retail], source: 'book', before_surcharge: book[:before_surcharge] }
       end
 
-      nil
+      own.positive? ? { amount: own.round(2), source: 'home', before_surcharge: false } : nil
     end
 
     def public_prices_shown?

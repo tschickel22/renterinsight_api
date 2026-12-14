@@ -27,6 +27,7 @@ module Truebuild
       series = Array(series).map(&:to_s).reject(&:blank?)
       plans = plans.select { |p| factory_ids.include?(p[:factory_id]) } if factory_ids.any?
       plans = plans.select { |p| series.include?(p[:series]) } if series.any?
+      plans = with_sale(plans)
       ready = self.class.trueview_ready(plans.flat_map { |p| p[:variants].map { |v| v[:id] } })
       plans = plans.map do |p|
         variants = p[:variants].map { |v| v.merge(trueview: ready.include?(v[:id])) }
@@ -73,6 +74,22 @@ module Truebuild
 
     private
 
+    # Prices with the storewide sale on them (HomeSale), outside the cache: a
+    # sale starts and ends by its dates with nothing here changing.
+    #   starting_price what a buyer pays now, regular_price the one to cross out
+    def with_sale(plans)
+      sales = {} # one per builder
+      running = StorewideSale.shows_prices?(@company)
+      plans.map do |p|
+        starting, home, variant_id, maker = p[:cheapest]
+        sales[maker] = HomeSale.for(@company, variant: CatalogPlanVariant.find(variant_id)) if running && starting && !sales.key?(maker)
+        off = running && starting ? sales[maker]&.off(home) : nil
+        now = off ? (starting.to_d - off.to_d).round(2).to_f : starting
+        p.except(:cheapest).merge(starting_price: show_prices? ? now : nil, regular_price: (starting if show_prices? && off),
+                                  starting_monthly: show_monthly? && now ? @payments.monthly(now) : nil)
+      end
+    end
+
     def build(manufacturer_id)
       books = CatalogPriceBook.published
       books = books.where(manufacturer_id: manufacturer_id) if manufacturer_id
@@ -97,7 +114,7 @@ module Truebuild
         # No retail for any size: nothing a buyer can price, unless it has no factory price at all.
         next if priced.empty? && vs.none?(&:unpriced?)
 
-        cheapest = priced.min_by { |_, r| r }
+        cheapest = priced.min_by { |_, r| r.first }
         media = vs.map(&:shown_media).find { |m| m.present? && (Array(m['photos']).any? || Array(m['elevations']).any?) } || {}
         {
           plan_id: plan.id, name: plan.name, series: plan.series, manufacturer: vs.first.manufacturer&.name, factory_id: plan.factory_id,
@@ -108,8 +125,8 @@ module Truebuild
           beds: vs.map(&:beds).compact.uniq.sort, baths: vs.map { |v| v.baths&.to_f }.compact.uniq.sort,
           square_feet: vs.map(&:square_feet).compact.uniq.sort,
           sizes: vs.filter_map { |v| "#{v.width_ft}' x #{v.length_ft}'" if v.width_ft && v.length_ft }.uniq,
-          starting_price: show_prices? ? cheapest&.last : nil,
-          starting_monthly: show_monthly? && cheapest ? @payments.monthly(cheapest.last) : nil,
+          # Taken out by #with_sale, which sets the prices a buyer sees.
+          cheapest: cheapest && [*cheapest.last, cheapest.first.id, cheapest.first.manufacturer_id],
           variants: vs.sort_by { |v| [v.width_ft.to_i, v.length_ft.to_i, v.model_number] }
                       .map { |v| { id: v.id, model_number: v.model_number, building_code: v.building_code, beds: v.beds,
                                    baths: v.baths&.to_f, width_ft: v.width_ft, length_ft: v.length_ft, square_feet: v.square_feet } }
@@ -117,13 +134,16 @@ module Truebuild
       end.sort_by { |p| [p[:image] ? 0 : 1, p[:series].to_s, p[:name].to_s] } # photographed homes lead
     end
 
+    # [starting price, the home's own part of it], or nil when unpriced.
     def base_retail(variant)
-      BuyerCatalog.starting_retail(PricingEngine.new(company: @company, variant: variant, include_freight: false).call.lines)
+      lines = PricingEngine.new(company: @company, variant: variant, include_freight: false).call.lines
+      starting = BuyerCatalog.starting_retail(lines)
+      starting && [starting, lines.find { |l| l[:kind] == 'base' }&.dig(:retail)]
     rescue ArgumentError
       nil
     end
 
-    def show_prices? = @site_prices.nil? ? BuyerCatalog::SHOWS_PRICES.include?(@terms.price_display) : @site_prices
+    def show_prices? = @site_prices.nil? ? (StorewideSale.shows_prices?(@company) || BuyerCatalog::SHOWS_PRICES.include?(@terms.price_display)) : @site_prices
     def show_monthly? = @site_prices != false && BuyerCatalog::SHOWS_MONTHLY.include?(@terms.price_display) && @payments.enabled?
 
     def cache_key(manufacturer_id)
@@ -134,7 +154,7 @@ module Truebuild
                @company.dealer_factories.maximum(:updated_at), Factory.maximum(:updated_at)].map { |t| t&.to_i }.join('-')
       # The count too: removing a dealer's factory leaves no newer timestamp.
       stamp += "-#{@company.dealer_factories.count}"
-      "truebuild:models:v4:#{@company.id}:#{manufacturer_id}:#{stamp}#{":site-#{@site_prices}" unless @site_prices.nil?}"
+      "truebuild:models:v5:#{@company.id}:#{manufacturer_id}:#{stamp}#{":site-#{@site_prices}" unless @site_prices.nil?}"
     end
   end
 end

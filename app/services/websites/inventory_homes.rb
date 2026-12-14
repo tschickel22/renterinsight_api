@@ -13,8 +13,12 @@ module Websites
   class InventoryHomes
     PER_PAGE = 50
 
-    def initialize(website, settings: nil)
+    # inventory_editor, price_book_editor: what the person looking may change,
+    # so each row says whether its price can be typed here.
+    def initialize(website, settings: nil, inventory_editor: false, price_book_editor: false)
       @website = website
+      @inventory_editor = inventory_editor
+      @price_book_editor = price_book_editor
       @company = website.company
       @settings = settings || InventorySettings.new(website)
     end
@@ -66,6 +70,9 @@ module Websites
       vehicles = rows.includes(:location, catalog_plan_variant: :catalog_plan)
                      .order(:make, :model, :year, :id).offset((page - 1) * per_page).limit(per_page).to_a
       featured = featured_sales(vehicles)
+      # How many homes follow the price book for each model: the ones a new price there changes.
+      @model_counts = scope.where(catalog_plan_variant_id: vehicles.filter_map(&:catalog_plan_variant_id).uniq)
+                           .where('COALESCE(msrp, 0) = 0').group(:catalog_plan_variant_id).count
 
       { items: vehicles.map { |v| row(v, featured[v.id]) },
         meta: { filtered: filtered, page: page, per_page: per_page, total_pages: (filtered.to_f / per_page).ceil } }
@@ -92,6 +99,7 @@ module Websites
         hidden_by_rule: rule && { field: rule['field'], value: rule['value'] },
         asking_price: asking && { amount: asking[:amount], source: asking[:source], before_surcharge: asking[:before_surcharge] },
         book: book && { book_id: book[:book_id], model_number: book[:model_number] },
+        pricing: pricing_for(vehicle),
         # What the public site sends for this home when prices show.
         public_price: shown_price && { amount: shown_price[:amount], type: shown_price[:type], source: shown_price[:source] },
         featured_sale: featured_sale,
@@ -100,6 +108,26 @@ module Websites
         sale: sale_for(vehicle),
         sale_source: vehicle.special_discount_source
       }
+    end
+
+    # The price before any sale, and whether the home follows the price book
+    # or overrides it. edit: what typing a new price here changes, 'model'
+    # (the price book, so every home of the model that follows it) or 'home'.
+    def pricing_for(vehicle)
+      book = vehicle.catalog_plan_variant_id ? inventory_pricing.breakdown(vehicle, include_cost: false) : nil
+      own = Truebuild::HomeSale.own_price(vehicle)&.to_f
+      follows = own.nil? && book.present?
+      {
+        amount: own || book&.dig(:retail), follows_book: follows, book_price: book&.dig(:retail),
+        book_id: book&.dig(:book_id), model_number: book&.dig(:model_number),
+        homes: (@model_counts || {})[vehicle.catalog_plan_variant_id] || 1,
+        edit: (if follows then 'model' if @price_book_editor && @inventory_editor
+               elsif @inventory_editor then 'home'
+               end)
+      }
+    rescue StandardError => e
+      Rails.logger.warn("[Websites::InventoryHomes] pricing for #{vehicle.id}: #{e.class} #{e.message}")
+      nil
     end
 
     def sale_for(vehicle)

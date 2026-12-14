@@ -15,8 +15,9 @@ module Truebuild
         shown = d.price_snapshot['show_prices'] ? d.price_snapshot['total'] : nil
         next if shown.nil?
 
-        today = PricingEngine.new(company: company, variant: d.variant, option_ids: d.option_ids,
-                                  location: d.vehicle&.location, include_freight: false).call.totals[:retail]
+        result = PricingEngine.new(company: company, variant: d.variant, option_ids: d.option_ids,
+                                   location: d.vehicle&.location, include_freight: false).call
+        today = HomeSale.price(company, result, vehicle: d.vehicle)[:total]
         next if today.nil?
 
         d.update_columns(metadata: d.metadata.merge('price_today' => today, 'repriced_at' => Time.current.iso8601,

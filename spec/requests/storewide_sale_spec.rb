@@ -242,7 +242,10 @@ RSpec.describe 'Storewide sale', type: :request do
     expect(Truebuild::InventoryPricing.new(company).list_price(v)).to include(amount: 72_000.0, source: 'book')
     expect(body['items'].size).to eq(1)
 
+    # "Show asking prices" off: the sale still shows, and nothing once it ends.
     website.update!(inventory_settings: { 'show_prices' => false })
+    expect(public_home(v)).to include('price' => 72_000.0, 'price_before_sale' => 80_000.0)
+    put_sale(active: false)
     expect(public_home(v)).to include('price' => nil, 'price_before_sale' => nil)
   end
 
