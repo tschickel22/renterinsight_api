@@ -85,12 +85,16 @@ module Truebuild
         # out (the far end of the kitchen, the floor in front of the vanity).
         # Lewistown's 65f79712 bath (2026-12-14): the white shower pan behind
         # the glass was taken in, and the LX392 drawing laid plank in the shower.
+        # Sapphire XL's bath (8f4bf386, same day): the outline covered the
+        # toilet's base and tank and the tub's front, leaving out only the
+        # lid, and two drawings in a row put a second toilet in that space.
         ['flooring', /floor|carpet/i,
          'the whole floor, every part of it that can be seen: from the bottom edge of the photo to where the floor meets ' \
          'the far walls, on both sides of the room, in front of and around an island or vanity, between cabinet runs, ' \
          'around a toilet or tub, under a table, and between chairs or bar stools, including a piece cut off from the rest ' \
          'by an island, a table or chairs. Not doors, door frames, walls, rugs, furniture legs, cabinets, ' \
-         'appliances, a tub or shower, or baseboards. The floor of a shower (its pan or base, often white, behind ' \
+         'appliances, a toilet (its bowl, base and tank), the front of a tub and its step, a tub or shower, or ' \
+         'baseboards. The floor of a shower (its pan or base, often white, behind ' \
          'glass or a curb) is part of the shower, not the floor'],
         # A "Gable accent" (Timber Creek's shakes) is the outside gable, not a
         # wall inside: matched as an accent wall, shakes were drawn on baths.

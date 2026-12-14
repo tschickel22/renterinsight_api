@@ -419,6 +419,8 @@ RSpec.describe 'TrueView rendering' do
 
     it 'Lewistown 65f79712: the floor outline and drawing leave a shower pan out of the floor' do
       expect(Truebuild::Trueview::Surfaces.describe('Flooring')).to include('The floor of a shower (its pan or base')
+      # Sapphire XL 8f4bf386: the outline covered the toilet and the tub front, and drawings doubled the toilet.
+      expect(Truebuild::Trueview::Surfaces.describe('Flooring')).to include('a toilet (its bowl, base and tank), the front of a tub and its step')
       prompt = Truebuild::Trueview.prompt(room: 'bathroom', selection: [{ 'surface' => 'Flooring', 'value' => 'LX392' }])
       expect(prompt).to include('never the floor of a shower', 'no toilet, fixture or object that is not in the photo')
     end
