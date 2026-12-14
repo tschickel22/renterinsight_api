@@ -51,10 +51,15 @@ class Api::V1::TruebuildDesignsController < ApplicationController
   # Lines as the buyer saw them when the dealer showed prices; otherwise priced now.
   def quote_items(design)
     lines = design.price_snapshot['show_prices'] ? design.price_snapshot['lines'] : nil
-    lines = Truebuild::PricingEngine.new(company: @company, variant: design.variant, option_ids: design.option_ids,
-                                         location: design.vehicle&.location, addon_ids: design.metadata['addon_ids'],
-                                         include_freight: false)
-                                    .call.retail_only[:lines].map(&:stringify_keys) if lines.blank?
+    if lines.blank?
+      result = Truebuild::PricingEngine.new(company: @company, variant: design.variant, option_ids: design.option_ids,
+                                            location: design.vehicle&.location, addon_ids: design.metadata['addon_ids'],
+                                            include_freight: false).call
+      lines = Truebuild::HomeSale.price(@company, result, vehicle: design.vehicle)[:lines].map(&:stringify_keys)
+    end
+    # A sale goes on the quote as the home's discount, not as a line of its own.
+    sale_off = -lines.select { |l| l['kind'] == 'sale' }.sum { |l| l['retail'].to_d }
+    lines = lines.reject { |l| l['kind'] == 'sale' }
     # The dealer's quote-only add-ons join the quote at today's price.
     quote_only = @company.truebuild_addons.active.for_manufacturer(design.variant.manufacturer_id)
                          .where(mode: 'quote_only').includes(:source).order(:position, :id)
@@ -70,8 +75,9 @@ class Api::V1::TruebuildDesignsController < ApplicationController
                  else 'package'
                  end
       taxable = addon ? addon.taxable : l['kind'] != 'freight'
+      off = l['kind'] == 'base' ? sale_off : 0.to_d
       { 'id' => SecureRandom.hex(5), 'description' => l['label'], 'quantity' => 1, 'unit_price' => l['retail'].to_f.to_s,
-        'total' => l['retail'].to_f, 'discount' => 0, 'discount_type' => 'percentage',
+        'total' => (l['retail'].to_d - off).to_f, 'discount' => off.zero? ? 0 : off.to_f, 'discount_type' => off.zero? ? 'percentage' : 'fixed',
         'category' => category, 'taxable' => taxable, 'notes' => '', 'position' => i }
     end
   end

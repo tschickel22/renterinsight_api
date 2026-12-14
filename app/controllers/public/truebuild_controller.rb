@@ -80,7 +80,7 @@ class Public::TruebuildController < ApplicationController
     variant = CatalogPlanVariant.find_by(id: params[:variant_id])
     return not_designable unless designable_model?(variant)
 
-    render json: Truebuild::BuyerCatalog.new(@company, variant, location: vehicle&.location, show_prices: @preview == true,
+    render json: Truebuild::BuyerCatalog.new(@company, variant, vehicle: vehicle, show_prices: @preview == true,
                                                                 site_prices: site_prices)
                                        .price(params[:option_ids], params[:addon_ids])
   end

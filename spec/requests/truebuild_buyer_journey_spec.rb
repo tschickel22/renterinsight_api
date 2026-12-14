@@ -139,7 +139,7 @@ RSpec.describe 'TrueBuild buyer journey', type: :request do
     catalog = Truebuild::BuyerCatalog.new(company, variant)
     expect(catalog.price([fridge.id])[:total]).to eq(101_250.0)
     expect(catalog.price([fridge.id])[:lines].map { |l| l[:kind] }).not_to include('freight')
-    expect(Truebuild::ModelList.new(company).send(:base_retail, variant)).to eq(100_000.0)
+    expect(Truebuild::ModelList.new(company).call.first[:starting_price]).to eq(100_000.0)
 
     design = save_design
     expect(design.price_snapshot['total']).to eq(101_250.0)

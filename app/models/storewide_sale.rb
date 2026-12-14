@@ -95,6 +95,14 @@ class StorewideSale < ApplicationRecord
     changed
   end
 
+  # While it runs, the dealer's websites and TrueBuild show asking prices
+  # whatever their own setting says: a sale nobody can see is not a sale (Tom
+  # 2026-12-14). The setting itself is not touched, so it is back as it was
+  # the day the sale ends.
+  def self.shows_prices?(company)
+    !!company&.storewide_sale&.running?
+  end
+
   # Hourly: a sale starts on its first day and is off the day after its last,
   # in the dealer's own time zone.
   def self.refresh_all!

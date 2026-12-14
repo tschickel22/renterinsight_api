@@ -74,7 +74,7 @@ module Truebuild
     # can have moved. Photos are added fresh (the lot home's own come first).
     def call
       CatalogOptionReviewJob.once(@options_book)
-      Rails.cache.fetch(cache_key, expires_in: 30.minutes) { build }.merge(media: media)
+      for_this_home(Rails.cache.fetch(cache_key, expires_in: 30.minutes) { build }).merge(media: media)
     end
 
     # What the buyer's designer shows: the dealer's buyer view applied
@@ -141,6 +141,7 @@ module Truebuild
                                  option_ids: offered.map(&:catalog_option_id).uniq).call
       retail_by_option = engine.lines.select { |l| l[:kind] == 'option' }.to_h { |l| [l[:option_id], l[:retail]] }
       starting = self.class.starting_retail(engine.lines)
+      home_retail = engine.lines.find { |l| l[:kind] == 'base' }&.dig(:retail)
       show = prices_shown? && starting.present?
       monthly = monthly_shown? && starting.present? && payments.enabled?
 
@@ -148,8 +149,8 @@ module Truebuild
         variant: variant_json,
         display: { mode: @terms.price_display, show_prices: show, show_monthly: monthly,
                    payment_terms: (payments.terms if monthly) },
-        base_price: show ? starting : nil,
-        base_monthly: monthly ? payments.monthly(starting) : nil,
+        # Read and taken out by #for_this_home, which sets the prices a buyer sees.
+        starting_retail: starting, home_retail: home_retail,
         groups: groups(offered, show ? retail_by_option : {}),
         standard_features: standard_features,
         # The dealer's own: always in the price (delivery, setup), or the buyer's
@@ -159,6 +160,27 @@ module Truebuild
           optional: dealer_addons.select { |a| a.mode == 'optional' }.map { |a| addon_json(a, show) }
         }
       }
+    end
+
+    # The starting price with this home's own asking price and the sale running
+    # on it (HomeSale). Outside the cache, which every home of the model shares.
+    #   base_price     what the buyer pays now
+    #   regular_price  the price to cross out, only while a sale runs
+    def for_this_home(full)
+      starting = full[:starting_retail]
+      home = full[:home_retail]
+      full = full.except(:starting_retail, :home_retail)
+      own = HomeSale.own_price(@vehicle)
+      if starting && home && own
+        starting = (starting.to_d - home.to_d + own).round(2).to_f
+        home = own
+      end
+      sale = home_sale
+      off = starting && sale&.off(home)
+      now = off ? (starting.to_d - off.to_d).round(2).to_f : starting
+      show = full[:display][:show_prices]
+      full.merge(base_price: show ? now : nil, regular_price: (starting if show && off), sale: (sale.to_h if show && off),
+                 base_monthly: full[:display][:show_monthly] ? payments.monthly(now) : nil)
     end
 
     # The home on the lot first, then the manufacturer's photos of the model.
@@ -174,11 +196,14 @@ module Truebuild
     def price(option_ids, addon_ids = [])
       result = PricingEngine.new(company: @company, variant: @variant, location: @location, include_freight: false,
                                  option_ids: allowed(option_ids), addon_ids: allowed_addons(addon_ids)).call
-      show = prices_shown? && result.totals[:retail].present?
-      monthly = monthly_shown? && result.totals[:retail].present? && payments.enabled?
-      { show_prices: show, total: show ? result.totals[:retail] : nil,
-        monthly: monthly ? payments.monthly(result.totals[:retail]) : nil,
-        lines: show ? result.retail_only[:lines] : [], book_id: result.book&.id, option_ids: allowed(option_ids),
+      price = HomeSale.price(@company, result, vehicle: @vehicle)
+      show = prices_shown? && price[:total].present?
+      monthly = monthly_shown? && price[:total].present? && payments.enabled?
+      { show_prices: show, total: show ? price[:total] : nil,
+        # The price before the sale, to cross out; nil with no sale.
+        regular_total: (price[:regular] if show && price[:sale]), sale: (price[:sale].to_h if show && price[:sale]),
+        monthly: monthly ? payments.monthly(price[:total]) : nil,
+        lines: show ? price[:lines] : [], book_id: result.book&.id, option_ids: allowed(option_ids),
         addon_ids: allowed_addons(addon_ids) }
     end
 
@@ -204,6 +229,12 @@ module Truebuild
 
     private
 
+    def home_sale
+      return @home_sale if defined?(@home_sale)
+
+      @home_sale = HomeSale.for(@company, variant: @variant, vehicle: @vehicle)
+    end
+
     def payments
       @payments ||= PaymentEstimate.new(@company)
     end
@@ -216,6 +247,8 @@ module Truebuild
     def prices_shown?
       return true if @show_prices
       return @site_prices unless @site_prices.nil?
+      # A storewide sale shows its prices everywhere while it runs (StorewideSale.shows_prices?).
+      return true if StorewideSale.shows_prices?(@company)
 
       SHOWS_PRICES.include?(@terms.price_display)
     end
@@ -238,7 +271,7 @@ module Truebuild
                CatalogSwatch.where(manufacturer_id: @variant.manufacturer_id).maximum(:updated_at),
                CatalogOptionDecision.stamp(@variant.manufacturer_id),
                @variant.updated_at, @company.updated_at].map { |t| t&.to_i }.join('-')
-      "truebuild:catalog:v15:#{@company.id}:#{@variant.id}:#{@location&.id}:#{stamp}#{':preview' if @show_prices}#{":site-#{@site_prices}" unless @site_prices.nil?}"
+      "truebuild:catalog:v16:#{@company.id}:#{@variant.id}:#{@location&.id}:#{stamp}#{':preview' if @show_prices}#{":site-#{@site_prices}" unless @site_prices.nil?}#{':storewide' if StorewideSale.shows_prices?(@company)}"
     end
 
     def offered_prices

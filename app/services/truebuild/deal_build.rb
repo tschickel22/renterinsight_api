@@ -1077,15 +1077,15 @@ module Truebuild
       (deal.pack_amount.presence || @build.vehicle&.pack_amount.presence || terms.dealer_pack.presence || deal.effective_pack_amount).to_d
     end
 
-    # The asking price typed on a home on the lot, nil when none (the price
+    # The asking price typed on this home, on the lot or still to order (the
+    # home's price always wins, Tom 2026-12-14), nil when none (the price
     # list and markup price it then). The asking price (once Base Sale Price) is the msrp column; an
     # older home may carry only sale_price.
     def lot_asking_price
       vehicle = @build.vehicle
-      return nil if vehicle.nil? || @build.source != 'lot' || manual_home?
+      return nil if vehicle.nil? || manual_home?
 
-      own = vehicle.msrp.to_d.positive? ? vehicle.msrp : (vehicle.special_discount_enabled ? nil : vehicle.sale_price)
-      own.to_d.positive? ? own.to_d : nil
+      HomeSale.own_price(vehicle)
     end
 
     # Inventory can advertise a sale the sheet does not carry, and a buyer may
