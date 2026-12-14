@@ -663,7 +663,8 @@ module Api
     def set_company
       selected_company_id = (request.headers['X-Company-ID'] || request.headers['X-Company-Context'])&.to_i
       
-      if (current_user.platform_admin? || current_user.admin? || current_user.super_admin?) && selected_company_id.present? && selected_company_id > 0
+      # The platform team only. admin? also covers a dealer's own 'admin' role.
+      if (current_user.platform_admin? || current_user.super_admin?) && selected_company_id.present? && selected_company_id > 0
         @company = ::Company.find_by(id: selected_company_id)
         
         if @company.nil?

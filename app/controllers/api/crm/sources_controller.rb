@@ -12,7 +12,6 @@ module Api
         delete_actions: [:destroy]
 
       before_action :set_company_scope
-      before_action :set_company_id
       before_action :set_source, only: [:show, :update, :destroy, :stats]
 
       # GET /api/crm/sources
@@ -35,7 +34,6 @@ module Api
         end
 
         source = company_sources.new(source_params)
-        source.company_id = @company_id
 
         if source.save
           render json: source_json(source), status: :created
@@ -106,16 +104,10 @@ module Api
         end
       end
 
-      def set_company_id
-        @company_id = request.headers['X-Company-ID'].presence&.to_i || @company&.id
-      end
-
+      # current_company_id decides whose request this is. Never read X-Company-ID here:
+      # it let any dealer login name another dealer.
       def company_sources
-        if @company_id.present?
-          Source.where(company_id: @company_id)
-        else
-          Source.none
-        end
+        @company.sources
       end
 
       def set_source
