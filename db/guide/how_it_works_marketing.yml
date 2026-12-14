@@ -139,6 +139,8 @@ articles:
 
       - **Leads:** the contact block on your site submits to one of your lead forms. When a site is created and you have no general contact form that asks for an email or phone, {{brand}} makes one called **Contact Us** (first name, last name, email, phone, message) that creates a lead for each enquiry. It has no one set to be notified until you choose someone on the form. A submission from someone already in your CRM is matched by email or phone instead of making a duplicate.
       - **Inventory:** inventory sections show homes from your inventory. On the site's **Inventory** tab, **Show asking prices on this website** is one switch for every inventory section on that site, and **Hide from this website** rules or a single home's switch leave homes off that site only. The home stays in your inventory.
+      - **Prices:** type a home's price right in the list on the **Inventory** tab. A home that follows your price book saves to the price book, so every home of that model changes. A home with its own price changes alone, says **Overrides price book**, and has **Sync with price book** to follow it again.
+      - **Storewide sale:** while one runs, every site shows asking prices whatever its own switch says. The switch goes back to your setting when the sale ends.
       - **Hide serial numbers** leaves serial numbers and VINs out of everything public for the whole company, not just that site.
 
       ## Who can change what

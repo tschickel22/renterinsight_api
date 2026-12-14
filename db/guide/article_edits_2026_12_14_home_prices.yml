@@ -1,0 +1,76 @@
+# Help text for one rule for a home's price and the storewide sale (Tom asked,
+# 2026-12-14): the price book sets a home's price and every home of the model
+# follows it, a price typed on one home overrides it, prices are typed right in
+# the website's Inventory list, a storewide sale always shows prices, and
+# TrueBuild shows the sale price.
+# Applied by migration 20261214234500 to the live articles (production copies
+# article edits from staging) and to the source files db/guide/how_it_works_*.yml.
+# Each edit is an exact replacement and is skipped when its old text is gone.
+
+- slug: managing-inventory
+  old: |-
+    **An asking price on a price list home.** When the asking price you type is not your marked-up price, you choose whether it is for this home only or for every home of that model. Every home of that model sets it as the model's selling price in your price list (this needs permission to change TrueBuild pricing). New deal sheets start there; deals already started keep their price.
+  new: |-
+    **Which price wins.** A home linked to your price book follows it. Change the price there and every home of that model changes with it, in inventory, on your website and on new deal sheets. Deals already started keep their price.
+
+    An asking price typed on one home is the exception. It is for that home only, and the Pricing tab says **This overrides your price book price**, with a link to the price book and two choices:
+    - **Sync with price book** drops the home's own price, so it follows the price book again.
+    - **Use this price for every home of the model** puts it in your price book instead (this needs permission to change TrueBuild pricing).
+
+    A markup rule for one location still beats the price set for the model at that location.
+
+    ### Putting every home on sale
+    **Storewide sale** takes the same percent or dollar amount off every home for sale, at all your locations. Find it in **Company Settings > TrueBuild > Your defaults**, or on your website's **Inventory** tab in **Edit Website**.
+    1. Switch it on and choose a percent or a dollar amount
+    2. Add start and end dates, a name buyers see, or only certain builders, if you like
+    3. Click **Save storewide sale**
+
+    - Inventory, your websites, Featured Homes, TrueBuild and new deal sheets all use it.
+    - Your websites show asking prices while it runs, even if you have them turned off.
+    - A home with its own sale keeps it. A home you take off sale by hand stays off until you put it back on its Pricing tab.
+    - Homes already on a deal keep the price they were sold at.
+- slug: managing-inventory
+  old: |-
+    Leave it blank to use your marked-up price.
+  new: |-
+    Leave it blank to follow your price book.
+- slug: building-website
+  old: |-
+    - Homes on sale in **Featured Homes** with **Display sale pricing on website** on still show their sale price when prices are off.
+  new: |-
+    - While a **Storewide sale** runs, asking prices are on and the switch is locked. When the sale ends, it goes back to what you had.
+    - A home with its own sale still shows its sale price in **Featured Homes** when prices are off, if **Display sale pricing on website** is on.
+- slug: building-website
+  old: |-
+    - The list shows every home's asking price, where it comes from, what buyers see, and a link to change it.
+  new: |-
+    - The list shows every home's price and what buyers see. Type a new price and click **Save** to change it right there.
+    - A home marked **Price book** follows your price book, so its new price goes to the price book and every home of that model changes.
+    - A home marked **Overrides price book** has a price of its own, and only that home changes. **Sync with price book** makes it follow the price book again.
+- slug: how-it-works-website
+  old: |-
+    The home stays in your inventory.
+    - **Hide serial numbers**
+  new: |-
+    The home stays in your inventory.
+    - **Prices:** type a home's price right in the list on the **Inventory** tab. A home that follows your price book saves to the price book, so every home of that model changes. A home with its own price changes alone, says **Overrides price book**, and has **Sync with price book** to follow it again.
+    - **Storewide sale:** while one runs, every site shows asking prices whatever its own switch says. The switch goes back to your setting when the sale ends.
+    - **Hide serial numbers**
+- slug: how-it-works-truebuild
+  old: |-
+    A home no rule covers has no retail price.
+  new: |-
+    A home no rule covers has no retail price.
+
+    **Homes in inventory** linked to a model follow this price. An asking price typed on one home overrides it for that home only, until you click **Sync with price book** on it.
+- slug: how-it-works-truebuild
+  old: |-
+    switch overrides it there.
+  new: |-
+    switch overrides it there.
+    - While a home is on sale, or a **Storewide sale** runs, buyers see the sale price with the regular price crossed out. The sale comes off the home, not its options, as on the Deal Sheet. A storewide sale shows prices even when you chose not to show them.
+- slug: how-it-works-truebuild-own-website
+  old: |-
+    prices follow your **Price shown to buyers** setting.
+  new: |-
+    prices follow your **Price shown to buyers** setting, and always show while a **Storewide sale** runs.

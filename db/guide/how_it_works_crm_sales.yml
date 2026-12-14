@@ -342,6 +342,8 @@ articles:
 
       **Markup rules**: the closest rule wins (one option or home, then a group, series, manufacturer, then all); a location rule beats a company-wide one. A home no rule covers has no retail price.
 
+      **Homes in inventory** linked to a model follow this price. An asking price typed on one home overrides it for that home only, until you click **Sync with price book** on it.
+
       **Surcharges**: a row for one plant beats all plants, one home type beats any, one section count beats any. A surcharge set on one home, on your price list or a Deal Sheet, beats a row.
 
       ## New price books
@@ -352,6 +354,7 @@ articles:
 
       - Never your cost, margin, pack or freight (add freight on the Deal Sheet).
       - Prices follow **Price shown to buyers**: full, "starting at", monthly payment only, or no price. A {{brand}} site's **Show asking prices on this website** switch overrides it there.
+      - While a home is on sale, or a **Storewide sale** runs, buyers see the sale price with the regular price crossed out. The sale comes off the home, not its options, as on the Deal Sheet. A storewide sale shows prices even when you chose not to show them.
       - Turning off **Let buyers design homes on your websites** hides the designer on every website; the Deal Sheet and quotes still use TrueBuild.
 
       ## When a buyer saves a design
@@ -399,7 +402,7 @@ articles:
 
       ## Prices
 
-      On your own website, prices follow your **Price shown to buyers** setting. The **Show asking prices on this website** switch belongs to each {{brand}} site and does not apply to your own website. Freight and your cost are never shown.
+      On your own website, prices follow your **Price shown to buyers** setting, and always show while a **Storewide sale** runs. The **Show asking prices on this website** switch belongs to each {{brand}} site and does not apply to your own website. Freight and your cost are never shown.
 
   - slug: how-it-works-deal-desk
     module: deals
