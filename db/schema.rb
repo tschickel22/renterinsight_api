@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.0].define(version: 2026_12_12_060000) do
+ActiveRecord::Schema[8.0].define(version: 2026_12_14_190000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
   enable_extension "vector"
@@ -7922,6 +7922,21 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_12_060000) do
     t.index ["serial_number"], name: "index_stock_balances_on_serial_number"
   end
 
+  create_table "storewide_sales", force: :cascade do |t|
+    t.bigint "company_id", null: false
+    t.boolean "active", default: false, null: false
+    t.string "discount_type", default: "% of Home Price", null: false
+    t.decimal "discount_value", precision: 10, scale: 2
+    t.date "starts_on"
+    t.date "ends_on"
+    t.string "label"
+    t.jsonb "makes", default: [], null: false
+    t.bigint "updated_by_id"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["company_id"], name: "index_storewide_sales_on_company_id", unique: true
+  end
+
   create_table "subscription_plan_modules", force: :cascade do |t|
     t.bigint "subscription_plan_id", null: false
     t.string "module_key", null: false
@@ -9011,6 +9026,7 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_12_060000) do
     t.string "building_code"
     t.date "special_discount_ends_on"
     t.date "special_discount_starts_on"
+    t.string "special_discount_source"
     t.decimal "surcharge_amount", precision: 15, scale: 2
     t.index ["body_style"], name: "index_vehicles_on_body_style"
     t.index ["catalog_plan_variant_id"], name: "index_vehicles_on_catalog_plan_variant_id"
@@ -10251,6 +10267,7 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_12_060000) do
   add_foreign_key "stock_balances", "companies"
   add_foreign_key "stock_balances", "locations"
   add_foreign_key "stock_balances", "parts"
+  add_foreign_key "storewide_sales", "companies"
   add_foreign_key "subscription_plan_modules", "subscription_plans"
   add_foreign_key "supplier_parts", "parts"
   add_foreign_key "suppliers", "companies"

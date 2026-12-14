@@ -60,7 +60,8 @@ module Truebuild
       return { amount: own.round(2), source: 'home', before_surcharge: false } if own.positive?
 
       if vehicle.catalog_plan_variant_id && (book = summary(vehicle))
-        return { amount: book[:retail], source: 'book', before_surcharge: book[:before_surcharge] }
+        # A sale on a home with no asking price comes off the marked-up price.
+        return { amount: vehicle.sale_price_off(book[:retail]) || book[:retail], source: 'book', before_surcharge: book[:before_surcharge] }
       end
 
       nil

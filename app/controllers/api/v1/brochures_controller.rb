@@ -909,7 +909,7 @@ module Api
         if company && vehicle.catalog_plan_variant_id
           @brochure_book_pricing ||= Truebuild::InventoryPricing.new(company)
           book = @brochure_book_pricing.public_summary(vehicle)
-          json.merge!(price: book[:retail].round(2), priceSource: 'price_book') if book
+          json.merge!(price: vehicle.sale_price_off(book[:retail]) || book[:retail].round(2), priceSource: 'price_book') if book
         end
         json
       rescue StandardError => e

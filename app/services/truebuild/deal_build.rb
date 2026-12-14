@@ -103,8 +103,7 @@ module Truebuild
     # live: true.
     def self.start(deal:, variant:, user: nil, vehicle: nil, design: nil, live: nil, label: nil)
       vehicle ||= deal.vehicle if deal.respond_to?(:vehicle) && deal.vehicle&.catalog_plan_variant_id == variant.id
-      terms = DealerCatalogTerm.effective(deal.company, variant.manufacturer_id)
-      discounts = DISCOUNTS.transform_values { |field| terms[field]&.to_f || 0.0 }.merge('other_amount' => 0.0)
+      discounts = { 'other_amount' => 0.0 }.merge(starting_discounts(deal.company, variant, vehicle))
       first = !deal.home_builds.exists?
       build = deal.company.deal_home_builds.create!(
         deal: deal, variant: variant, vehicle: vehicle, source: DealHomeBuild.source_for(vehicle), truebuild_design: design,
@@ -114,6 +113,19 @@ module Truebuild
       service = new(build).seed(design)
       service.make_live! if live && !first
       service
+    end
+
+    # The buyer discounts a home starts with: the dealer's terms for its maker,
+    # with a storewide sale in place of the terms' sale percent, so the sheet
+    # opens at what inventory and the website show.
+    def self.starting_discounts(company, variant, vehicle)
+      terms = DealerCatalogTerm.effective(company, variant.manufacturer_id)
+      discounts = DISCOUNTS.transform_values { |field| terms[field]&.to_f || 0.0 }
+      sale = StorewideSale.for_deal(company, variant: variant, vehicle: vehicle)
+      return discounts unless sale
+      return discounts.merge('sale_pct' => sale.discount_value.to_f) if sale.percent?
+
+      discounts.merge('sale_pct' => 0.0, 'other_amount' => sale.discount_value.to_f)
     end
 
     # Locked by a signed agreement, or out with the buyers for signature.
@@ -258,8 +270,7 @@ module Truebuild
               .each(&:destroy!)
         attrs = { variant: variant, vehicle: vehicle, source: DealHomeBuild.source_for(vehicle) }
         unless same_maker
-          terms = DealerCatalogTerm.effective(@build.company, variant.manufacturer_id)
-          attrs[:discounts] = @build.discounts.to_h.merge(DISCOUNTS.transform_values { |field| terms[field]&.to_f || 0.0 })
+          attrs[:discounts] = @build.discounts.to_h.merge(self.class.starting_discounts(@build.company, variant, vehicle))
         end
         @build.update!(attrs)
         @dealer_options = @upgrade_names = nil

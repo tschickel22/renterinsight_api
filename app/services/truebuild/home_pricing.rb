@@ -33,7 +33,7 @@ module Truebuild
         asking: asking,
         listed: listed,
         listed_from: list && (list[:source] == 'home' ? 'asking_price' : 'marked_up'),
-        sale: vehicle.sale_live? ? vehicle.discounted_price.to_f : nil,
+        sale: vehicle.sale_live? ? vehicle.discounted_price.to_f : (vehicle.sale_price_off(book[:retail]) if book && asking.nil?),
         on_price_list: book.present?,
         book_id: book&.dig(:book_id),
         # The price list row a "set it for every home of this model" choice saves to.
