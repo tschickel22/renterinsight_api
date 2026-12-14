@@ -142,11 +142,6 @@ class Public::InventoryController < ApplicationController
       )
     end
 
-    # Homes a buyer can design (TrueBuild): not built yet and linked to a model.
-    if ActiveModel::Type::Boolean.new.cast(params[:designable])
-      @vehicles = truebuild_reachable? ? Truebuild::BuyerCatalog.designable_homes(@company, @vehicles) : @vehicles.none
-    end
-
     # Vehicle filters
     @vehicles = where_make(@vehicles, params[:make]) if params[:make].present?
     # The series (Northern, 2026-12-14: Clayton Lewistown's Gem and Independence side by side).
@@ -173,7 +168,16 @@ class Public::InventoryController < ApplicationController
         search_term, search_term, search_term, search_term
       )
     end
-    
+
+    # Homes a buyer can design (TrueBuild): not built yet and linked to a model.
+    # Counted after every other filter, so the "Design your own" pill says how
+    # many of the homes found can be designed. Northern (2026-12-14): Gem
+    # Series found 6 homes and the pill still said 32, the whole lot's count.
+    designable_count = truebuild_reachable? ? Truebuild::BuyerCatalog.designable_homes(@company, @vehicles).count : 0
+    if ActiveModel::Type::Boolean.new.cast(params[:designable])
+      @vehicles = truebuild_reachable? ? Truebuild::BuyerCatalog.designable_homes(@company, @vehicles) : @vehicles.none
+    end
+
     # Sorting
     sort_by = params[:sort_by] || 'created_at'
     sort_order = params[:sort_order]&.downcase == 'asc' ? :asc : :desc
@@ -204,6 +208,7 @@ class Public::InventoryController < ApplicationController
       items: @vehicles.map { |v| vehicle_list_json(v) },
       meta: {
         total: total_count,
+        designable_count: designable_count,
         page: page,
         per_page: per_page,
         total_pages: total_pages,
