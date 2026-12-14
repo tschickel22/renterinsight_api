@@ -84,6 +84,7 @@ RSpec.describe 'Ledger integrity guards' do
     it 'does not post on its own' do
       deal = Deal.new(company: company, name: 'Sale')
       deal.save!(validate: false)
+      deal.update_columns(gl_posted: true, gl_posted_at: Time.current) # its invoice stays a draft until then
       inv = sent_invoice(deal_id: deal.id, source_type: 'Deal', source_id: deal.id)
 
       expect(Accounting::InvoicePostingService.new(inv).post!).to be_nil
