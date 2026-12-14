@@ -185,6 +185,11 @@ class Deal < ApplicationRecord
   # Ensure at least account or contact is present
   validate :account_or_contact_required
 
+  # People (owner, managers) are left out: a platform admin can own a dealer's deal.
+  include LinksOwnRecords
+  links_own_records vehicle: 'home', contact: 'contact', account: 'account', source: 'source',
+                    lender: 'lender', territory: 'territory', commission_plan: 'commission plan'
+
   # The co-applicant is now settable from the deal page (not just at conversion),
   # so guard the three ways a picker can go wrong: another tenant's contact, the
   # primary applicant listed as their own co-applicant, or someone who isn't on
