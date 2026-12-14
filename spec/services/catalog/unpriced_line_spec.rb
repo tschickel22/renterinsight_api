@@ -45,7 +45,7 @@ RSpec.describe Catalog::UnpricedLine do
     s3 = instance_double(S3UploadService, bucket_name: 'assets', region: 'us-west-2', s3_client: double(put_object: true))
     allow(S3UploadService).to receive(:new).and_return(s3)
     result = described_class.load!(JSON.parse(File.read(Rails.root.join('db/catalog_specs/clayton_lewistown_line.json'))))
-    expect(result).to include(models: 40, options: 59)
+    expect(result).to include(models: 40, options: 61)
     expect(result[:factory]).to have_attributes(name: 'Lewistown', code: 'LEWISTOWN', state: 'PA')
     tigers_eye = CatalogPlanVariant.find_by(model_number: '56GEM16703AH')
     expect(tigers_eye).to have_attributes(series: 'Gem Series', width_ft: 16, length_ft: 70, beds: 3)
@@ -53,16 +53,18 @@ RSpec.describe Catalog::UnpricedLine do
     expect(CatalogPlanVariant.find_by(model_number: '56IND28544AH')).to have_attributes(series: 'Independence Series', beds: 4)
   end
 
-  it 'Lewistown Independence: offers only Flint or Clay siding and white or black shutters, from the Gem decor' do
+  it 'Lewistown Independence: one exterior choice, Flint with white shutters or Clay with black, from the Gem decor' do
     s3 = instance_double(S3UploadService, bucket_name: 'assets', region: 'us-west-2', s3_client: double(put_object: true))
     allow(S3UploadService).to receive(:new).and_return(s3)
     result = described_class.load!(JSON.parse(File.read(Rails.root.join('db/catalog_specs/clayton_lewistown_line.json'))))
     offered = ->(number) { Truebuild::OptionSource.offered(result[:book], CatalogPlanVariant.find_by(model_number: number)) }
     independence = offered.call('56IND28544AH').map { |op| [op.option.metadata['color_set'], op.option.name] }
-    expect(independence).to contain_exactly(%w[Siding Flint], %w[Siding Clay], %w[Shutters White], %w[Shutters Black])
-    # Gem keeps its whole book, Flint and Clay included, and they share one sample each.
-    expect(offered.call('56GEM16703AH').size).to eq(59)
-    expect(CatalogSwatch.where(manufacturer: result[:manufacturer], set_name: 'Siding', name: %w[Flint Clay]).count).to eq(2)
+    expect(independence).to contain_exactly(['Exterior Package', 'Flint siding, white shutters'],
+                                            ['Exterior Package', 'Clay siding, black shutters'])
+    # Gem keeps its whole book and never sees the packages.
+    gem = offered.call('56GEM16703AH').map { |op| op.option.metadata['color_set'] }
+    expect(gem.size).to eq(59)
+    expect(gem).not_to include('Exterior Package')
   end
 
   it 'loads models and finishes with no prices, offers them to a dealer without pricing, and links feed homes by name' do
