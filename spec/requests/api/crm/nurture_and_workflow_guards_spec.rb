@@ -157,5 +157,24 @@ RSpec.describe 'Nurture and workflow guards', :mcp, type: :request do
       expect(response).to have_http_status(:unprocessable_entity)
       expect(paused.reload.status).to eq('paused')
     end
+
+    it 'sends a test to the signed-in person, never to an address in the request, and only with update permission' do
+      lead
+      live = company.workflow_rules.create!(
+        name: 'Hello', entity_type: 'Lead', status: 'active', trigger: { 'event_type' => 'lead.created' },
+        steps: { 'nodes' => [{ 'id' => 's', 'type' => 'send_email',
+                               'config' => { 'to' => '{{entity.email}}', 'subject' => 'Hi', 'body' => 'Hi' } }], 'edges' => [] }
+      )
+      allow(CommunicationService).to receive(:send_email).and_return({ success: true })
+      body = { step_id: 's', to: 'someone@else.com' }.to_json
+
+      post "/api/v1/workflow_rules/#{live.id}/send_test", params: body, headers: json_headers(admin)
+      expect(response.parsed_body['sent_to']).to eq(admin.email)
+      expect(CommunicationService).to have_received(:send_email).with(hash_including(to: admin.email)).once
+
+      viewer = connector_user(company, { 'workflow_automation' => %w[read] }, connector: nil)
+      post "/api/v1/workflow_rules/#{live.id}/send_test", params: body, headers: json_headers(viewer)
+      expect(response).to have_http_status(:forbidden)
+    end
   end
 end

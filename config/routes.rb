@@ -730,6 +730,7 @@ Rails.application.routes.draw do
           post :archive
           post :validate
           post :preview
+          post :send_test
           get  :runs
         end
       end

@@ -5,11 +5,11 @@ module Api
       include ModuleAccessRequired
       before_action :set_company_scope
       require_any_module! 'management.workflows', 'marketing.automation'
-      before_action :set_rule, only: [:show, :update, :destroy, :activate, :pause, :resume, :archive, :validate, :runs, :preview]
+      before_action :set_rule, only: [:show, :update, :destroy, :activate, :pause, :resume, :archive, :validate, :runs, :preview, :send_test]
       rbac_resource :workflow_automation,
         read_actions: [:index, :show, :runs, :validate, :preview, :preview_unsaved],
         create_actions: [:create, :ai_generate, :ai_accept, :ai_refine],
-        update_actions: [:update, :activate, :pause, :resume, :archive],
+        update_actions: [:update, :activate, :pause, :resume, :archive, :send_test],
         delete_actions: [:destroy]
 
       def index
@@ -140,6 +140,21 @@ module Api
       def preview
         result = WorkflowPreviewService.preview(@rule, company: @company)
         render json: result
+      end
+
+      # POST /api/v1/workflow_rules/:id/send_test
+      #
+      # Sends one email or text step, filled in from a real record, to the person
+      # asking and nobody else. The address is never taken from the request.
+      # original_user, so a platform admin viewing as a dealer's employee gets it
+      # themselves rather than sending it to that employee.
+      def send_test
+        result = WorkflowTestSend.new(@rule, company: @company, user: original_user).call(params[:step_id])
+        if result[:success]
+          render json: { sent_to: result[:sent_to], sample_label: result[:sample_label] }
+        else
+          render json: { error: result[:error] }, status: :unprocessable_entity
+        end
       end
 
       # POST /api/v1/workflow_rules/preview (collection — unsaved rule)

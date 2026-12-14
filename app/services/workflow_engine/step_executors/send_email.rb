@@ -31,6 +31,12 @@ module WorkflowEngine
           Rails.logger.info "[SendEmail] 'to' was blank, using live owner email: #{to}"
         end
 
+        # CC was saved on the step but never sent. Blank tags and the main
+        # recipient are dropped, so a blank 'to' that fell back to the owner
+        # does not also copy them.
+        copies = { cc: copy_list(config['cc'], except: [to]) }
+        copies[:bcc] = copy_list(config['bcc'], except: [to, *copies[:cc].to_s.split(', ')])
+
         Rails.logger.info "[SendEmail] run=#{@run.id} step=#{@step['id']} to=#{to}"
 
         comm = nil
@@ -41,7 +47,8 @@ module WorkflowEngine
             subject: subject,
             body: body,
             user: sending_user,
-            metadata: { workflow_run_id: @run.id, step_id: @step['id'] }
+            metadata: { workflow_run_id: @run.id, step_id: @step['id'] },
+            **copies.compact
           )
           comm = result if result.is_a?(Communication)
           comm ||= Communication.where(communicable: @run.entity, direction: 'outbound', channel: 'email')
@@ -87,6 +94,18 @@ module WorkflowEngine
         end
 
         { status: 'success', output: { to: to, communication_id: comm&.id }, next_step_id: next_step_from_edges, wait: nil, error: {} }
+      end
+
+      private
+
+      # "a@x.com, b@x.com" from a CC or BCC setting (text or a list), or nil.
+      def copy_list(setting, except: [])
+        seen = except.map { |address| address.to_s.strip.downcase }
+        Array(setting).flat_map { |entry| resolve_variables(entry.to_s).split(',') }
+                      .map(&:strip)
+                      .select { |address| address.match?(URI::MailTo::EMAIL_REGEXP) }
+                      .reject { |address| seen.include?(address.downcase) }
+                      .uniq(&:downcase).join(', ').presence
       end
     end
   end

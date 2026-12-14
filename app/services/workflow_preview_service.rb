@@ -22,6 +22,15 @@ class WorkflowPreviewService
     @sample_limit = [sample_limit.to_i, SAMPLE_LIMIT_CAP].min
   end
 
+  # The newest record the rule matches today, used to fill in the preview and
+  # any test send. nil when nothing matches.
+  def sample_record
+    klass = resolve_entity_class
+    return unless klass
+
+    filter_by_conditions(apply_trigger_filter(build_base_scope(klass))).reorder(created_at: :desc, id: :desc).first
+  end
+
   def preview
     klass = resolve_entity_class
     return error_result("Unknown entity_type: #{@rule.entity_type}") unless klass
@@ -34,6 +43,7 @@ class WorkflowPreviewService
 
     matched_count    = matched.limit(COUNT_CAP).count
     sample_entities  = build_samples(matched, klass)
+    load_sample(matched)
     action_sims      = simulate_actions(matched_count)
     warnings         = collect_warnings(matched_count)
 
@@ -41,10 +51,25 @@ class WorkflowPreviewService
       matched_count:      matched_count,
       total_count:        total_count,
       entity_type:        @rule.entity_type,
+      status:             @rule.status,
+      trigger_event:      (@rule.trigger || {})['event_type'],
+      sample_label:       @sample && entity_label(@sample),
       sample_entities:    sample_entities,
       action_simulations: action_sims,
       warnings:           warnings
     }
+  end
+
+  def entity_label(record)
+    if record.respond_to?(:full_name) && record.full_name.present?
+      record.full_name
+    elsif record.respond_to?(:name) && record.name.present?
+      record.name
+    elsif record.respond_to?(:email)
+      record.email
+    else
+      "##{record.id}"
+    end
   end
 
   private
@@ -102,7 +127,7 @@ class WorkflowPreviewService
   end
 
   def build_samples(matched_scope, klass)
-    records = matched_scope.limit(@sample_limit).to_a
+    records = matched_scope.reorder(created_at: :desc, id: :desc).limit(@sample_limit).to_a
     condition_fields = extract_condition_fields
 
     records.map do |record|
@@ -115,18 +140,6 @@ class WorkflowPreviewService
         label:      entity_label(record),
         attributes: attrs
       }
-    end
-  end
-
-  def entity_label(record)
-    if record.respond_to?(:full_name) && record.full_name.present?
-      record.full_name
-    elsif record.respond_to?(:name) && record.name.present?
-      record.name
-    elsif record.respond_to?(:email)
-      record.email
-    else
-      "##{record.id}"
     end
   end
 
@@ -150,6 +163,66 @@ class WorkflowPreviewService
     end
   end
 
+  # --------------- Filled in with a real record ---------------
+
+  # Only known once something has happened, so an empty one here is not a fault.
+  RUN_TIME_TAGS = /\A(trigger|activity|reply|reply_received|params)\b/
+
+  # Saved rules only: an unsaved one can be previewed by anyone who can read
+  # workflows, and filling it in would show them any field they cared to type.
+  def load_sample(matched)
+    return unless @rule.persisted?
+
+    @sample = matched.reorder(created_at: :desc, id: :desc).first
+    return unless @sample
+
+    @variables = WorkflowEngine.variables_for(@sample, parameters: @rule.parameters)
+    @reached = steps_reached
+  end
+
+  def fill_in(config)
+    filled = config.transform_values do |value|
+      value.is_a?(String) ? WorkflowEngine::VariableResolver.resolve(value, @variables) : value
+    end
+    blank = config.values.grep(String)
+                  .flat_map { |value| WorkflowEngine::VariableResolver.blank_tags(value, @variables) }
+                  .uniq.grep_v(RUN_TIME_TAGS)
+    [filled, blank]
+  end
+
+  # Step ids this record would go through. A branch takes the side the record
+  # falls on today; waits and approvals could go either way, so both count.
+  def steps_reached
+    nodes = ((@rule.steps || {})['nodes'] || []).index_by { |node| node['id'] }
+    edges = (@rule.steps || {})['edges'] || []
+    queue = [nodes.keys.first]
+    reached = Set.new
+    while (id = queue.shift)
+      node = nodes[id]
+      next if node.nil? || !reached.add?(id)
+
+      config = node['config'] || {}
+      case node['type']
+      when 'branch'
+        queue << config[branch_passes?(config) ? 'on_true_branch' : 'on_false_branch']
+      when 'wait_for_reply', 'require_approval'
+        queue.concat(config.select { |key, _| key.to_s.end_with?('_branch') }.values)
+        queue.concat(edges.select { |edge| edge['source'] == id }.pluck('target'))
+      else
+        queue << edges.find { |edge| edge['source'] == id }&.dig('target')
+      end
+      queue.compact!
+    end
+    reached
+  end
+
+  def branch_passes?(config)
+    WorkflowEngine::ConditionEvaluator.evaluate(
+      config['condition_structured'].presence || config['condition'],
+      { 'entity' => @sample, 'entity_hash' => @variables['entity'], 'variables' => @variables, 'trigger' => {} }
+    )
+  end
+
   # --------------- Action simulation (zero side effects) ---------------
 
   def simulate_actions(matched_count)
@@ -161,7 +234,12 @@ class WorkflowPreviewService
       next unless sim
       # Include the raw step config so the frontend can render rich previews
       # (email body HTML, SMS text, activity details, etc.)
+      sim[:step_id] = step['id']
       sim[:step_config] = config.except('_canvas_position', '_canvas_size')
+      if @variables
+        sim[:filled_config], sim[:blank_tags] = fill_in(sim[:step_config])
+        sim[:reached] = @reached.include?(step['id'])
+      end
       sim
     end
   end
