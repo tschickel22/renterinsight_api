@@ -23,17 +23,24 @@ module Deals
     end
 
     def add(lines)
-      rows = Array(lines).map { |line| line.to_h.symbolize_keys }.reject { |row| blank_row?(row) }
+      rows = attributes_of(lines)
       return if rows.empty?
-      raise QuickStart::Problem, "A quick deal takes up to #{MAX_LINES} extra items." if rows.size > MAX_LINES
 
-      state = Tax::DealTax.taxing_state(@deal)
-      rows.each { |row| @deal.deal_products.create!(attributes_for(row, state)) }
+      rows.each { |attrs| @deal.deal_products.create!(attrs) }
 
       # As a save on the deal page does: the state's home sale tax rules, then
       # the contract total.
       Tax::DealLines.new(@deal.reload).apply!
       Deals::ContractTotals.refresh!(@deal.reload)
+    end
+
+    # The lines, unsaved. Quick Deal's tax figure is worked out from the same ones.
+    def attributes_of(lines)
+      rows = Array(lines).map { |line| line.to_h.symbolize_keys }.reject { |row| blank_row?(row) }
+      raise QuickStart::Problem, "A quick deal takes up to #{MAX_LINES} extra items." if rows.size > MAX_LINES
+
+      state = Tax::DealTax.taxing_state(@deal)
+      rows.map { |row| attributes_for(row, state) }
     end
 
     private

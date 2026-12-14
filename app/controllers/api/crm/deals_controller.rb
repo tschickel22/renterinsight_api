@@ -145,7 +145,7 @@ module Api
       # Quick Deal (Tom, 2026-12-14). Never includes company_id: the account,
       # contact and deal are all built through @company.
       QUICK_START_PERSON = %i[first_name last_name email phone street city state zip country].freeze
-      QUICK_START_DEAL = %i[name stage vehicle_id value down_payment expected_close_date source_id
+      QUICK_START_DEAL = %i[name stage vehicle_id value down_payment trade_allowance trade_payoff expected_close_date source_id
                             delivery_street delivery_city delivery_state delivery_zip].freeze
 
       # What to do about someone already here (Deals::QuickStart).
@@ -166,14 +166,7 @@ module Api
         deal_attrs = params[:deal].present? ? params.require(:deal).permit(*QUICK_START_DEAL) : {}
         lines = params.permit(lines: Deals::ExtraLines::KEYS)[:lines] || []
 
-        # Same location rule as #create: the selector, else a location-limited
-        # user's first location. Without one they could not see their own deal.
-        location_id = Current.location_id.presence
-        if location_id.nil? && current_user.uses_rbac? && !current_user.effective_admin?
-          location_id = permission_service.accessible_location_ids.first
-        end
-
-        starter = Deals::QuickStart.new(company: @company, user: current_user, location_id: location_id)
+        starter = Deals::QuickStart.new(company: @company, user: current_user, location_id: quick_start_location_id)
         result = ActiveRecord::Base.transaction do
           starter.call(buyer: buyer, co_buyer: co_buyer, deal: deal_attrs, lines: lines,
                        buyer_match: params.permit(buyer_match: QUICK_START_MATCH)[:buyer_match],
@@ -214,6 +207,21 @@ module Api
         people = Deals::WalkInPeople.new(company: @company, user: current_user)
         found = params[:search].present? ? people.search(params[:search]) : people.matching(email: params[:email], phone: params[:phone])
         render json: { people: found.map { |p| people.as_json_for(p) } }
+      end
+
+      # POST /api/crm/deals/quick_start_tax
+      #   buyer: { state, zip }, deal: { ...deal }, lines: [...]
+      # The sales tax and total this Quick Deal would save with. Saves nothing.
+      def quick_start_tax
+        return unless authorize_action!('deals', 'create')
+
+        render json: Deals::QuickStartTax.new(company: @company, location_id: quick_start_location_id).call(
+          buyer: params.permit(buyer: %i[state zip])[:buyer] || {},
+          deal: params.permit(deal: QUICK_START_DEAL)[:deal] || {},
+          lines: params.permit(lines: Deals::ExtraLines::KEYS)[:lines] || []
+        )
+      rescue Deals::QuickStart::Problem => e
+        render json: { error: e.message }, status: :unprocessable_entity
       end
 
       # GET /api/crm/deals/by_stage
@@ -801,6 +809,14 @@ module Api
       end
 
       private
+
+      # Same location rule as #create: the selector, else a location-limited user's
+      # first location. Without one they could not see their own quick deal.
+      def quick_start_location_id
+        return Current.location_id if Current.location_id.present?
+
+        permission_service.accessible_location_ids.first if current_user.uses_rbac? && !current_user.effective_admin?
+      end
 
       # Trade and payments print on the contract. Once it is signed or out for
       # signature they change with the sheet, which says how; a save that leaves
