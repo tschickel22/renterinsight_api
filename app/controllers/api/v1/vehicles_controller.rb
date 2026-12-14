@@ -1900,6 +1900,7 @@ module Api
           discountedPrice: :discounted_price,
           specialDiscountEndsOn: :special_discount_ends_on,
           specialDiscountStartsOn: :special_discount_starts_on,
+          useStorewideSale: :use_storewide_sale,
           # Custom field values (Page Layout Editor)
           customFieldValues: :custom_field_values,
           # MH Standard Columns
@@ -1961,6 +1962,7 @@ module Api
           :floor_plan_accrued_interest, :days_on_floor_plan, :floor_plan_curtailed_at,
           # Special Discount
           :special_discount_enabled, :discount_type, :discount_value, :discounted_price, :special_discount_ends_on, :special_discount_starts_on,
+          :use_storewide_sale, # true: drop this home's own sale and follow the storewide one
           # RV fields
           :body_style, :fuel_type, :transmission, :mileage_unit,
           :exterior_color, :interior_color, :vehicle_interior_type,
@@ -2065,6 +2067,7 @@ module Api
           :floor_plan_accrued_interest, :days_on_floor_plan, :floor_plan_curtailed_at,
           # Special Discount
           :special_discount_enabled, :discount_type, :discount_value, :discounted_price, :special_discount_ends_on, :special_discount_starts_on,
+          :use_storewide_sale, # true: drop this home's own sale and follow the storewide one
           # Location ID and address override
           :location_id,
           :use_location_address,
@@ -2191,6 +2194,8 @@ module Api
           discountedPrice: vehicle.respond_to?(:discounted_price) ? vehicle.discounted_price&.to_f : nil,
           specialDiscountEndsOn: vehicle.special_discount_ends_on&.iso8601,
           specialDiscountStartsOn: vehicle.special_discount_starts_on&.iso8601,
+          # 'storewide', 'home' or 'excluded' (StorewideSale); null for no sale.
+          specialDiscountSource: vehicle.special_discount_source,
           listingUrl: vehicle.listing_url,
           sellerName: vehicle.seller_name,
           sellerPhone: vehicle.seller_phone,
@@ -2441,6 +2446,15 @@ module Api
           json[:pricingSummary] = Truebuild::HomePricing.new(@company, inventory_pricing: inventory_pricing)
                                                         .for(vehicle, include_cost: can_see_inventory_cost?)
                                                         .merge(can_change_pricing: !!can?('company_settings', 'update'))
+          # The storewide sale this home has or could have, and the websites it is
+          # featured on, so a sale changed here says where it shows.
+          storewide = @company.storewide_sale
+          json[:storewideSale] = (if storewide&.running? && storewide.covers_make?(vehicle.make)
+                                    { discount_type: storewide.discount_type, discount_value: storewide.discount_value.to_f,
+                                      label: storewide.label, starts_on: storewide.starts_on&.iso8601, ends_on: storewide.ends_on&.iso8601 }
+                                  end)
+          json[:featuredOn] = vehicle.website_featured_homes.joins(:website).where(websites: { company_id: @company.id, is_deleted: [false, nil] })
+                                     .includes(:website).map { |f| { website_id: f.website_id, name: f.website.name, show_sale: f.show_sale } }
           json[:deals] = vehicle.deals.active.map { |d| deal_summary(d) }
           json[:quotes] = vehicle.quotes.active.map { |q| quote_summary(q) }
 

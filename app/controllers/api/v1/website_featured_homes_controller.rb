@@ -27,6 +27,18 @@ class Api::V1::WebsiteFeaturedHomesController < ApplicationController
     render json: index_json
   end
 
+  # GET /api/v1/websites/:website_id/featured_homes/candidate?vehicle_id=
+  # A home about to be picked, with the price and sale inventory holds, so the
+  # dealer sees its sale before saving rather than after.
+  def candidate
+    return unless authorize_action!('websites', 'read')
+
+    vehicle = @company.vehicles.where(is_deleted: [false, nil]).find(params[:vehicle_id])
+    render json: { vehicle: vehicle_json(vehicle) }
+  rescue ActiveRecord::RecordNotFound
+    render json: { error: 'Home not found' }, status: :not_found
+  end
+
   # PUT /api/v1/websites/:website_id/featured_homes
   # Params: featured_homes: [{ vehicle_id, title, description }, ...] in display order
   #         settings: { display_count, rotation } (optional; off | visit | day | week)
@@ -77,7 +89,7 @@ class Api::V1::WebsiteFeaturedHomesController < ApplicationController
   private
 
   PRICING_FIELDS = %w[msrp special_discount_enabled discount_type discount_value
-                      special_discount_starts_on special_discount_ends_on overlay_text].freeze
+                      special_discount_starts_on special_discount_ends_on overlay_text use_storewide_sale].freeze
 
   # Only the fields sent are changed. Blank dates clear (an open-ended sale).
   def pricing_attributes(raw)
@@ -121,34 +133,56 @@ class Api::V1::WebsiteFeaturedHomesController < ApplicationController
       title: featured.title,
       description: featured.description,
       show_sale: featured.show_sale,
-      vehicle: {
-        id: vehicle.id,
-        display_name: [vehicle.year, vehicle.make, vehicle.model].compact.join(' '),
-        stock_number: vehicle.stock_number,
-        status: vehicle.status,
-        is_deleted: vehicle.is_deleted,
-        bedrooms: vehicle.bedrooms,
-        bathrooms: vehicle.bathrooms&.to_f,
-        square_feet: vehicle.square_feet,
-        sale_price: vehicle.sale_price&.to_f,
-        description: vehicle.description,
-        # The home's pricing and sale, as inventory holds them.
-        pricing: {
-          msrp: vehicle.msrp&.to_f,
-          package_total: vehicle.inventory_packages.select(&:include_in_total).sum { |p| p.price.to_f },
-          special_discount_enabled: !!vehicle.special_discount_enabled,
-          discount_type: vehicle.discount_type,
-          discount_value: vehicle.discount_value&.to_f,
-          discounted_price: vehicle.discounted_price&.to_f,
-          special_discount_starts_on: vehicle.special_discount_starts_on&.iso8601,
-          special_discount_ends_on: vehicle.special_discount_ends_on&.iso8601,
-          overlay_text: vehicle.overlay_text
-        },
-        # What the site would show for the sale today (nil: not running).
-        sale_now: WebsiteFeaturedHome.sale_json(vehicle),
-        primary_image_url: first_image_url(vehicle.images)
-      }
+      vehicle: vehicle_json(vehicle)
     }
+  end
+
+  def vehicle_json(vehicle)
+    book_price = WebsiteFeaturedHome.book_price(vehicle, inventory_pricing)
+    {
+      id: vehicle.id,
+      display_name: [vehicle.year, vehicle.make, vehicle.model].compact.join(' '),
+      stock_number: vehicle.stock_number,
+      status: vehicle.status,
+      is_deleted: vehicle.is_deleted,
+      bedrooms: vehicle.bedrooms,
+      bathrooms: vehicle.bathrooms&.to_f,
+      square_feet: vehicle.square_feet,
+      sale_price: vehicle.sale_price&.to_f,
+      description: vehicle.description,
+      # The home's pricing and sale, as inventory holds them.
+      pricing: {
+        msrp: vehicle.msrp&.to_f,
+        # With no asking price typed, the price book's price, which a sale comes off.
+        book_price: book_price,
+        package_total: vehicle.inventory_packages.select(&:include_in_total).sum { |p| p.price.to_f },
+        special_discount_enabled: !!vehicle.special_discount_enabled,
+        discount_type: vehicle.discount_type,
+        discount_value: vehicle.discount_value&.to_f,
+        discounted_price: vehicle.discounted_price&.to_f,
+        special_discount_starts_on: vehicle.special_discount_starts_on&.iso8601,
+        special_discount_ends_on: vehicle.special_discount_ends_on&.iso8601,
+        overlay_text: vehicle.overlay_text,
+        special_discount_source: vehicle.special_discount_source,
+        storewide_sale: storewide_json(vehicle)
+      },
+      # What the site would show for the sale today (nil: not running).
+      sale_now: WebsiteFeaturedHome.sale_json(vehicle, pricing: inventory_pricing),
+      primary_image_url: first_image_url(vehicle.images)
+    }
+  end
+
+  def inventory_pricing
+    @inventory_pricing ||= Truebuild::InventoryPricing.new(@company)
+  end
+
+  # The storewide sale this home has, or would have without a sale of its own.
+  def storewide_json(vehicle)
+    sale = @company.storewide_sale
+    return nil unless sale&.running? && sale.covers_make?(vehicle.make)
+
+    { discount_type: sale.discount_type, discount_value: sale.discount_value.to_f, label: sale.label,
+      starts_on: sale.starts_on&.iso8601, ends_on: sale.ends_on&.iso8601 }
   end
 
   def first_image_url(images)

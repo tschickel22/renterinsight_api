@@ -172,6 +172,7 @@ class Company < ApplicationRecord
 
   # TrueBuild: this dealer's layer over the platform catalog
   has_many :dealer_catalog_terms, dependent: :destroy
+  has_one :storewide_sale, dependent: :destroy
   has_many :dealer_markup_rules, dependent: :destroy
   has_many :dealer_surcharge_rules, dependent: :destroy
   has_many :dealer_price_book_adoptions, dependent: :destroy

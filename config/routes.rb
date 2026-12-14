@@ -342,6 +342,8 @@ Rails.application.routes.draw do
         end
       end
       resources :import_templates, only: %i[index show create update destroy]
+      # One sale over every home for sale, or chosen builders
+      resource :storewide_sale, only: %i[show update], controller: 'storewide_sales'
       # TrueBuild: this dealer's pricing layer over the platform catalog
       get    'truebuild_pricing', to: 'truebuild_pricing#show'
       put    'truebuild_pricing/terms', to: 'truebuild_pricing#update_terms'
@@ -1184,6 +1186,7 @@ Rails.application.routes.draw do
         
         # Featured Homes picked for this site (whole list read + replaced at once)
         get 'featured_homes', to: 'website_featured_homes#index'
+        get 'featured_homes/candidate', to: 'website_featured_homes#candidate'
         put 'featured_homes', to: 'website_featured_homes#replace'
 
         # Find the dealer's Google listing for the reviews section

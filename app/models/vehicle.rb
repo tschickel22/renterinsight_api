@@ -272,6 +272,9 @@ class Vehicle < ApplicationRecord
     update!(is_deleted: false, deleted_at: nil)
   end
 
+  # Whose sale this is: the storewide one, the home's own, or neither. Before
+  # the price is worked out from it.
+  before_save :settle_storewide_sale
   # Auto-compute discounted sale price when discount fields change
   before_save :compute_discounted_price
   # A home going onto floor plan by any route (the edit form, the floor plan
@@ -406,7 +409,56 @@ class Vehicle < ApplicationRecord
 
     return base.round(2) if discount_type == '% of Home Price'
 
-    (base + inventory_packages.where(include_in_total: true).sum(:price).to_f).round(2)
+    packages = if inventory_packages.loaded?
+                 inventory_packages.select(&:include_in_total).sum { |p| p.price.to_f }
+               else
+                 inventory_packages.where(include_in_total: true).sum(:price).to_f
+               end
+    (base + packages).round(2)
+  end
+
+  # This home's sale taken off a price it does not hold itself: the price
+  # book's, for a home with no asking price typed. Nil when no sale runs today
+  # or it would leave nothing.
+  def sale_price_off(price, today = nil)
+    return nil unless special_discount_enabled && discount_value.to_f.positive? && price.to_f.positive?
+    return nil if sale_not_started?(today) || sale_expired?(today)
+
+    now = discount_type == '$ Flat Amount' ? price.to_f - discount_value.to_f : price.to_f * (1 - (discount_value.to_f / 100))
+    now.positive? && now < price.to_f ? now.round(2) : nil
+  end
+
+  # ---- The storewide sale (StorewideSale) on this home ----
+
+  SALE_FIELDS = %w[special_discount_enabled discount_type discount_value special_discount_starts_on special_discount_ends_on].freeze
+
+  # StorewideSale#apply! has already decided; do not decide again on save.
+  attr_accessor :settling_storewide_sale
+
+  # Set true to drop the home's own sale, or its place outside the storewide
+  # sale, and follow the storewide sale again.
+  def use_storewide_sale=(value)
+    return unless ActiveModel::Type::Boolean.new.cast(value)
+
+    leave_storewide_sale
+    self.special_discount_source = nil
+  end
+
+  def join_storewide_sale(sale)
+    # An older home holds its asking price in sale_price alone, which the sale
+    # is about to use.
+    self.msrp = sale_price if msrp.to_f.zero? && sale_price.to_f.positive? && !special_discount_enabled
+    assign_attributes(special_discount_source: 'storewide', special_discount_enabled: true,
+                      discount_type: sale.discount_type, discount_value: sale.discount_value,
+                      special_discount_starts_on: sale.starts_on, special_discount_ends_on: sale.ends_on)
+  end
+
+  def leave_storewide_sale
+    self.special_discount_source = nil if special_discount_source == 'storewide'
+    return unless special_discount_enabled
+
+    assign_attributes(special_discount_enabled: false, discount_type: nil, discount_value: nil,
+                      special_discount_starts_on: nil, special_discount_ends_on: nil)
   end
 
   # Every sale past its end date turns off, as if a rep turned it off: the
@@ -416,7 +468,14 @@ class Vehicle < ApplicationRecord
     where(special_discount_enabled: true).where('special_discount_ends_on < ?', Date.current + 1).includes(:company).find_each do |v|
       next unless v.sale_expired?
 
-      v.special_discount_enabled = false
+      # Its own sale ran out by date, which is not someone taking the home off
+      # sale: a storewide sale still running has it from here.
+      if v.special_discount_source == 'storewide' || v.company&.storewide_sale&.running?
+        v.use_storewide_sale = true
+      else
+        v.special_discount_enabled = false
+        v.special_discount_source = nil
+      end
       v.save(validate: false)
       ended += 1
     end
@@ -716,6 +775,34 @@ class Vehicle < ApplicationRecord
     self.inventory_id = "#{prefix}-#{timestamp}-#{random}"
   end
 
+  # Works out whose sale the discount fields hold as the home is saved, from
+  # any screen: the Pricing tab, Edit Home, Featured Homes, an import.
+  #
+  #   storewide, fields changed   -> the home's own sale now
+  #   turned off while one runs   -> excluded: someone took this home off sale
+  #   no sale, and one covers it  -> joins (a new home, a builder corrected)
+  def settle_storewide_sale
+    return if settling_storewide_sale || company.nil?
+
+    sale = company.storewide_sale
+    if special_discount_enabled
+      if special_discount_source != 'storewide'
+        self.special_discount_source = 'home'
+      elsif (changed & SALE_FIELDS).any? && !sale&.same_as?(self)
+        self.special_discount_source = 'home'
+      elsif status.in?(StorewideSale::FOR_SALE_STATUSES) && (will_save_change_to_status? || will_save_change_to_make?)
+        # Back for sale after a deal fell through, or its builder corrected.
+        sale&.covers?(self) ? join_storewide_sale(sale) : leave_storewide_sale
+      end
+      return
+    end
+
+    if special_discount_source.in?(%w[storewide home])
+      self.special_discount_source = sale&.covers?(self) ? 'excluded' : nil
+    end
+    join_storewide_sale(sale) if special_discount_source.nil? && sale&.covers?(self)
+  end
+
   # Compute discounted price and auto-write to sale_price for marketing views
   def compute_discounted_price
     return unless respond_to?(:special_discount_enabled)
@@ -724,7 +811,9 @@ class Vehicle < ApplicationRecord
     unless special_discount_enabled
       self.discounted_price = nil
       if special_discount_enabled_changed?
-        self.sale_price = nil
+        # A storewide sale ends over the whole lot at once: each home goes back
+        # to its asking price in both columns, as it was before.
+        self.sale_price = special_discount_source_was == 'storewide' && msrp.to_f.positive? ? msrp : nil
       elsif msrp_changed? && msrp.to_f.positive? && sale_price.present? && !sale_price_changed?
         # No discount running: the sale price is the asking price. Keep the
         # older sale_price column in step, or screens that read it first (deal
@@ -742,7 +831,15 @@ class Vehicle < ApplicationRecord
     return if discount_type.blank? || discount_value.blank? || discount_value.to_f <= 0
 
     base = msrp.to_f
-    return if base <= 0
+    if base <= 0
+      # Priced from the price book: the sale is worked out live off that price.
+      # A figure left from an asking price since cleared would still show.
+      if msrp_changed? && discounted_price.present?
+        self.discounted_price = nil
+        self.sale_price = nil unless sale_price_changed?
+      end
+      return
+    end
 
     # Calculate total home price (base + included packages)
     package_total = inventory_packages.where(include_in_total: true).sum(:price).to_f

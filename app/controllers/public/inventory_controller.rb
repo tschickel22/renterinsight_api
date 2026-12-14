@@ -264,7 +264,7 @@ class Public::InventoryController < ApplicationController
         # Only when the dealer turned on this home's sale for the site and the
         # sale is running today. Shown even on a site with pricing hidden: the
         # switch on this one home is the dealer saying to show it.
-        featured_sale: (pick&.show_sale ? WebsiteFeaturedHome.sale_json(vehicle) : nil)
+        featured_sale: (pick&.show_sale ? WebsiteFeaturedHome.sale_json(vehicle, pricing: public_price.inventory_pricing) : nil)
       )
     end
 
@@ -969,6 +969,8 @@ class Public::InventoryController < ApplicationController
       # can take the sale down on that date between pulls.
       base_price: (vehicle.msrp.to_f.round(2) if shown && vehicle.msrp.to_f.positive?),
       on_sale: sale.present? && vehicle.special_discount_enabled == true,
+      # The price to cross out beside the sale price, while a sale runs.
+      price_before_sale: (public_price.price_before_sale(vehicle) if sale),
       sale_ends_on: (vehicle.special_discount_ends_on&.iso8601 if sale && vehicle.special_discount_enabled),
       rent_price: (vehicle.rent_price&.to_f&.round(2) if shown),
       

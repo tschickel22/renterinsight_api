@@ -94,8 +94,17 @@ module Websites
         book: book && { book_id: book[:book_id], model_number: book[:model_number] },
         # What the public site sends for this home when prices show.
         public_price: shown_price && { amount: shown_price[:amount], type: shown_price[:type], source: shown_price[:source] },
-        featured_sale: featured_sale
+        featured_sale: featured_sale,
+        # A sale running now, from the storewide sale or the home's own, and
+        # whether someone took this home out of the storewide sale.
+        sale: sale_for(vehicle),
+        sale_source: vehicle.special_discount_source
       }
+    end
+
+    def sale_for(vehicle)
+      was = public_price.price_before_sale(vehicle) or return nil
+      { was: was, now: public_price.sale_price(vehicle) }
     end
 
     # Ignores the switch: the tab works out "Buyers see" from it and the
@@ -126,7 +135,7 @@ module Websites
       vehicles.each_with_object({}) do |v, out|
         next unless picks[v.id]
 
-        sale = WebsiteFeaturedHome.sale_json(v)
+        sale = WebsiteFeaturedHome.sale_json(v, pricing: inventory_pricing)
         out[v.id] = sale if sale
       end
     end
