@@ -14,6 +14,12 @@ module WorkflowEngine
       end
     end
 
+    # The merge fields in a template that would come out empty for these variables.
+    def blank_tags(template_string, variables)
+      template_string.to_s.scan(TEMPLATE_REGEX).flatten.map(&:strip).uniq
+                     .select { |path| resolve_path(path, variables).to_s.strip.empty? }
+    end
+
     def resolve_hash(hash, variables)
       hash.transform_values do |v|
         case v

@@ -297,6 +297,7 @@ module Workflows
            config: { "to": "{{entity.email}}", "subject": "...", "body": "<p>HTML body</p>" }
            - "to" defaults to "{{entity.email}}" unless emailing someone else (e.g. owner: "{{entity.owner_email}}").
            - "body" MUST be HTML.
+           - Optional "cc" and "bcc" (an address or merge tag, comma separated). There is no "from": it sends from the record owner's connected mailbox.
 
         2) send_sms
            config: { "to": "{{entity.phone}}", "body": "Plain text SMS" }
@@ -379,6 +380,8 @@ module Workflows
         - {{entity.assigned_to_name}} (ServiceTicket)
         - {{company.name}}, {{company.phone}}, {{company.email}}
         - {{current_user.name}}, {{current_user.email}}, {{current_date}}
+        - A Deal has no name, email or phone of its own. To reach the buyer use {{entity.contact_email}}, {{contact.phone}} and {{contact.first_name}}.
+        - Only use fields you know are usually filled in. A blank field leaves an empty row or heading in front of the customer.
         Entity-specific tags exist for Deal (entity.name, entity.stage, entity.amount, entity.expected_close_date), ServiceTicket (entity.ticket_number, entity.title, entity.priority), Home (home.year, home.make, home.model, home.sale_price), Listing (listing.property_name, listing.url).
 
         CONDITIONS:
@@ -392,6 +395,7 @@ module Workflows
         - "branch" — sets reply_received=true variable so a branch node can route differently.
 
         VOICE (for email/SMS bodies in send_email / send_sms / create_activity steps):
+        - Never use em dashes or en dashes anywhere in customer copy. Use a period, a comma, a colon or parentheses.
         - Direct, specific to MH/RV dealer industry where relevant. No "I hope this email finds you well".
         - Reference real pain points: lost leads, spreadsheet chaos, AR aging, factory wait times, walk-ins.
         - Match the brand voice from context.company.brand_voice when set; lean on context.company.business_description / target_audience / unique_value_props for what to say.

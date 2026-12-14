@@ -111,6 +111,12 @@ module WorkflowEngine
     entity_as_hash_with_denormalized(entity)
   end
 
+  # The merge fields a run on this record would start with, in the shape the run
+  # stores them (jsonb), so a preview or a test send reads exactly as a real one.
+  def self.variables_for(entity, parameters: {})
+    build_initial_variables(entity, nil).merge('params' => parameters || {}).as_json
+  end
+
   class << self
     private
 

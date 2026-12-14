@@ -8,6 +8,15 @@ module WorkflowEngine
 
         Rails.logger.info "[SendSms] run=#{@run.id} step=#{@step['id']} to=#{to}"
 
+        # The opt-out check inside CommunicationService looks at the record the
+        # text is filed on. For a deal that is the deal, which never opts out,
+        # so a buyer who texted STOP or was marked opted out on their contact
+        # was still texted. Checked by number, so it holds for every record type.
+        if CommunicationOptOut.check(channel: 'sms', company: @run.company, address: to).opted_out?
+          Rails.logger.info "[SendSms] run=#{@run.id} skipped: recipient has opted out of texts"
+          return { status: 'success', output: { to: to, skipped: 'opted_out' }, next_step_id: next_step_from_edges, wait: nil, error: {} }
+        end
+
         begin
           # Lead Assistant (E96): when the dealer has it on for this lead, the
           # play's text opens (or continues) a conversation the assistant
