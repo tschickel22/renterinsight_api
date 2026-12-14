@@ -51,6 +51,20 @@ RSpec.describe Truebuild::Trueview::Surfaces do
       expect(cut.extract_area(0, 75, 200, 45).max).to eq(0)
     end
 
+    # fc4e6c0d: the lap reaches up beside a window, and rows half window
+    # stopped the cut below it.
+    it 'Lewistown run 46: cuts lap that sits beside a window, not only below it' do
+      band = striped(true).extract_area(0, 0, 200, 60)
+      lap = striped(false).extract_area(0, 60, 80, 60)
+      window = Vips::Image.black(120, 60).new_from_image([30, 30, 30]).cast(:uchar).copy(interpretation: :srgb)
+      photo = band.join(lap.join(window, :horizontal), :vertical)
+      mask = Vips::Image.black(200, 120).new_from_image(255).cast(:uchar)
+
+      cut = described_class.without_lap(mask, photo)
+      expect(cut.extract_area(0, 0, 200, 50).min).to eq(255)
+      expect(cut.extract_area(0, 75, 80, 45).max).to eq(0)
+    end
+
     it 'leaves a band with no lap below it as it is' do
       mask = Vips::Image.black(200, 120).new_from_image(255).cast(:uchar)
       expect(described_class.without_lap(mask, striped(true)).avg).to eq(255)
