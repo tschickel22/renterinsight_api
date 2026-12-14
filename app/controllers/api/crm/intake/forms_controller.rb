@@ -248,7 +248,7 @@ module Api
           
           # Set user ID from JWT
           @current_user_id = decoded[:user_id]
-          @current_company_id = decoded[:company_id] || request.headers['X-Company-Id']&.to_i
+          @current_company_id = decoded[:company_id]
           
           # Get current user
           user = User.find_by(id: @current_user_id)
@@ -260,8 +260,8 @@ module Api
           
           @current_user = user
           
-          # Get company ID (with platform admin override)
-          company_id = if user.role.in?(['platform_admin', 'tenant', 'super_admin', 'admin'])
+          # Only the platform team may name a company. 'tenant' and 'admin' are dealer roles.
+          company_id = if user.platform_admin? || user.super_admin?
             context_company_id = request.headers['X-Company-ID']&.to_i || request.headers['X-Company-Context']&.to_i
             if context_company_id.present? && context_company_id > 0
               Rails.logger.info "✅ [Intake::FormsController] Platform admin #{user.email} switching to company #{context_company_id}"
