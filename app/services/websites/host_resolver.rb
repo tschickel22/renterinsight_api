@@ -51,12 +51,15 @@ module Websites
       end
     end
 
+    # Only domains linked to a website count. A bare domain registered just for sending
+    # email (DealerTide's dealertide.com, 2026-12-14) used to win as the exact match and
+    # end the lookup with nothing, so the bare domain never reached the www site it
+    # belongs to and could not be forwarded there.
     def from_company_domain
-      domain = CompanyDomain.where(hostname: host_candidates)
+      domain = CompanyDomain.where(hostname: host_candidates).where.not(website_id: nil)
                             .sort_by { |d| host_candidates.index(d.hostname) }
                             .first
       return nil if domain.nil?
-      return nil if domain.website_id.blank?
 
       website = published_scope.find_by(id: domain.website_id, company_id: domain.company_id)
       return nil if website.nil?
