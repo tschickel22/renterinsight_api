@@ -408,6 +408,18 @@ RSpec.describe 'Public TrueBuild', type: :request do
     expect(JSON.parse(response.body)['designable_count']).to eq(1)
   end
 
+  # Northern (2026-12-14): Gem Series found 6 homes and the "Design your own"
+  # pill still said 32, the whole lot's count.
+  it 'counts the homes a buyer can design among the homes the other filters found' do
+    Vehicle.create!(company: company, year: 2026, make: 'Champion', model: 'Built One', vin: "VIN#{SecureRandom.hex(6).upcase}",
+                    status: 'available', is_deleted: false, catalog_plan_variant: variant)
+    listing = ->(extra) { get('/public/inventory', params: { token: token, website_id: site.id, statuses: 'available,on_order' }.merge(extra)); JSON.parse(response.body)['meta'] }
+
+    expect(listing.call({})).to include('total' => 2, 'designable_count' => 1)
+    expect(listing.call(model: 'Built One')).to include('total' => 1, 'designable_count' => 0)
+    expect(listing.call(designable: 1)).to include('total' => 1, 'designable_count' => 1)
+  end
+
   describe "on the dealer's own website (the inventory embed, no website id)" do
     let(:embed) { { token: token, statuses: 'available,on_order' } }
 
