@@ -56,7 +56,7 @@ module Truebuild
       [/appliance/i, 'Appliances means the refrigerator, range, range hood or microwave and dishwasher: give them the finish and style the package names (stainless, black stainless, black, French door refrigerator), keeping their positions and sizes. Cabinets and countertops stay exactly as they are.'],
       [/counter/i, 'Countertops means every countertop surface, including the island top and the short matching backsplash lip of the same material along the wall. Cabinets, tile backsplash and walls stay exactly as they are.'],
       [/backsplash/i, 'Backsplash means only the wall surface between the countertop and the upper cabinets.'],
-      [/floor|carpet/i, 'Flooring means only the visible floor.'],
+      [/floor|carpet/i, 'Flooring means only the visible floor, never the floor of a shower (its pan or base) or a tub. Draw nothing new on it: no toilet, fixture or object that is not in the photo.'],
       [/siding/i, 'Siding means only the exterior wall cladding. Trim, shutters, doors, windows, skirting and roof stay exactly as they are.'],
       [/shutter/i, 'Shutters means only the shutters beside the windows.'],
       [/shingle|roof/i, 'Shingles means only the roof surface.']

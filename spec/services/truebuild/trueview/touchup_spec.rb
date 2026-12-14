@@ -74,6 +74,14 @@ RSpec.describe Truebuild::Trueview::Touchup do
     before do
       allow(Truebuild::Trueview::LayerCheck).to receive(:judge)
         .and_return('ok' => false, 'score' => 3, 'note' => 'Now too light and washed out.', 'cost_usd' => 0.01)
+      allow(Truebuild::Trueview::LayerCheck).to receive(:count_fixtures).and_return('added' => [], 'cost_usd' => 0)
+    end
+
+    it "Lewistown's 20553: stays held when the drawing added a toilet, though the second look found nothing" do
+      allow(Truebuild::Trueview::LayerCheck).to receive(:look_again)
+        .and_return('old_finish_left' => 'none', 'spilled_onto' => 'none', 'added_or_changed' => 'none', 'cost_usd' => 0.02)
+      allow(Truebuild::Trueview::LayerCheck).to receive(:count_fixtures).and_return('added' => ['toilets'], 'cost_usd' => 0.005)
+      expect(settle[2]).to eq(held)
     end
 
     it 'passes when nothing of the old floor is left, spilled or added, whatever the check thinks of the shade' do

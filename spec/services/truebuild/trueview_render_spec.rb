@@ -51,7 +51,7 @@ RSpec.describe 'TrueView rendering' do
       paints(painted)
       mask = Truebuild::Trueview::Surfaces.mask_for('https://x/k.jpg', photo.jpegsave_buffer, 'Cabinets')
       expect(mask).to have_attributes(status: 'done', surface: 'cabinets', version: Truebuild::Trueview::Surfaces::VERSION)
-      expect(mask.usage['attempts']).to eq([{ 'present' => true, 'fit' => 4 }])
+      expect(mask.usage['attempts']).to match([include('present' => true, 'fit' => 4)])
       expect(mask.coverage.to_f).to be_within(0.01).of(0.25)
       expect(mask.usage['cost_usd']).to eq(0.0736) # the painting on the larger model, plus two questions at 2,000 in and 50 out, Sonnet rates
       expect(Truebuild::Trueview::Surfaces.mask_for('https://x/k.jpg', photo.jpegsave_buffer, 'Kitchen cabinets')).to eq(mask)
@@ -399,6 +399,33 @@ RSpec.describe 'TrueView rendering' do
       expect(Truebuild::Trueview::LayerCheck.scope('Refrigerator', '21 CF Stnls SxS Refer w/ice IPO 18.2CF'))
         .to include('it must show stainless steel refrigerator', 'A different finish is clearly wrong: score 2.',
                     'A French door and a side-by-side refrigerator are both correct')
+    end
+
+    it 'Lewistown run 46 (Apatite 44): holds a bath floor that drew a second toilet, which every look passed' do
+      allow(Catalog::PriceBooks::ClaudeClient).to receive(:call) do |tool:, **|
+        case tool[:name]
+        when 'judge_layer' then { input: { 'score' => 5, 'note' => 'Nothing spilled or added.' }, input_tokens: 1, output_tokens: 1 }
+        when 'count_fixtures'
+          { input: { 'first_toilets' => 1, 'second_toilets' => 2, 'first_sinks' => 1, 'second_sinks' => 1, 'first_tubs' => 1, 'second_tubs' => 1 },
+            input_tokens: 1, output_tokens: 1 }
+        end
+      end
+      layer = png((photo + 50).cast(:uchar))
+      verdict = Truebuild::Trueview::LayerCheck.judge(photo.jpegsave_buffer, layer, surface: 'Flooring', value: 'CS025 Farmhouse Timber')
+      expect(verdict).to include('ok' => false, 'score' => 2, 'note' => 'A toilet was added to the room: the drawing has more than the photo.')
+      # Other surfaces are not counted.
+      expect(Truebuild::Trueview::LayerCheck.judge(photo.jpegsave_buffer, layer, surface: 'Siding', value: 'Clay')['ok']).to be(true)
+    end
+
+    it 'Lewistown 65f79712: the floor outline and drawing leave a shower pan out of the floor' do
+      expect(Truebuild::Trueview::Surfaces.describe('Flooring')).to include('The floor of a shower (its pan or base')
+      prompt = Truebuild::Trueview.prompt(room: 'bathroom', selection: [{ 'surface' => 'Flooring', 'value' => 'LX392' }])
+      expect(prompt).to include('never the floor of a shower', 'no toilet, fixture or object that is not in the photo')
+    end
+
+    it 'Lewistown run 46: the check counts an island left in the old shared finish as a flaw' do
+      expect(Truebuild::Trueview::LayerCheck.scope('Kitchen Cabinets', 'Evergreen'))
+        .to include('same finish as the other cabinets in the photo changes with them', 'one left in the old finish is a flaw')
     end
 
     it 'shows the layer when the check itself cannot run' do
