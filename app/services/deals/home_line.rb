@@ -23,6 +23,16 @@ module Deals
       vehicle = @deal.vehicle_id && @company.vehicles.find_by(id: @deal.vehicle_id)
       return unless vehicle
 
+      ActiveRecord::Base.transaction(requires_new: true) { @deal.deal_products.create!(attributes_for(vehicle)) }
+      # A home sale takes the state's tax rules, as the deal form does (E119).
+      Tax::DealLines.new(@deal.reload).apply!
+      Deals::ContractTotals.refresh!(@deal.reload)
+    rescue StandardError => e
+      Rails.logger.error("[Deals::HomeLine] Home line for deal #{@deal.id}: #{e.class} #{e.message}")
+    end
+
+    # The home's line, unsaved. Quick Deal's tax figure is worked out from the same one.
+    def attributes_for(vehicle)
       price = if @price.positive?
                 @price.to_f
               else
@@ -30,29 +40,26 @@ module Deals
               end
       # Taxed the way the deal form taxes a home added from inventory: the dealer's
       # rate for the buyer's state, else the company default.
-      rate = tax_rate
-      tax = (price.to_d * rate / 100).round(2)
-      ActiveRecord::Base.transaction(requires_new: true) do
-        @deal.deal_products.create!(
-          product_name: "#{vehicle.year} #{vehicle.make} #{vehicle.model}".squish,
-          product_sku: "VEHICLE-#{vehicle.id}",
-          product_id: vehicle.id,
-          source_type: 'home',
-          quantity: 1,
-          unit_price: price,
-          cost: vehicle.structured_cost.to_f,
-          discount: 0,
-          discount_type: 'fixed',
-          tax: tax,
-          total: price.to_d + tax,
-          notes: tax.positive? ? 'category:home, source:home' : 'category:home, source:home, taxable:no'
-        )
-      end
-      # A home sale takes the state's tax rules, as the deal form does (E119).
-      Tax::DealLines.new(@deal.reload).apply!
-      Deals::ContractTotals.refresh!(@deal.reload)
-    rescue StandardError => e
-      Rails.logger.error("[Deals::HomeLine] Home line for deal #{@deal.id}: #{e.class} #{e.message}")
+      tax = (price.to_d * tax_rate / 100).round(2)
+      # "taxable:no" is kept for good, so it is written only when the dealer does not
+      # charge sales tax. Written because the rate was 0 today, it left an Indiana
+      # home untaxed (its 7% comes from the state's rules, not the saved rate), and a
+      # home whose state was corrected later (Tom, 2026-12-14).
+      untaxed = !tax.positive? && !AccountingSettings.for_company(@company).sales_tax_enabled
+      {
+        product_name: "#{vehicle.year} #{vehicle.make} #{vehicle.model}".squish,
+        product_sku: "VEHICLE-#{vehicle.id}",
+        product_id: vehicle.id,
+        source_type: 'home',
+        quantity: 1,
+        unit_price: price,
+        cost: vehicle.structured_cost.to_f,
+        discount: 0,
+        discount_type: 'fixed',
+        tax: tax,
+        total: price.to_d + tax,
+        notes: untaxed ? 'category:home, source:home, taxable:no' : 'category:home, source:home'
+      }
     end
 
     def tax_rate
@@ -68,7 +75,7 @@ module Deals
       account = @deal.try(:account)
       [@deal.try(:delivery_state), @deal.try(:billing_state), contact.try(:delivery_state), contact.try(:state),
        account.try(:shipping_state), account.try(:billing_state)]
-        .map { |s| s.to_s.strip.upcase }.find { |s| s.match?(/\A[A-Z]{2}\z/) }.to_s
+        .filter_map { |s| Tax::DealTax.state_code(s) }.first.to_s
     end
   end
 end

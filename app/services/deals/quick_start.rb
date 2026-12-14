@@ -55,8 +55,8 @@ module Deals
     # co_buyer: the same keys, optional. Saved as a second contact on the same
     #           account and pointed at by the deal's Co-Buyer slot. Address keys
     #           it leaves blank fall back to the buyer's (one household).
-    # deal:     { name, stage, vehicle_id, value, down_payment, expected_close_date,
-    #             source_id, delivery_* }
+    # deal:     { name, stage, vehicle_id, value, down_payment, trade_allowance,
+    #             trade_payoff, expected_close_date, source_id, delivery_* }
     # lines:    the items besides the home (see Deals::ExtraLines).
     def call(buyer:, co_buyer: nil, deal: {}, lines: [], buyer_match: nil, co_buyer_match: nil)
       person = values(buyer)
@@ -110,6 +110,19 @@ module Deals
       end
     rescue StandardError => e
       Rails.logger.error("[Deals::QuickStart] notice failed: #{e.class}: #{e.message}")
+    end
+
+    # A trade-in amount as typed: blank is none, and one that is not a number is refused
+    # rather than saved as 0.
+    def self.trade_amount(raw, label)
+      return 0.to_d if raw.to_s.strip.empty?
+
+      amount = BigDecimal(raw.to_s.delete('$,').strip)
+      raise Problem, "#{label} cannot be less than 0." if amount.negative?
+
+      amount.round(2)
+    rescue ArgumentError
+      raise Problem, "Enter a number for the #{label.downcase}."
     end
 
     # Same person: an open contact with this email, else this mobile. Delegates so
@@ -344,6 +357,9 @@ module Deals
         stage: stage,
         value: attrs['value'].presence || 0,
         down_payment: attrs['down_payment'].presence,
+        # Set before the lines are added: some states tax the price less the trade.
+        trade_allowance: self.class.trade_amount(attrs['trade_allowance'], 'Trade-in allowance'),
+        trade_payoff: self.class.trade_amount(attrs['trade_payoff'], 'Payoff owed on the trade'),
         expected_close_date: attrs['expected_close_date'].presence,
         source_id: source&.id || lead&.source_id,
         owner_id: owner&.id,
