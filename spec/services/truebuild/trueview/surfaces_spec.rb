@@ -110,6 +110,13 @@ RSpec.describe Truebuild::Trueview::Surfaces do
   end
 
   describe 'siding on a two-tone house' do
+    it "Lewistown 01f0cf3c: takes in lap siding below a board and batten section, and the check counts it as missed" do
+      siding = described_class::CATEGORIES.find { |k, _, _| k == 'siding' }.last
+      expect(siding).to include('Leave out only the accent itself')
+      expect(siding).to include('below, above or beside it')
+      expect(described_class::ACCENT_SHOWN).to include('lap siding in the main color below or beside the accent')
+    end
+
     it "shows the check the accent in cyan and says it is not siding (KIT's Grand Manor 6013)" do
       image = Vips::Image.black(200, 100, bands: 3) + 128
       mask = (Vips::Image.black(200, 100) + 0).draw_rect(255, 0, 60, 200, 40, fill: true).cast(:uchar)
@@ -324,7 +331,7 @@ RSpec.describe Truebuild::Trueview::Surfaces do
   it 'The South Fork: a two tone kitchen keeps its island, in the outline, the drawing and the check' do
     expect(described_class.describe('Cabinets')).to include('two tone kitchen, where it keeps its own finish')
     prompt = Truebuild::Trueview.prompt(room: 'kitchen', selection: [{ 'surface' => 'Cabinets', 'value' => 'Eastern White' }])
-    expect(prompt).to include('In a two tone kitchen')
+    expect(prompt).to include('Only in a two tone kitchen')
     expect(Truebuild::Trueview::LayerCheck.scope('Cabinets', 'Eastern White')).to include('two tone kitchen')
     expect(Truebuild::Trueview::LayerCheck.scope('Cabinets', 'Eastern White')).to include('correctly keeps its own finish')
     expect(Truebuild::Trueview::LayerCheck.scope('Countertops', 'Calacatta')).not_to include('two tone')
