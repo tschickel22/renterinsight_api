@@ -226,8 +226,14 @@ module Truebuild
         # again for the same reason, or it could loop.
         fresh.update_columns(usage: fresh.usage.merge(once)) if once.any? && fresh.persisted?
         # Held-back drawings too: a wrong outline is often why they were held.
+        # A finish the model no longer offers is left as it is: on Lewistown
+        # (2026-12-14) the retired "Board and Batten Siding" set was cut again
+        # with the siding, work no buyer can see.
+        offered = Hash.new { |h, id| h[id] = offered_keys(id) }
         TruebuildRender.where(source_url: mask.source_url, purpose: 'layer', status: %w[done rejected]).where.not(image_url: nil)
-                       .select { |r| category(r.selection.first&.dig('surface')) == mask.surface }.each do |old|
+                       .select { |r| category(r.selection.first&.dig('surface')) == mask.surface }
+                       .select { |r| offered[r.catalog_plan_variant_id].nil? || offered[r.catalog_plan_variant_id].include?(r.selection_key) }
+                       .each do |old|
           old.update!(status: 'superseded')
           # Cut on its own job, not sent with a batch: a cut needs no image
           # model, and a batch run that had ended never sent the ones it
@@ -238,6 +244,13 @@ module Truebuild
                          .tap { |r| TruebuildRenderJob.set(queue: :low).perform_later(r.id) }
         end
         fresh
+      end
+
+      # The finishes a model offers now, by selection key; nil when the model
+      # is gone (its drawings are then left to whoever retired it).
+      def offered_keys(variant_id)
+        variant = CatalogPlanVariant.find_by(id: variant_id)
+        variant && Buyer.new(nil, variant).plan.to_set { |p| p[:key] }
       end
 
       # A color laid on the photo (Tint) or a grain moved from it (Recolor)

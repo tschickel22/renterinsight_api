@@ -210,6 +210,25 @@ RSpec.describe Truebuild::Trueview::Surfaces do
       expect(recut.image_url).to eq('https://b/drawn.png')
     end
 
+    # Lewistown (2026-12-14): the retired "Board and Batten Siding" set was
+    # cut again with the siding, work no buyer can see.
+    it 'Lewistown: leaves a finish the model no longer offers as it is' do
+      mfr = Manufacturer.create!(name: "Clayton #{SecureRandom.hex(3)}", industry_type: 'manufactured_home')
+      plan = CatalogPlan.create!(manufacturer: mfr, series: 'Gem', name: 'Lewistown', slug: "l-#{SecureRandom.hex(2)}")
+      variant = CatalogPlanVariant.create!(catalog_plan: plan, manufacturer: mfr, model_number: '2856H32392', width_ft: 28, length_ft: 56)
+      offered = layer('gemini-3.1-flash-image', 'swatch_ids' => [8])
+      retired = layer('gemini-3.1-flash-image', 'swatch_ids' => [9])
+      [offered, retired].each { |r| r.update_columns(catalog_plan_variant_id: variant.id) }
+      allow(described_class).to receive(:offered_keys).with(variant.id).and_return(Set[offered.selection_key])
+      allow(Truebuild::Trueview).to receive(:fetch_source).and_return(bytes: 'x')
+      allow(described_class).to receive(:find!) { TruebuildSurfaceMask.create!(source_url: url, surface: 'siding', version: described_class::VERSION, mask_url: 'https://b/new.png', coverage: 0.4, status: 'done') }
+      allow(TruebuildRenderJob).to receive(:set).and_return(double(perform_later: true))
+
+      described_class.redo!(mask, 'leave out the navy panels')
+
+      expect([offered.reload.status, retired.reload.status]).to eq(%w[superseded done])
+    end
+
     it 'keeps the old outline, and its drawings, when the new one is turned down' do
       drawn = layer('gemini-3.1-flash-image', 'swatch_ids' => [8], 'mask_version' => 21)
       mask.update_columns(usage: { 'pattern_redo' => true, 'redo_pending' => true })
