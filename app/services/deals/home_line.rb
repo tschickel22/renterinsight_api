@@ -30,7 +30,7 @@ module Deals
               end
       # Taxed the way the deal form taxes a home added from inventory: the dealer's
       # rate for the buyer's state, else the company default.
-      rate = AccountingSettings.for_company(@company).combined_tax_rate(tax_state)[:combined].to_d
+      rate = tax_rate
       tax = (price.to_d * rate / 100).round(2)
       ActiveRecord::Base.transaction(requires_new: true) do
         @deal.deal_products.create!(
@@ -53,6 +53,10 @@ module Deals
       Deals::ContractTotals.refresh!(@deal.reload)
     rescue StandardError => e
       Rails.logger.error("[Deals::HomeLine] Home line for deal #{@deal.id}: #{e.class} #{e.message}")
+    end
+
+    def tax_rate
+      AccountingSettings.for_company(@company).combined_tax_rate(tax_state)[:combined].to_d
     end
 
     private

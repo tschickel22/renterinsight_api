@@ -42,6 +42,7 @@ RSpec.describe 'POST /api/crm/deals/quick_start', type: :request do
     expect(deal.account_id).to eq(account.id)
     expect(contact.account_id).to eq(account.id)
     expect(account.name).to eq('Pat Smith')
+    expect(account.account_type).to eq('customer')
   end
 
   it 'saves the address the agreement prints, on the contact and the deal' do
@@ -53,6 +54,16 @@ RSpec.describe 'POST /api/crm/deals/quick_start', type: :request do
     expect(contact.slice(:street, :city, :state, :zip).values).to eq(['12 Oak Ln', 'Pueblo', 'CO', '81001'])
     expect(deal.billing_city).to eq('Pueblo')
     expect(deal.billing_zip).to eq('81001')
+  end
+
+  it 'saves the shipping address on the deal, the contact and the new account' do
+    quick_start(buyer: buyer, deal: { delivery_street: '8 Ranch Rd', delivery_city: 'Trinidad',
+                                      delivery_state: 'CO', delivery_zip: '81082' })
+
+    body = JSON.parse(response.body)
+    expect(company.deals.find(body['dealId'])).to have_attributes(delivery_street: '8 Ranch Rd', delivery_zip: '81082')
+    expect(company.contacts.find(body['contactId'])).to have_attributes(street: '12 Oak Ln', delivery_street: '8 Ranch Rd')
+    expect(company.accounts.find(body['accountId'])).to have_attributes(billing_city: 'Pueblo', shipping_city: 'Trinidad')
   end
 
   # agreement_buyers is what the Form 500's buyer blocks read. Without the card
@@ -183,6 +194,85 @@ RSpec.describe 'POST /api/crm/deals/quick_start', type: :request do
       expect(response).to have_http_status(:unprocessable_entity)
       expect(JSON.parse(response.body)['error']).to eq('That home is not in your inventory.')
     end
+  end
+
+  describe 'the other items' do
+    let(:template) do
+      company.package_templates.create!(name: 'Skirting', default_price: 1_500, cost: 900,
+                                        description: 'Vinyl, white [category:service]', is_active: true)
+    end
+    let(:home) do
+      company.vehicles.create!(year: 2026, make: 'Champion', model: 'Apex', sale_price: 100_000, status: 'available',
+                               vin: SecureRandom.hex(8).upcase, inventory_id: "S-#{SecureRandom.hex(3)}")
+    end
+
+    it 'go on the deal beside the home, typed or from a template' do
+      quick_start(buyer: buyer, deal: { vehicle_id: home.id, value: '95000' },
+                  lines: [{ template_id: template.id, name: 'Skirting', price: '1600', quantity: 1 },
+                          { name: 'Steps', price: '250', quantity: 2 }])
+
+      expect(response).to have_http_status(:created)
+      deal = company.deals.find(JSON.parse(response.body)['dealId'])
+      skirting = deal.deal_products.find_by(product_name: 'Skirting')
+      steps = deal.deal_products.find_by(product_name: 'Steps')
+
+      expect(skirting).to have_attributes(unit_price: 1_600, cost: 900, source_type: 'template')
+      expect(skirting.notes).to eq('Vinyl, white, category:service, source:template, taxable:no')
+      expect(steps).to have_attributes(unit_price: 250, quantity: 2, source_type: nil)
+      expect(deal.value.to_f).to eq(97_100.0)
+      expect(deal.total_amount.to_f).to eq(97_100.0)
+      expect(deal.selling_price.to_f).to eq(95_000.0) # the home's price only
+    end
+
+    it 'can be a Standard Item, tagged so Max Advance knows it' do
+      item = company.company_allowance_defaults.create!(category: 'ac', name: 'Heat pump', dealer_price: 5_000, dealer_cost: 3_200)
+
+      quick_start(buyer: buyer, lines: [{ allowance_id: item.id, name: 'Heat pump', price: '5000' }])
+
+      line = company.deals.find(JSON.parse(response.body)['dealId']).deal_products.sole
+      expect(line).to have_attributes(source_type: 'standard_item', cost: 3_200)
+      expect(line.notes).to include("allowance:#{item.id}")
+    end
+
+    it "refuses another company's template, and saves nothing" do
+      other = Company.create!(name: "Other-#{SecureRandom.hex(4)}")
+      theirs = other.package_templates.create!(name: 'Theirs', default_price: 10, cost: 5, is_active: true)
+
+      expect { quick_start(buyer: buyer, lines: [{ template_id: theirs.id, name: 'Theirs', price: '10' }]) }
+        .not_to change { [company.deals.count, company.contacts.count, company.accounts.count] }
+      expect(response).to have_http_status(:unprocessable_entity)
+    end
+
+    it 'never loses a price: one that is not a number is refused, not saved as 0' do
+      quick_start(buyer: buyer, lines: [{ name: 'Steps', price: 'two fifty' }])
+
+      expect(response).to have_http_status(:unprocessable_entity)
+      expect(JSON.parse(response.body)['error']).to eq('Enter a price for Steps.')
+      expect(company.deals.count).to eq(0)
+    end
+
+    it 'asks which home a price is for when items are added without one' do
+      quick_start(buyer: buyer, deal: { value: '95000' }, lines: [{ name: 'Steps', price: '250' }])
+
+      expect(response).to have_http_status(:unprocessable_entity)
+      expect(JSON.parse(response.body)['error']).to match(/Pick the home that price is for/)
+    end
+
+    it 'skips a row left blank' do
+      quick_start(buyer: buyer, lines: [{ name: '', price: '', quantity: 1 }])
+
+      expect(response).to have_http_status(:created)
+      expect(company.deals.find(JSON.parse(response.body)['dealId']).deal_products).to be_empty
+    end
+  end
+
+  it 'tells the agreement page who is buying, Buyer 1 first' do
+    quick_start(buyer: buyer, co_buyer: { first_name: 'Dana', last_name: 'Smith', email: 'dana@example.com' })
+    get '/api/v1/agreements/entity_context', headers: headers,
+                                             params: { entity_type: 'Deal', entity_id: JSON.parse(response.body)['dealId'] }
+
+    expect(JSON.parse(response.body)['buyers'].map { |b| b.values_at('name', 'email') })
+      .to eq([['Pat Smith', 'pat@example.com'], ['Dana Smith', 'dana@example.com']])
   end
 
   it "refuses another company's source" do

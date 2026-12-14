@@ -38,9 +38,15 @@ module Deals
     #           it leaves blank fall back to the buyer's (one household).
     # deal:     { name, stage, vehicle_id, value, down_payment, expected_close_date,
     #             source_id, delivery_* }
-    def call(buyer:, co_buyer: nil, deal: {})
+    # lines:    the items besides the home (see Deals::ExtraLines).
+    def call(buyer:, co_buyer: nil, deal: {}, lines: [])
       person = values(buyer)
       raise Problem, 'Enter their first and last name.' if person[:first_name].blank? || person[:last_name].blank?
+
+      # Where the home goes, as sent for the deal. The customer keeps it too:
+      # agreements can print it from the contact.
+      given = (deal.respond_to?(:to_unsafe_h) ? deal.to_unsafe_h : deal.to_h).stringify_keys
+      @shipping = %w[street city state zip].to_h { |key| [key, given["delivery_#{key}"].to_s.strip.presence] }
 
       contact = self.class.matching_contact(@company, email: person[:email], phone: person[:phone])
       reused = contact.present?
@@ -53,9 +59,10 @@ module Deals
         account = create_account(person)
         contact = create_contact(person, account, primary: true)
       end
+      save_shipping(contact)
 
       co = build_co_buyer(co_buyer, person, account, buyer_contact: contact)
-      record = create_deal(deal, account: account, contact: contact, co_buyer: co, person: person)
+      record = create_deal(deal, account: account, contact: contact, co_buyer: co, person: person, lines: lines)
 
       Result.new(account: account, contact: contact, co_buyer: co, deal: record, reused_contact: reused,
                  co_buyer_moved_from: @co_buyer_moved_from)
@@ -84,6 +91,8 @@ module Deals
       @company.accounts.create!(
         name: "#{person[:first_name]} #{person[:last_name]}".squish,
         status: 'active',
+        # They are here and buying, not a prospect.
+        account_type: 'customer',
         email: person[:email],
         phone: person[:phone],
         owner_id: owner_id,
@@ -92,7 +101,11 @@ module Deals
         billing_city: person[:city],
         billing_state: person[:state],
         billing_postal_code: person[:zip],
-        billing_country: person[:country]
+        billing_country: person[:country],
+        shipping_street: @shipping['street'],
+        shipping_city: @shipping['city'],
+        shipping_state: @shipping['state'],
+        shipping_postal_code: @shipping['zip']
       )
     end
 
@@ -125,6 +138,13 @@ module Deals
       contact.update!(fill) if fill.any?
     end
 
+    # All of it or none: filling only the blanks would mix two addresses.
+    def save_shipping(contact)
+      return if @shipping.values.none? || contact.delivery_street.present? || contact.delivery_city.present?
+
+      contact.update!(@shipping.transform_keys { |key| "delivery_#{key}" })
+    end
+
     # The co-buyer shares the household address unless one was typed for them.
     def build_co_buyer(given, person, account, buyer_contact:)
       return nil if given.blank?
@@ -154,7 +174,7 @@ module Deals
       create_contact(co, account, primary: false)
     end
 
-    def create_deal(given, account:, contact:, co_buyer:, person:)
+    def create_deal(given, account:, contact:, co_buyer:, person:, lines: [])
       attrs = (given.respond_to?(:to_unsafe_h) ? given.to_unsafe_h : given.to_h).stringify_keys
       requested = attrs['stage'].to_s.strip
       stage = @company.valid_pipeline_stage?(requested) ? requested.downcase : @company.default_deal_stage
@@ -164,6 +184,12 @@ module Deals
       # hand over their numbers.
       vehicle = find_own(@company.vehicles, attrs['vehicle_id'], 'That home is not in your inventory.')
       source = find_own(@company.sources, attrs['source_id'], 'That source is not on your list.')
+
+      # A deal with lines is worth what its lines add up to, so a price typed
+      # with no home to put it on would vanish.
+      if vehicle.nil? && attrs['value'].to_d.positive? && lines.present?
+        raise Problem, 'Pick the home that price is for, or clear the price and add it as an item.'
+      end
 
       record = @company.deals.new(
         name: attrs['name'].to_s.strip.presence || "#{person[:first_name]} #{person[:last_name]}".squish,
@@ -203,6 +229,8 @@ module Deals
       # the desk goes on the line, since the line is what the agreement prints and
       # what deal.value is worked out from.
       Deals::HomeLine.add(record, company: @company, price: attrs['value'].presence) if vehicle
+
+      Deals::ExtraLines.add(record, company: @company, lines: lines)
 
       # selling_price copies the home line when the deal saves, and the line was
       # added after the last save: without this it keeps the list price.

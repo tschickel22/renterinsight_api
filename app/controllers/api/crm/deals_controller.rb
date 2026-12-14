@@ -149,7 +149,8 @@ module Api
                             delivery_street delivery_city delivery_state delivery_zip].freeze
 
       # POST /api/crm/deals/quick_start
-      #   buyer: { ...person }, co_buyer: { ...person }, deal: { ...deal }
+      #   buyer: { ...person }, co_buyer: { ...person }, deal: { ...deal },
+      #   lines: [{ template_id | allowance_id, name, price, quantity, taxable }]
       # The walk-in. One save makes the customer, the contact, an optional
       # co-buyer and the deal with its home line, so an agreement can print
       # straight away instead of the rep entering a lead and converting it while
@@ -160,6 +161,7 @@ module Api
         buyer = params.require(:buyer).permit(*QUICK_START_PERSON)
         co_buyer = params[:co_buyer].present? ? params.require(:co_buyer).permit(*QUICK_START_PERSON) : nil
         deal_attrs = params[:deal].present? ? params.require(:deal).permit(*QUICK_START_DEAL) : {}
+        lines = params.permit(lines: Deals::ExtraLines::KEYS)[:lines] || []
 
         # Same location rule as #create: the selector, else a location-limited
         # user's first location. Without one they could not see their own deal.
@@ -170,7 +172,7 @@ module Api
 
         result = ActiveRecord::Base.transaction do
           Deals::QuickStart.new(company: @company, user: current_user, location_id: location_id)
-                           .call(buyer: buyer, co_buyer: co_buyer, deal: deal_attrs)
+                           .call(buyer: buyer, co_buyer: co_buyer, deal: deal_attrs, lines: lines)
         end
 
         render json: {
