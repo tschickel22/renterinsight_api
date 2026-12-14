@@ -1037,6 +1037,10 @@ module Api
             deal = @company.deals.find_by(id: entity_id)
             if deal
               result[:deals] = [{ id: deal.id, name: deal.respond_to?(:title) ? deal.title : deal.name, stage: deal.respond_to?(:stage) ? deal.stage : nil }]
+              # Everyone buying, Buyer 1 first: the builder fills their signer spots.
+              result[:buyers] = deal.agreement_buyers.map do |c|
+                { id: c.id, name: [c.first_name, c.last_name].compact.join(' '), email: c.email, phone: c.phone }
+              end
               if deal.respond_to?(:account_id) && deal.account_id.present?
                 account = @company.accounts.find_by(id: deal.account_id)
                 result[:account] = { id: account.id, name: account.name } if account
