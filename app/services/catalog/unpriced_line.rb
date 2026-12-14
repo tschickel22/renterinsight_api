@@ -22,6 +22,12 @@ module Catalog
   # linker (Truebuild::ModelMedia) matches it exactly, not by name.
   #
   # A finish not marked standard is an upgrade with no price (price on request).
+  #
+  # series: on a set or an option, offers it to that series' models only; "*"
+  # on an option offers it to every series, whatever its set says. Clayton
+  # Lewistown's Independence series (2026-12-14) offers only Flint or Clay
+  # siding and white or black shutters, taken from the Gem decor; everything
+  # else in the book is Gem only. Left out, a finish is offered to every model.
   class UnpricedLine
     def self.load!(spec) = new(spec.deep_stringify_keys).load!
 
@@ -72,18 +78,19 @@ module Catalog
       group = CatalogOptionGroup.find_or_initialize_by(manufacturer: @mfr, factory: @factory, key: spec['key'])
       group.update!(name: spec['name'], position: spec['position'] || 0, selection_type: 'multiple')
       spec['sets'].to_a.sum do |set|
-        set['options'].to_a.each { |o| load_option(group, set['name'], o) }.size
+        set['options'].to_a.each { |o| load_option(group, set['name'], o, set['series']) }.size
       end
     end
 
-    def load_option(group, set_name, spec)
+    def load_option(group, set_name, spec, set_series = nil)
       key = "#{group.key}--#{set_name}-#{spec['name']}".parameterize
       option = CatalogOption.find_or_initialize_by(manufacturer: @mfr, key: key)
       option.update!(group: group, name: spec['name'], kind: 'color', status: 'active',
                      metadata: option.metadata.to_h.merge('color_set' => set_name))
       price = CatalogOptionPrice.find_or_initialize_by(price_book: @book, option: option, catalog_plan_variant_id: nil)
       standard = spec['standard'] == true
-      price.update!(is_standard: standard, dealer_cost: nil,
+      series = spec.key?('series') ? spec['series'] : set_series
+      price.update!(is_standard: standard, dealer_cost: nil, series: series == '*' ? nil : series.presence,
                     source_ref: price.source_ref.to_h.merge('price_on_request' => !standard, 'loaded_by' => 'Catalog::UnpricedLine'))
       load_swatch(set_name, spec['name'], spec['swatch']) if spec['swatch'].present?
       option

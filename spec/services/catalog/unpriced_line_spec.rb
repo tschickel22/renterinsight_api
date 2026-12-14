@@ -53,6 +53,18 @@ RSpec.describe Catalog::UnpricedLine do
     expect(CatalogPlanVariant.find_by(model_number: '56IND28544AH')).to have_attributes(series: 'Independence Series', beds: 4)
   end
 
+  it 'Lewistown Independence: offers only Flint or Clay siding and white or black shutters, from the Gem decor' do
+    s3 = instance_double(S3UploadService, bucket_name: 'assets', region: 'us-west-2', s3_client: double(put_object: true))
+    allow(S3UploadService).to receive(:new).and_return(s3)
+    result = described_class.load!(JSON.parse(File.read(Rails.root.join('db/catalog_specs/clayton_lewistown_line.json'))))
+    offered = ->(number) { Truebuild::OptionSource.offered(result[:book], CatalogPlanVariant.find_by(model_number: number)) }
+    independence = offered.call('56IND28544AH').map { |op| [op.option.metadata['color_set'], op.option.name] }
+    expect(independence).to contain_exactly(%w[Siding Flint], %w[Siding Clay], %w[Shutters White], %w[Shutters Black])
+    # Gem keeps its whole book, Flint and Clay included, and they share one sample each.
+    expect(offered.call('56GEM16703AH').size).to eq(59)
+    expect(CatalogSwatch.where(manufacturer: result[:manufacturer], set_name: 'Siding', name: %w[Flint Clay]).count).to eq(2)
+  end
+
   it 'loads models and finishes with no prices, offers them to a dealer without pricing, and links feed homes by name' do
     result = described_class.load!(spec)
     described_class.load!(spec) # again: updates, adds nothing
