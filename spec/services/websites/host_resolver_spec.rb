@@ -52,6 +52,18 @@ RSpec.describe Websites::HostResolver do
       expect(described_class.call('unlinked.com')).to be_nil
     end
 
+    # DealerTide, 2026-12-14: dealertide.com was registered for email only, and its row
+    # hid www.dealertide.com, so the bare domain could not forward to the site.
+    it 'looks past an email-only record for the exact host to the www site' do
+      site = website
+      domain_for(nil, 'sunshine-rv.com')
+      domain_for(site, 'www.sunshine-rv.com')
+
+      result = described_class.call('sunshine-rv.com')
+      expect(result.website).to eq(site)
+      expect(result.canonical_host).to eq('www.sunshine-rv.com')
+    end
+
     it 'ignores a port suffix' do
       site = website
       domain_for(site, 'sunshine-rv.com')
