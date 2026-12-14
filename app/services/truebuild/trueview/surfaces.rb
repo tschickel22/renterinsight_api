@@ -99,11 +99,16 @@ module Truebuild
         # board and batten panels around its windows and gables. Outlined as
         # "the siding", the panels came in patchily and every siding color left
         # them blotched (2026-12-04). The second cladding is the accent's.
+        # Leave out only the accent itself, not the wall section it sits on:
+        # on Lewistown's 01f0cf3c (2026-12-14) the center bump-out has board
+        # and batten above tan lap siding, the outline left the whole center
+        # out, and all six siding colors kept a tan strip by the door.
         ['siding', /siding|shake/i,
          "the main house's main exterior wall siding: the cladding that covers most of its walls, on every wall in view. " \
          'Where the walls also have a second cladding in another color or pattern (board and batten or vertical panels, ' \
-         'shakes or scallops), leave that out: it is an accent. Not trim, windows, doors, roof, skirting, porch or ' \
-         'neighboring houses'],
+         'shakes or scallops), leave that out: it is an accent. Leave out only the accent itself: lap siding in the ' \
+         'main color below, above or beside it, on the same wall section, is main siding and goes in. Not trim, ' \
+         'windows, doors, roof, skirting, porch or neighboring houses'],
         ['shutters', /shutter/i, 'the window shutters on the main house'],
         ['shingles', /shingle|roof/i,
          "only the sloped roof planes of the main house that are covered in asphalt shingles, above the gutters and eaves. " \
@@ -542,9 +547,13 @@ module Truebuild
 
       def two_tone?(source_url, source_bytes) = !accent_outline(source_url, source_bytes).nil?
 
+      # Lewistown's 01f0cf3c (2026-12-14): the outline left out the tan lap
+      # below a board and batten section along with it, and the check passed
+      # it at 5 ("correctly leaving out the accent"): name that case.
       ACCENT_SHOWN = ' The cyan area is a second cladding (an accent) outlined on its own: it is not siding, and ' \
                      'leaving it out of the magenta is right. Count as missed only main siding that is neither ' \
-                     'magenta nor cyan.'
+                     'magenta nor cyan, such as lap siding in the main color below or beside the accent that was ' \
+                     'left out with it.'
 
       def check(image, mask, key, description, accent: nil)
         seen = presence(image, key, description)
