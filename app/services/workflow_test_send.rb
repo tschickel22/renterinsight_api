@@ -45,9 +45,10 @@ class WorkflowTestSend
                metadata: { workflow_test: true, workflow_rule_id: @rule.id } }
 
     if channel == 'email'
-      # The record owner's mailbox, as a real run would use.
+      # The "Send from" mailbox (else the record owner's), as a real run would use.
       CommunicationService.send_email(**common, subject: "[Test] #{fill.call(config['subject'])}",
-                                                body: fill.call(config['body']), user: record.try(:owner),
+                                                body: fill.call(config['body']),
+                                                user: WorkflowEngine.email_sender(config, record),
                                                 reply_to: @user.email)
     else
       CommunicationService.send_sms(**common, body: fill.call(config['body']))

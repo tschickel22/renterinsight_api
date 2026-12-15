@@ -18,17 +18,25 @@ module WorkflowEngine
         subject = resolve_variables(config['subject'].to_s)
         body = resolve_variables(config['body'].to_s)
 
-        # Use the entity's owner as the sending user so their email
+        # The "Send from" user, else the record's owner, so their email
         # connection (Gmail OAuth, etc.) is used instead of falling
         # back to platform-level AWS SES credentials.
-        sending_user = @run.entity.try(:owner)
+        sending_user = WorkflowEngine.email_sender(config, @run.entity)
+        owner = @run.entity.try(:owner)
 
-        # If 'to' resolved to blank (e.g. {{entity.owner_email}} from stale
-        # variables snapshot taken before round-robin), fall back to the
-        # live entity owner's email.
-        if to.blank? && sending_user&.email.present?
-          to = sending_user.email
+        # If an owner address resolved to blank (e.g. {{entity.owner_email}}
+        # from a variables snapshot taken before round-robin), use the live
+        # owner's email. Only for owner addresses: a customer email with no
+        # address used to go to the owner instead, so the rep got the
+        # customer's welcome email.
+        if to.blank? && config['to'].to_s.include?('owner_email') && owner&.email.present?
+          to = owner.email
           Rails.logger.info "[SendEmail] 'to' was blank, using live owner email: #{to}"
+        end
+
+        if to.blank?
+          Rails.logger.info "[SendEmail] run=#{@run.id} skipped: no email address to send to"
+          return { status: 'success', output: { skipped: 'no_address' }, next_step_id: next_step_from_edges, wait: nil, error: {} }
         end
 
         # CC was saved on the step but never sent. Blank tags and the main
