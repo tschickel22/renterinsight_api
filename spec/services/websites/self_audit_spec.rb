@@ -91,6 +91,15 @@ RSpec.describe Websites::SelfAudit do
     expect(result['pages_checked']).to eq(1)
   end
 
+  it 'Northern Mobile Homes: grades the homes of a draft that has no subdomain yet' do
+    website.update!(subdomain: nil)
+    result = described_class.new(website: website).call
+
+    expect(result['domain']).to be_present
+    expect(result['pages_checked']).to be >= 2
+    expect(result['checks'].find { |c| c['key'] == 'structured_data' }['status']).to eq('pass')
+  end
+
   it 'is nil when there is genuinely nothing to grade' do
     bare = Company.create!(name: 'Bare Co')
     empty = Website.create!(company_id: bare.id, location_id: bare.locations.create!(name: 'Lot').id,

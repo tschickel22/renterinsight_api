@@ -63,10 +63,18 @@ module Websites
 
     # A draft has no live hostname yet. The address it would take is the one
     # worth grading against, since that is what its canonical tags will say.
+    #
+    # A draft with no subdomain chosen yet has no address at all, and grading it
+    # against an empty host quietly skipped every home, because a home's URL
+    # needs a host (Northern Mobile Homes, 2026-12-15: 80 homes on the lot, the
+    # report said "no product markup"). It is graded at the address its slug
+    # would take instead.
     def default_host
       return live_domain[:hostname] if live?
 
-      SiteAddress.host_for(@website)
+      SiteAddress.host_for(@website).presence ||
+        SiteAddress.host_for_subdomain(@website.slug).presence ||
+        "#{@website.slug}.example.com"
     rescue StandardError
       "#{@website.slug}.example.com"
     end
