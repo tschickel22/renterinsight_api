@@ -45,6 +45,17 @@ module SiteProfiles
     # Above this it is not a policy: the scan landed on something else.
     MAX_CHARS = 80_000
 
+    # Headings that open one of the site's own widgets rather than a section of
+    # the policy. WordPress themes put these inside the content area, after the
+    # policy, so they survive the chrome strip. Northern Mobile Homes
+    # (2026-12-15): Terms and Privacy both ended in "Featured Homes" (four home
+    # cards with prices and links to their old site) and "Get in Touch", and
+    # all of it was published as part of the legal text. Everything from the
+    # first such heading on is cut, which takes "Get in Touch" with it.
+    # Matched against the whole heading, and contact headings are deliberately
+    # not on the list: most policies end with a real "Contact Us" section.
+    TRAILING_WIDGET = /\A(?:featured|recent|latest|popular|related|our)\s+(?:homes?|listings?|inventory|posts?|articles?|models?|floor\s*plans?)\z/i
+
     ALLOWED_TAGS = %w[h2 h3 h4 p ul ol li strong em b i a br].freeze
     ALLOWED_ATTRIBUTES = %w[href].freeze
     MAIN_SELECTOR = 'main, article, [role="main"], .entry-content, .page-content, #content, .content'
@@ -82,7 +93,7 @@ module SiteProfiles
       html = Rails::HTML5::SafeListSanitizer.new.sanitize(
         root.inner_html, tags: ALLOWED_TAGS, attributes: ALLOWED_ATTRIBUTES
       )
-      html = strip_empty(html)
+      html = strip_empty(cut_trailing_widgets(html))
 
       text = Nokogiri::HTML.fragment(html).text.squish
       return nil if text.split.size < MIN_WORDS
@@ -126,6 +137,22 @@ module SiteProfiles
     rescue StandardError => e
       Rails.logger.warn "[SiteProfiles::LegalPages] #{url}: #{e.class}: #{e.message}"
       nil
+    end
+
+    def cut_trailing_widgets(html)
+      frag = Nokogiri::HTML.fragment(html)
+      start = frag.children.find do |node|
+        node.element? && node.name.match?(/\Ah[2-4]\z/) && TRAILING_WIDGET.match?(node.text.squish)
+      end
+      return html unless start
+
+      node = start
+      while node
+        following = node.next_sibling
+        node.remove
+        node = following
+      end
+      frag.to_html
     end
 
     def strip_empty(html)
