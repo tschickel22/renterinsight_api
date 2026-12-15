@@ -32,13 +32,26 @@ RSpec.describe Truebuild::Trueview::PhotoChoice do
     samples = described_class.samples(huron)
     expect(samples['kitchen']).to include(url: 'https://x/abu-kit.jpg', name: 'Abundance', variant_id: abundance.id)
     expect(samples['bath'][:url]).to eq('https://x/abu-bath.jpg')
-    expect(described_class.photos(huron)).to eq([%w[kitchen https://x/abu-kit.jpg], %w[bath https://x/abu-bath.jpg]])
+    expect(described_class.photos(huron).first(2)).to eq([%w[kitchen https://x/abu-kit.jpg], %w[bath https://x/abu-bath.jpg]])
   end
 
-  it 'lends a single-wide the single-wide sister, never the exterior' do
+  it 'lends a single-wide the single-wide sister, and never a sister exterior' do
+    Setting.set('platform', nil, described_class::SAMPLE_EXTERIOR_FACTORIES_SETTING, [leola.id])
     greenwood = model('Greenwood', '1456H22P01', width: 14)
-    expect(described_class.samples(greenwood).transform_values { |s| s[:name] }).to eq('kitchen' => 'Symphony', 'bath' => 'Symphony')
-    expect(described_class.photos(greenwood).map(&:first)).not_to include('exterior')
+    samples = described_class.samples(greenwood)
+    expect(samples.slice('kitchen', 'bath').transform_values { |s| s[:name] }).to eq('kitchen' => 'Symphony', 'bath' => 'Symphony')
+    expect(samples['exterior']).to eq(url: "#{described_class::SAMPLE_EXTERIORS['single']}?factory=#{leola.id}", generic: true)
+  end
+
+  # The roof must show so shingle colors change the picture (Tom, 2026-12-15).
+  it 'gives a model with no exterior photo the sample house for its width, one copy per factory' do
+    Setting.set('platform', nil, described_class::SAMPLE_EXTERIOR_FACTORIES_SETTING, [leola.id, other.id])
+    huron = model('Huron', '2868H42P01', width: 28, length: 68)
+    lone = model('Lone', '2856H32Z09', width: 28, factory: other)
+    expect(described_class.samples(huron)['exterior'][:url]).to eq("#{described_class::SAMPLE_EXTERIORS['multi']}?factory=#{leola.id}")
+    expect(described_class.samples(lone)['exterior'][:url]).to eq("#{described_class::SAMPLE_EXTERIORS['multi']}?factory=#{other.id}")
+    own = model('Own', '2856H32Z10', width: 28, rooms: { 'exterior' => 'https://x/own-ext.jpg' })
+    expect(described_class.samples(own)).not_to have_key('exterior')
   end
 
   it 'prefers the same series over the same width' do
@@ -50,8 +63,8 @@ RSpec.describe Truebuild::Trueview::PhotoChoice do
 
   it 'borrows only the rooms a model is missing, and nothing from another factory' do
     otis = model('Otis', '1476H32P01', width: 14, rooms: { 'bath' => 'https://x/otis-bath.jpg' })
-    expect(described_class.samples(otis).keys).to eq(['kitchen'])
-    expect(described_class.photos(otis)).to eq([%w[bath https://x/otis-bath.jpg], %w[kitchen https://x/sym-kit.jpg]])
+    expect(described_class.samples(otis).keys).to eq(%w[kitchen])
+    expect(described_class.photos(otis).first(2)).to eq([%w[bath https://x/otis-bath.jpg], %w[kitchen https://x/sym-kit.jpg]])
 
     lone = model('Lone', '1456H22Z01', width: 14, factory: other)
     expect(described_class.samples(lone)).to eq({})
@@ -62,5 +75,8 @@ RSpec.describe Truebuild::Trueview::PhotoChoice do
     buyer = Truebuild::Trueview::Buyer.new(nil, huron)
     expect(buyer.send(:sample_for, 'https://x/abu-kit.jpg')).to eq(model: 'Abundance', number: '2860H32A8F')
     expect(buyer.send(:sample_for, 'https://x/own.jpg')).to be_nil
+    Setting.set('platform', nil, described_class::SAMPLE_EXTERIOR_FACTORIES_SETTING, [leola.id])
+    buyer = Truebuild::Trueview::Buyer.new(nil, model('Plain', '2856H32P02', width: 28, rooms: { 'kitchen' => 'https://x/p-k.jpg', 'bath' => 'https://x/p-b.jpg' }))
+    expect(buyer.send(:sample_for, "#{described_class::SAMPLE_EXTERIORS['multi']}?factory=#{leola.id}")).to eq(generic: true)
   end
 end
