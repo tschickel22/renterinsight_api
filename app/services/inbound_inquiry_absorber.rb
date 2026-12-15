@@ -52,10 +52,17 @@ class InboundInquiryAbsorber
   # recipient_candidates: callable(attrs) returning user ids to try after the
   #                       record's owner and before the intake form's watcher
   # origin:               metadata tag on the notification email
-  def initialize(company:, source_label:, raw_answers: {}, recipient_candidates: nil, origin: 'inbound')
+  # answer_lines:         "key: value" lines the caller already filtered for
+  #                       noise and mapped keys. When given they replace the
+  #                       raw_answers listing, so the partner API can include
+  #                       its top-level fields (a website's `message`) and not
+  #                       only the `raw` block.
+  def initialize(company:, source_label:, raw_answers: {}, recipient_candidates: nil, origin: 'inbound',
+                 answer_lines: nil)
     @company = company
     @source_label = source_label.presence || 'API'
     @raw_answers = raw_answers.is_a?(Hash) ? raw_answers : {}
+    @answer_lines = answer_lines.nil? ? nil : Array(answer_lines).map(&:to_s).reject(&:blank?)
     @recipient_candidates = recipient_candidates || ->(_attrs) { [] }
     @origin = origin
   end
@@ -193,10 +200,14 @@ class InboundInquiryAbsorber
     lines << "Timeframe: #{attrs[:purchase_timeframe]}"        if attrs[:purchase_timeframe].present?
     lines << "Notes: #{attrs[:notes]}"                         if attrs[:notes].present?
 
-    skip = %w[full_name email phone].to_set | skipped
-    @raw_answers.each do |k, v|
-      next if v.blank? || skip.include?(k.to_s.downcase)
-      lines << "#{k}: #{v}"
+    if @answer_lines
+      lines.concat(@answer_lines)
+    else
+      skip = %w[full_name email phone].to_set | skipped
+      @raw_answers.each do |k, v|
+        next if v.blank? || skip.include?(k.to_s.downcase)
+        lines << "#{k}: #{v}"
+      end
     end
 
     lines.join("\n")

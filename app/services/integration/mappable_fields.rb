@@ -68,11 +68,29 @@ module Integration
       KEYS[module_name.to_s] || []
     end
 
+    # Inputs a module accepts that are not record attributes, so they stay out
+    # of strong params but still belong in the field map a caller builds from.
+    INPUT_ONLY = {
+      'leads' => {
+        'marketing_consent' => 'true/false; true records email and text marketing opt-in (never revokes)',
+        'marketing_consent_text' => 'exact consent wording the person agreed to',
+        'marketing_consent_at' => 'ISO 8601 time consent was given',
+        'marketing_consent_version' => 'your version label for the wording',
+        'marketing_consent_page_url' => 'page the form was on',
+        'marketing_consent_ip' => "visitor's IP address",
+        'marketing_consent_user_agent' => "visitor's browser user agent"
+      }
+    }.freeze
+
     # [{ key:, label:, note: }] for the export.
     def field_map(module_name)
-      keys(module_name).map do |k|
+      fields = keys(module_name).map do |k|
         { key: k.to_s, label: k.to_s.titleize, note: NOTES[k.to_s] }
       end
+      extra = (INPUT_ONLY[module_name.to_s] || {}).map do |k, note|
+        { key: k, label: k.titleize, note: note }
+      end
+      fields + extra
     end
   end
 end
