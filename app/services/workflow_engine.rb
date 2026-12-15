@@ -106,6 +106,17 @@ module WorkflowEngine
   # Called from Branch and other executors that need a fresh, denormalized
   # snapshot of an entity outside of the initial run.variables. Delegates to
   # the private helper so we don't duplicate the denormalization logic.
+  # Who an email step sends as: the user chosen in "Send from" (from_user_id),
+  # else the record's owner. Their connected mailbox sends it, so replies
+  # reach them. A chosen user who left the company falls back to the owner.
+  def self.email_sender(config, record)
+    chosen = config.to_h['from_user_id'].presence
+    company = record.try(:company)
+    user = company.users.find_by(id: chosen) if chosen && company
+    user = nil if user && user.respond_to?(:status) && user.status.present? && user.status != 'active'
+    user || record.try(:owner)
+  end
+
   def self.entity_hash(entity)
     return {} if entity.nil?
     entity_as_hash_with_denormalized(entity)

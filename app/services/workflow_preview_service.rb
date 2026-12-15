@@ -238,6 +238,9 @@ class WorkflowPreviewService
       sim[:step_config] = config.except('_canvas_position', '_canvas_size')
       if @variables
         sim[:filled_config], sim[:blank_tags] = fill_in(sim[:step_config])
+        if type == 'send_email' && (sender = WorkflowEngine.email_sender(config, @sample))
+          sim[:filled_config]['from'] = [sender.try(:full_name).presence || sender.try(:name), "<#{sender.email}>"].compact.join(' ')
+        end
         sim[:reached] = @reached.include?(step['id'])
       end
       sim

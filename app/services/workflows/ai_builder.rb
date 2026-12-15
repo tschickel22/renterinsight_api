@@ -297,7 +297,7 @@ module Workflows
            config: { "to": "{{entity.email}}", "subject": "...", "body": "<p>HTML body</p>" }
            - "to" defaults to "{{entity.email}}" unless emailing someone else (e.g. owner: "{{entity.owner_email}}").
            - "body" MUST be HTML.
-           - Optional "cc" and "bcc" (an address or merge tag, comma separated). There is no "from": it sends from the record owner's connected mailbox.
+           - Optional "cc" and "bcc" (an address or merge tag, comma separated). Optional "from_user_id": a user id to send as; leave it out to send from the record owner's connected mailbox (the usual choice).
 
         2) send_sms
            config: { "to": "{{entity.phone}}", "body": "Plain text SMS" }

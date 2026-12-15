@@ -60,6 +60,48 @@ RSpec.describe 'Email and text steps on a deal', type: :service do
     end
   end
 
+  # Rule 131 (2026-12-15): the dealer wanted to choose who it is from, and the
+  # buyer's welcome email went to the rep when the buyer had no email.
+  describe 'Send from and an empty To' do
+    def send_with(config)
+      sent = nil
+      allow(CommunicationService).to receive(:send_email) { |**args| sent = args; { success: true } }
+      result = WorkflowEngine::StepExecutors::SendEmail.new(run: run, step: step('no_home').deep_merge('config' => config)).call
+      [sent, result]
+    end
+
+    let(:manager) do
+      User.create!(email: 'gm@dealer.com', first_name: 'Gail', last_name: 'Manning',
+                   password: 'Pass1234!', company_id: company.id, role: 'sales_manager', status: 'active')
+    end
+
+    it 'sends from the deal owner unless a user is chosen' do
+      expect(send_with({}).first[:user]).to eq(owner)
+      expect(send_with('from_user_id' => manager.id).first[:user]).to eq(manager)
+    end
+
+    it 'falls back to the owner when the chosen user is gone or in another company' do
+      other = Company.create!(name: "Other-#{SecureRandom.hex(4)}", industry: 'manufactured_housing')
+      outsider = User.create!(email: 'x@other.com', first_name: 'X', last_name: 'Y', password: 'Pass1234!',
+                              company_id: other.id, role: 'sales_rep', status: 'active')
+      expect(send_with('from_user_id' => outsider.id).first[:user]).to eq(owner)
+      expect(send_with('from_user_id' => 999_999).first[:user]).to eq(owner)
+    end
+
+    it 'skips a buyer with no email instead of sending their email to the rep' do
+      contact.update!(email: nil)
+      run.update!(variables: WorkflowEngine.variables_for(deal.reload))
+      sent, result = send_with({})
+      expect(sent).to be_nil
+      expect(result).to include(status: 'success', output: include(skipped: 'no_address'))
+    end
+
+    it 'still uses the live owner when an owner address comes out blank' do
+      run.update!(variables: run.variables.merge('entity' => run.variables['entity'].merge('owner_email' => nil)))
+      expect(send_with('to' => '{{entity.owner_email}}', 'cc' => '').first[:to]).to eq('cedric@dealer.com')
+    end
+  end
+
   describe 'a buyer who opted out of texts' do
     def send_text = WorkflowEngine::StepExecutors::SendSms.new(run: run, step: step('text')).call
 

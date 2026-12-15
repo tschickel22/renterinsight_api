@@ -14,7 +14,8 @@
 # so we have explicit control over what dealers can see/update.
 #
 # Allowed field type values:
-#   string, textarea, number, boolean, select, date, datetime, user
+#   string, textarea, number, boolean, select, date, datetime, user,
+#   link (a linked record: only "is attached" / "is not attached")
 
 module WorkflowFieldMetadata
   SUPPORTED_TYPES = %w[Lead Deal Contact Account ServiceTicket Home Listing].freeze
@@ -39,6 +40,7 @@ module WorkflowFieldMetadata
       options: %w[new contacted qualified proposal won lost] },
     { key: "source",       label: "Source",       type: "string",   updatable: true,  filterable: true },
     { key: "owner_id",     label: "Owner",        type: "user",     updatable: true,  filterable: true },
+    { key: "vehicle_id",   label: "Home",         type: "link",     updatable: false, filterable: true },
     { key: "notes",        label: "Notes",        type: "textarea", updatable: true,  filterable: false },
     { key: "created_at",   label: "Created At",   type: "datetime", updatable: false, filterable: true },
     { key: "updated_at",   label: "Updated At",   type: "datetime", updatable: false, filterable: true }
@@ -67,6 +69,8 @@ module WorkflowFieldMetadata
     { key: "expected_close_date", label: "Expected Close Date", type: "date",     updatable: true,  filterable: true },
     { key: "owner_id",            label: "Owner",               type: "user",     updatable: true,  filterable: true },
     { key: "account_id",          label: "Account ID",          type: "number",   updatable: false, filterable: true },
+    { key: "vehicle_id",          label: "Home",                type: "link",     updatable: false, filterable: true },
+    { key: "contact_id",          label: "Contact",             type: "link",     updatable: false, filterable: true },
     { key: "notes",               label: "Notes",               type: "textarea", updatable: true,  filterable: false },
     { key: "created_at",          label: "Created At",          type: "datetime", updatable: false, filterable: true },
     { key: "updated_at",          label: "Updated At",          type: "datetime", updatable: false, filterable: true }
@@ -81,7 +85,11 @@ module WorkflowFieldMetadata
     { key: "entity.owner_email",         label: "Owner Email",         entity_type: "Deal" },
     { key: "entity.owner_phone",         label: "Owner Phone",         entity_type: "Deal" },
     { key: "entity.owner_name",          label: "Owner Name",          entity_type: "Deal" },
-    { key: "entity.account_name",        label: "Account Name",        entity_type: "Deal" }
+    { key: "entity.account_name",        label: "Account Name",        entity_type: "Deal" },
+    { key: "contact.first_name",         label: "Buyer First Name",    entity_type: "Deal" },
+    { key: "contact.last_name",          label: "Buyer Last Name",     entity_type: "Deal" },
+    { key: "contact.email",              label: "Buyer Email",         entity_type: "Deal" },
+    { key: "contact.phone",              label: "Buyer Phone",         entity_type: "Deal" }
   ].freeze
 
   # ---------- Contact ----------
