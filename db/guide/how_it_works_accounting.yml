@@ -32,10 +32,12 @@ articles:
       | Line | Debit | Credit |
       |---|---|---|
       | Selling price | Accounts receivable (Default AR, 1110 on the default chart) | Sales revenue (Default Sales Revenue, 4010 New Home Sales) |
-      | Home cost | Cost of goods sold (Default COGS, 5010 New Home Cost) | Home inventory (1210 New Home Inventory) |
+      | Home cost | Cost of goods sold (Default COGS, 5010 New Home Cost) | Home inventory (1210 New Home Inventory, or 1220 Used Home Inventory for a used home) |
       | Reconditioning | 5110 Reconditioning Materials | 1240 Reconditioning WIP |
       | Other deal lines | Accounts receivable | The line's revenue account |
       | A discount line | The sales revenue account | Accounts receivable |
+      | A trade-in's allowance | 1220 Used Home Inventory | Accounts receivable |
+      | The loan still owed on a trade-in | Accounts receivable | 2030 Trade-In Payoffs Payable |
 
       A few details:
 
@@ -45,9 +47,23 @@ articles:
 
       Sales tax posts right after, as separate entries. See [How it works: sales tax on deals and invoices](how-it-works-sales-tax).
 
+      ## Trade-ins
+
+      The buyer pays part of the price with their trade, so the closing entry takes the trade-in allowance off what they owe and puts the trade into **1220 Used Home Inventory** at that amount. When you pay off a loan on the trade for them, the payoff goes back on what they owe, and **2030 Trade-In Payoffs Payable** shows it as owed to their lender until you pay it. Revenue stays the full selling price, so gross profit and commission do not change.
+
+      For example, a $100,000 home with a $20,000 trade and $5,000 still owed on it bills the buyer $85,000 plus any sales tax, the same total as their contract.
+
+      A few details:
+
+      - The trade goes into the home inventory account set in Accounting Settings when you have chosen one. Without a used home inventory account, it goes to 1210 New Home Inventory.
+      - A chart without 2030 owes the payoff from your accounts payable account. When there is no account for the trade or the payoff, approval stops and says which one to set.
+      - A trade worth more than the sale bills nothing, and the rest shows as a credit on the buyer's account.
+      - Changing the trade after approval posts only the difference, like any other change.
+      - Adding the traded home to your lot is a separate step. Its value is already in used home inventory from the closing entry, so do not enter a bill for it.
+
       ## The deal's invoice
 
-      When a deal closes, {{brand}} makes its sale invoice as a draft. Approval turns it into a sent invoice and applies any deposits. That invoice never posts on its own, because the closing entry already put the sale in receivables. Payments on it reduce the same receivable.
+      When a deal closes, {{brand}} makes its sale invoice as a draft. Approval turns it into a sent invoice and applies any deposits. That invoice never posts on its own, because the closing entry already put the sale in receivables. Payments on it reduce the same receivable. With a trade-in, the invoice bills the price less the trade, plus any payoff, and its line shows each amount.
 
       ## Changes after approval
 
@@ -350,7 +366,7 @@ articles:
 
       Receiving a home, whether on a factory order or by adding it to inventory, posts nothing to your books. The cost goes in through the bill you enter for the factory's invoice under **Accounting > Bills & Payments**. Code that bill line to your home inventory account so the cost sits in inventory until the home sells.
 
-      {{brand}} uses **1210 New Home Inventory** on the standard dealer chart of accounts as the home inventory account, for new and used homes alike.
+      {{brand}} uses **1210 New Home Inventory** on the standard dealer chart of accounts for new homes and **1220 Used Home Inventory** for used homes, including trade-ins, unless you choose one home inventory account in Accounting Settings.
 
       ## Out at the sale
 
@@ -359,7 +375,7 @@ articles:
       | Account | Debit | Credit |
       |---|---|---|
       | Cost of sale | Home cost (plus reconditioning, see below) | |
-      | Home inventory (1210) | | Same amount |
+      | Home inventory (1210, or 1220 for a used home) | | Same amount |
 
       Cost of sale is the account an **Account mappings** entry in **Accounting > Settings** gives for the deal, or else the **Default COGS** account.
 
