@@ -201,7 +201,33 @@ module WorkflowEngine
         record = entity.try(assoc)
         next unless record
         acc[key] = entity_as_hash_with_denormalized(record)
+        acc[key].merge!(home_links(record)) if key == 'home'
       end
+    end
+
+    # {{home.url}}: the home's page on the dealer's published website, for an
+    # email or a text (a phone shows the page's photo as the link preview).
+    # {{home.photo}}: its first photo, linked to that page, for an email; empty
+    # when there is no photo, so a message never shows a broken image. Both
+    # empty when the dealer has no live site or the site would not show the
+    # home (sold, or not for sale), since that page answers "not found".
+    def home_links(vehicle)
+      return {} unless vehicle.is_a?(Vehicle)
+
+      url = (Websites::HomeUrl::SERVABLE_STATUSES.include?(vehicle.status.to_s) &&
+             Assistant::Media.home_url(vehicle.company, vehicle)).presence
+      photo = Assistant::Media.photos(vehicle).first
+      img = photo && %(<img src="#{ERB::Util.html_escape(photo)}" alt="#{ERB::Util.html_escape(vehicle_title(vehicle))}" ) +
+                     %(style="display:block;width:100%;max-width:600px;height:auto;border:0;border-radius:6px;">)
+      img = %(<a href="#{ERB::Util.html_escape(url)}">#{img}</a>) if img && url
+      { 'url' => url, 'photo' => img }
+    rescue StandardError => e
+      Rails.logger.warn "[WorkflowEngine] home links for vehicle #{vehicle.try(:id)} failed: #{e.class}: #{e.message}"
+      {}
+    end
+
+    def vehicle_title(vehicle)
+      [vehicle.year, vehicle.make, vehicle.model].compact_blank.join(' ').presence || 'Home'
     end
 
     def full_name_for(record)

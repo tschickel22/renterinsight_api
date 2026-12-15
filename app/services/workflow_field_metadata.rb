@@ -186,7 +186,9 @@ module WorkflowFieldMetadata
     { key: "home.rent_price",    label: "Rent Price",    entity_type: "Home" },
     { key: "home.status",        label: "Status",        entity_type: "Home" },
     { key: "home.location",      label: "Location",      entity_type: "Home" },
-    { key: "home.description",   label: "Description",   entity_type: "Home" }
+    { key: "home.description",   label: "Description",   entity_type: "Home" },
+    { key: "home.url",           label: "Link to this home on your website", entity_type: "Home" },
+    { key: "home.photo",         label: "Photo of this home (email only)",   entity_type: "Home" }
   ].freeze
 
   # ---------- Listing ----------

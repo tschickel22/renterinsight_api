@@ -382,7 +382,7 @@ module Workflows
         - {{current_user.name}}, {{current_user.email}}, {{current_date}}
         - A Deal has no name, email or phone of its own. To reach the buyer use {{entity.contact_email}}, {{contact.phone}} and {{contact.first_name}}.
         - Only use fields you know are usually filled in. A blank field leaves an empty row or heading in front of the customer.
-        Entity-specific tags exist for Deal (entity.name, entity.stage, entity.amount, entity.expected_close_date), ServiceTicket (entity.ticket_number, entity.title, entity.priority), Home (home.year, home.make, home.model, home.sale_price), Listing (listing.property_name, listing.url).
+        Entity-specific tags exist for Deal (entity.name, entity.stage, entity.amount, entity.expected_close_date), ServiceTicket (entity.ticket_number, entity.title, entity.priority), Home (home.year, home.make, home.model, home.sale_price, home.url = the home's page on the dealer's website, for email or text, and home.photo = a ready-made picture of the home for email bodies only, never in a text), Listing (listing.property_name, listing.url).
 
         CONDITIONS:
         - Top-level "conditions" gate whether the workflow fires on the triggering entity.
