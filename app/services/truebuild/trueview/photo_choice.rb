@@ -26,9 +26,29 @@ module Truebuild
       SINGLE_WIDE_MAX = 18 # feet; wider is a multi-section home
       SISTERS_TTL = 10.minutes
 
+      # A model with no exterior photo of its own shows a sample house we own
+      # (Tom, 2026-12-15): Skyline Leola's Greenwood, Huron and four more had
+      # only a floor plan, so siding and roof picks changed nothing on screen.
+      # Generated once with Gemini 3 Pro Image: plain light gray lap siding,
+      # black shutters, white trim, and a raised three-quarter view so the
+      # shingle roof is a good share of the picture and roof colors show.
+      # The multi-section house has a board and batten gable for gable colors.
+      # Setting trueview_sample_exteriors ({ "single" => url, "multi" => url })
+      # replaces them. Offered only to factories listed in
+      # trueview_sample_exterior_factories (ids), so turning them on for a
+      # factory is a decision with a drawing estimate, not a surprise in the
+      # next run of every factory.
+      SAMPLE_EXTERIORS_SETTING = 'trueview_sample_exteriors'
+      SAMPLE_EXTERIOR_FACTORIES_SETTING = 'trueview_sample_exterior_factories'
+      SAMPLE_EXTERIORS = {
+        'single' => 'https://renterinsight-website-assets-staging.s3.us-west-2.amazonaws.com/truebuild/sample_rooms/exterior-single-v1.jpg',
+        'multi' => 'https://renterinsight-website-assets-staging.s3.us-west-2.amazonaws.com/truebuild/sample_rooms/exterior-multi-v1.jpg'
+      }.freeze
+
       # [[room, url], ...] in room order: the model's own photos, then a sister
-      # home's for a kitchen or bath it has none of (samples). Drawings are
-      # found by photo, so a sister's photo brings its drawings with it.
+      # home's for a kitchen or bath it has none of, and the sample house for
+      # an exterior (samples). Drawings are found by photo, so a sister's
+      # photo brings its drawings with it.
       def photos(variant)
         own = own_photos(variant)
         own + samples(variant, own.map(&:first)).map { |room, s| [room, s[:url]] }
@@ -44,18 +64,34 @@ module Truebuild
       # factory: same series first, then same width class (single-wide or
       # multi-section), then the nearest size. A room with no sister to
       # borrow from is left out.
+      #
+      # An exterior it has none of is the sample house for its width class,
+      # as { url:, generic: true }. Its address carries the factory, so each
+      # factory's colors are drawn and outlined on their own copy: Clayton's
+      # "Clay" siding is not Skyline's "Clay".
       def samples(variant, have = own_photos(variant).map(&:first))
-        missing = SAMPLE_ROOMS - have
-        return {} if missing.empty?
-
         factory_id = variant.catalog_plan&.factory_id
         return {} unless factory_id
 
-        sisters = sisters(factory_id).reject { |s| s[:id] == variant.id }
-        missing.each_with_object({}) do |room, out|
+        missing = SAMPLE_ROOMS - have
+        sisters = missing.any? ? sisters(factory_id).reject { |s| s[:id] == variant.id } : []
+        out = missing.each_with_object({}) do |room, h|
           best = sisters.select { |s| s[:rooms][room] }.min_by { |s| sister_rank(variant, s) }
-          out[room] = { url: best[:rooms][room], variant_id: best[:id], name: best[:name], number: best[:number] } if best
+          h[room] = { url: best[:rooms][room], variant_id: best[:id], name: best[:name], number: best[:number] } if best
         end
+        if have.exclude?('exterior') && (url = sample_exterior(variant, factory_id))
+          out['exterior'] = { url: url, generic: true }
+        end
+        out
+      end
+
+      def sample_exterior(variant, factory_id)
+        on = Array(Setting.get('platform', nil, SAMPLE_EXTERIOR_FACTORIES_SETTING, [])).map(&:to_i)
+        return nil unless on.include?(factory_id)
+
+        urls = SAMPLE_EXTERIORS.merge(Setting.get('platform', nil, SAMPLE_EXTERIORS_SETTING, {}).to_h)
+        url = urls[single_wide?(variant.width_ft) ? 'single' : 'multi'].presence
+        url && "#{url}?factory=#{factory_id}"
       end
 
       def sister_rank(variant, sister)

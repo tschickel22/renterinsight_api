@@ -289,11 +289,12 @@ module Truebuild
       end
 
       # A kitchen or bath borrowed from a sister home (PhotoChoice.samples),
-      # so the designer can say whose room it is: { model:, number: }, else nil.
+      # so the designer can say whose room it is: { model:, number: }, or
+      # { generic: true } for the sample house; else nil.
       def sample_for(photo)
         @samples ||= PhotoChoice.samples(@variant).values.index_by { |s| s[:url] }
         s = @samples[photo] or return nil
-        { model: s[:name], number: s[:number] }
+        s[:generic] ? { generic: true } : { model: s[:name], number: s[:number] }
       end
 
       # A drawing belongs to the plan by its photo and finish, whatever words
