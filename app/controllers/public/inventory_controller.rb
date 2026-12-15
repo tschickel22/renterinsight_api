@@ -1049,11 +1049,51 @@ class Public::InventoryController < ApplicationController
       # designer in the page): the hosted designer to link the button to.
       design_url: (Truebuild::DesignLink.url(@company, vehicle) if @designable_ids.to_a.include?(vehicle.id) && !dealertide_site_request?),
 
+      # Sold with its lot (Land Management, Land + Home). The card shows it as
+      # a land home, with the lot and the price of the two together.
+      land_home: land_home_json(vehicle, shown),
+
       # Computed fields
       display_name: "#{vehicle.year} #{vehicle.make} #{vehicle.model}".strip,
       full_location: [vehicle.location_city, vehicle.location_state].compact.join(', '),
       identifier: vehicle.inventory_id || "ID-#{vehicle.id}"
     }
+  end
+
+  # The home's land + home package, when it has one on the website.
+  #
+  # A home sold with its lot was listed like any other home: no word of the
+  # land, and no price, since the price sits on the package and not on the
+  # home (Best Buy Homes, 2026-12-15: four Paulden land homes listed at
+  # $379,900 with two acres each showed as plain homes with no price). Nil for
+  # a home with no package, so every other listing is unchanged.
+  def land_home_json(vehicle, prices_shown)
+    package = land_home_packages_by_vehicle[vehicle.id]
+    return nil unless package
+
+    parcel = package.land_parcel
+    {
+      package_id: package.id,
+      price: (package.price&.to_f if prices_shown),
+      lot_size: parcel.size_label,
+      acreage: parcel.acreage&.to_f,
+      address: parcel.public_location[:address],
+      city: parcel.city,
+      state: parcel.state,
+    }
+  end
+
+  # One query for the request. Only packages a visitor can be offered: shown
+  # on the website, lot still available. The first by the dealer's order wins
+  # when a home is offered on more than one lot.
+  def land_home_packages_by_vehicle
+    @land_home_packages_by_vehicle ||= @company.land_home_packages
+                                               .joins(:land_parcel)
+                                               .includes(:land_parcel)
+                                               .where(show_on_website: true)
+                                               .where(land_parcels: { is_deleted: false, status: 'available' })
+                                               .ordered
+                                               .each_with_object({}) { |p, by| by[p.vehicle_id] ||= p }
   end
   
   # Estimated monthly payment for a listing.

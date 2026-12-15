@@ -6,7 +6,7 @@ class Api::Public::BlogPostsController < ApplicationController
   # GET /api/public/websites/:token/blog
   # Returns published blog posts for a website (for blogList block)
   def index
-    @website = Website.find_by!(preview_token: params[:token])
+    @website = Website.active.find_by!(preview_token: params[:token])
     
     posts = @website.blog_posts
                     .where(is_deleted: [false, nil])
@@ -58,7 +58,7 @@ class Api::Public::BlogPostsController < ApplicationController
   # GET /api/public/websites/:token/blog/:slug
   # Returns a single published blog post by slug
   def show
-    @website = Website.find_by!(preview_token: params[:token])
+    @website = Website.active.find_by!(preview_token: params[:token])
     
     post = @website.blog_posts
                    .where(is_deleted: [false, nil])
@@ -118,7 +118,7 @@ class Api::Public::BlogPostsController < ApplicationController
   # GET /api/public/websites/:token/blog/categories
   # Returns categories with post counts
   def categories
-    @website = Website.find_by!(preview_token: params[:token])
+    @website = Website.active.find_by!(preview_token: params[:token])
     
     categories = @website.blog_categories
                          .where(is_deleted: [false, nil])
