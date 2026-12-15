@@ -53,6 +53,22 @@ RSpec.describe SiteProfiles::LegalPages do
     expect(result).not_to have_key('terms')
   end
 
+  it "Northern Mobile Homes: cuts the theme's Featured Homes and Get in Touch widgets off the end of the policy, and keeps its own Contact Us section" do
+    widgets = <<~HTML
+      <h2>Contact Us</h2><p>If you have any questions about these Terms, you can contact us by phone.</p>
+      <div class="featured"><h2>Featured Homes</h2><a href="/inventory/">VIEW ALL</a>
+        <div class="card"><h3>Skyline Shore Park 1941SL</h3>$118,900<p><strong>1 Bed</strong></p>
+        <a href="https://dealer.com/inventory/skyline/">MORE INFO</a></div></div>
+      <div class="cta"><h3>Get in Touch</h3><p>Want to learn more?</p><a href="/contact">CONTACT US</a></div>
+    HTML
+    body = policy_body.sub('</main>', "#{widgets}</main>")
+    html = described_class.new([], base_url: 'https://dealer.com', fetcher: fetcher)
+                          .extract(body, described_class::KINDS['privacy'])
+
+    expect(html).to include('Section 11', '<h2>Contact Us</h2>', 'questions about these Terms')
+    expect(html).not_to include('Featured Homes', 'Skyline', '$118,900', 'Get in Touch', 'VIEW ALL')
+  end
+
   it "skips WordPress's unedited starter policy, so the site keeps ours" do
     wordpress = File.read(Rails.root.join('spec/fixtures/site_profiles/wordpress_privacy.html'))
     fetcher.pages['https://dealer.com/privacy-policy'] = response_class.new('https://dealer.com/privacy-policy', wordpress)
