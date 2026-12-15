@@ -87,7 +87,7 @@ module WorkflowEngine
 
     return unless %w[running waiting pending].include?(run.status)
     rule = run.workflow_rule
-    case rule.halt_on_reply.to_s
+    case rule.halt_mode
     when 'true'
       cancel(run, reason: 'halted_on_reply')
     when 'branch'
@@ -185,6 +185,12 @@ module WorkflowEngine
 
       if (assignee = entity.try(:assigned_to_user) || entity.try(:assigned_to))
         hash['assigned_to_name'] ||= full_name_for(assignee) || assignee.try(:email)
+      end
+
+      # Deals keep their amount in `value`. Templates (the seeded "Deal Closed
+      # Notification" among them) say {{entity.amount}}, which was always blank.
+      if entity.is_a?(Deal) && entity.value.present?
+        hash['amount'] ||= ActiveSupport::NumberHelper.number_to_currency(entity.value, precision: entity.value.to_d.frac.zero? ? 0 : 2)
       end
 
       if entity.is_a?(Listing) && (vehicle = entity.try(:vehicle))

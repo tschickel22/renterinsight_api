@@ -244,7 +244,7 @@ module Api
           status: rule.status,
           version: rule.version,
           is_seeded: rule.is_seeded,
-          halt_on_reply: rule.halt_on_reply,
+          halt_on_reply: rule.halt_mode,
           run_count: rule.workflow_runs.count,
           last_run_at: rule.workflow_runs.maximum(:started_at),
           created_at: rule.created_at,

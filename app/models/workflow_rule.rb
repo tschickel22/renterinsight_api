@@ -14,6 +14,24 @@ class WorkflowRule < ApplicationRecord
 
   scope :active, -> { where(status: 'active') }
 
+  HALT_MODES = %w[false true branch].freeze
+  before_validation :normalize_halt_on_reply
+
+  # The column is text. A browser that sent JSON true had it stored as "t",
+  # which the engine never read as "true", so "Halt on reply: Yes" chosen in
+  # Settings silently did nothing (prod rules 100, 112, 113 before 2026-12-15).
+  def self.halt_mode(value)
+    case value.to_s.strip.downcase
+    when 'true', 't', '1', 'yes' then 'true'
+    when 'branch' then 'branch'
+    else 'false'
+    end
+  end
+
+  def halt_mode
+    self.class.halt_mode(halt_on_reply)
+  end
+
   after_save :sync_subscriptions
   after_update_commit :fire_status_webhook
 
@@ -53,5 +71,9 @@ class WorkflowRule < ApplicationRecord
     )
   rescue => e
     Rails.logger.error "[WorkflowRule##{id}] sync_subscriptions failed: #{e.message}"
+  end
+
+  def normalize_halt_on_reply
+    self.halt_on_reply = self.class.halt_mode(halt_on_reply)
   end
 end

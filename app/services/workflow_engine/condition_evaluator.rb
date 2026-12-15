@@ -2,6 +2,15 @@ module WorkflowEngine
   module ConditionEvaluator
     module_function
 
+    # The canvas condition builder names two operators differently from the
+    # ones this evaluator grew up with. Both spellings are accepted, so a check
+    # built on the canvas behaves the same as one built by a starter play.
+    OPERATOR_ALIASES = { 'is_empty' => 'is_blank', 'is_not_empty' => 'is_set' }.freeze
+    TRUE_VALUES = %w[true t 1 yes].freeze
+    # The roots a branch context carries. A field naming none of them
+    # (the canvas builder saves "stage", not "entity.stage") reads from the record.
+    CONTEXT_ROOTS = %w[entity entity_hash variables trigger].freeze
+
     # trigger: the event payload that started the rule. A field beginning with
     # "trigger." reads from it, so a rule can act on the stage a deal moved TO
     # rather than whatever stage it happens to sit in. Branch steps already pass
@@ -35,9 +44,9 @@ module WorkflowEngine
     def evaluate_leaf(leaf, context, trigger = nil)
       field_value = resolve_leaf_field(leaf['field'], context, trigger)
       value = leaf['value']
-      case leaf['operator'].to_s
-      when 'equals' then field_value == value
-      when 'not_equals' then field_value != value
+      case OPERATOR_ALIASES.fetch(leaf['operator'].to_s, leaf['operator'].to_s)
+      when 'equals' then same_value?(field_value, value)
+      when 'not_equals' then !same_value?(field_value, value)
       when 'contains'
         # Case-insensitive to match the SQL ILIKE semantics used by Audiences::FilterCompiler
         # (the audience preview/count). Without this, enrollment silently matches fewer records
@@ -53,12 +62,14 @@ module WorkflowEngine
         end
       when 'starts_with' then field_value.to_s.downcase.start_with?(value.to_s.downcase)
       when 'ends_with' then field_value.to_s.downcase.end_with?(value.to_s.downcase)
-      when 'greater_than' then field_value.to_f > value.to_f
-      when 'less_than' then field_value.to_f < value.to_f
-      when 'greater_than_or_equal' then field_value.to_f >= value.to_f
-      when 'less_than_or_equal' then field_value.to_f <= value.to_f
+      when 'greater_than' then compare(field_value, value) { |a, b| a > b }
+      when 'less_than' then compare(field_value, value) { |a, b| a < b }
+      when 'greater_than_or_equal' then compare(field_value, value) { |a, b| a >= b }
+      when 'less_than_or_equal' then compare(field_value, value) { |a, b| a <= b }
       when 'is_set' then !field_value.nil? && field_value != ''
       when 'is_blank' then field_value.nil? || field_value == ''
+      when 'is_true' then TRUE_VALUES.include?(field_value.to_s.downcase)
+      when 'is_false' then !TRUE_VALUES.include?(field_value.to_s.downcase)
       when 'in' then Array(value).include?(field_value)
       when 'not_in' then !Array(value).include?(field_value)
       when 'days_since_greater_than'
@@ -84,6 +95,47 @@ module WorkflowEngine
     rescue => e
       Rails.logger.error "[ConditionEvaluator] leaf error: #{e.message}"
       false
+    end
+
+    # Form values arrive as text ("50000", "12") while the record holds
+    # numbers, dates and ids, so a strict == never matched them.
+    def same_value?(field_value, value)
+      return true if field_value == value
+      return false if field_value.nil? || value.nil?
+      a = comparable(field_value)
+      b = comparable(value, like: a)
+      a.class == b.class ? a == b : field_value.to_s == value.to_s
+    end
+
+    def compare(field_value, value)
+      return false if field_value.nil? || value.nil? || value == ''
+      a = comparable(field_value)
+      b = comparable(value, like: a)
+      return false unless a.class == b.class
+      yield(a, b)
+    rescue ArgumentError, TypeError
+      false
+    end
+
+    # Turns a value into something that compares naturally: numbers as
+    # BigDecimal, dates and times as Time. `like` says what the other side is,
+    # so a text value is read the same way.
+    def comparable(v, like: nil)
+      case v
+      when Numeric then BigDecimal(v.to_s)
+      when Time, DateTime, ActiveSupport::TimeWithZone then v.to_time
+      when Date then v.in_time_zone
+      when true, false then v.to_s
+      when String
+        if like.is_a?(BigDecimal) || (like.nil? && v.match?(/\A-?\d+(\.\d+)?\z/))
+          v.match?(/\A-?\d+(\.\d+)?\z/) ? BigDecimal(v) : v
+        elsif like.is_a?(Time) || (like.nil? && v.match?(/\A\d{4}-\d{2}-\d{2}/))
+          Time.zone.parse(v) || v
+        else
+          v
+        end
+      else v
+      end
     end
 
     def evaluate_tags_include(field_value, value)
@@ -115,6 +167,9 @@ module WorkflowEngine
       return nil if path.blank?
       parts = path.to_s.split('.')
       current = context
+      if context.is_a?(Hash) && context.key?('entity') && !CONTEXT_ROOTS.include?(parts.first)
+        current = context['entity']
+      end
       parts.each do |part|
         return nil if current.nil?
         current = step_into(current, part)
