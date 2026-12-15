@@ -177,6 +177,31 @@ RSpec.describe Catalog::Adapters::CavcoRetailerAdapter do
     end
   end
 
+  # Best Buy Homes, 2026-12-15: enlarged Cavco floor plans were blurry because
+  # the index hands out the 480 pixel copy.
+  describe 'floor plan size' do
+    let(:base) { 'https://cdn2.cavco.com/public/phhweb/gallery/file/ED4E/ep_16602c_1679593448275' }
+    let(:plan) do
+      stub_documents([floorplan('line_drawings' => [{ 'url' => "#{base}_480_6.jpg" }].to_json)])
+      adapter.parse(adapter.fetch(adapter.discover.first)).floorplan_images.first['source_url']
+    end
+
+    it 'takes the 1280 pixel copy when Cavco has one' do
+      allow(adapter).to receive(:drawing_exists?) { |url| url.end_with?('_1280_8.jpg') }
+      expect(plan).to eq("#{base}_1280_8.jpg")
+    end
+
+    it 'falls back to the 768 copy cavcohomes.com shows' do
+      allow(adapter).to receive(:drawing_exists?) { |url| url.end_with?('_768_10.jpg') }
+      expect(plan).to eq("#{base}_768_10.jpg")
+    end
+
+    it 'keeps the original when no larger copy answers' do
+      allow(adapter).to receive(:drawing_exists?).and_return(false)
+      expect(plan).to eq("#{base}_480_6.jpg")
+    end
+  end
+
   describe 'registry wiring' do
     it 'resolves from the adapter type' do
       expect(Catalog::AdapterRegistry.for(source)).to be_a(described_class)
