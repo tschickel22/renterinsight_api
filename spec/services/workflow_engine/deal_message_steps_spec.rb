@@ -157,4 +157,39 @@ RSpec.describe 'Email and text steps on a deal', type: :service do
       expect(test_step('text')[:error]).to include('mobile number')
     end
   end
+
+  # Coastal Breeze, 2026-12-14: a test of the intro email had no picture of the
+  # home, and the dealer asked for a link to it on their website instead.
+  describe 'a link to the home and its photo' do
+    let(:home) do
+      Vehicle.create!(company: company, year: 2026, make: 'Live Oak', model: 'Earnhardt', status: 'available_to_order', vin: 'CBH-TEST-1',
+                      images: ['https://cdn.example.com/earnhardt.jpg'])
+    end
+    let(:location) { company.locations.create!(name: 'Main lot') }
+    let(:site) { company.websites.create!(name: 'Site', location: location, status: :published, kind: 'site', published_at: 1.day.ago) }
+
+    before do
+      deal.update!(vehicle_id: home.id)
+      allow_any_instance_of(Website).to receive(:public_url).and_return('https://www.dealer.com')
+      site
+    end
+
+    def home_vars = WorkflowEngine.variables_for(deal.reload)['home']
+
+    it "gives the home's page on the dealer's site and a picture linked to it" do
+      expect(home_vars['url']).to eq("https://www.dealer.com/homes/2026-live-oak-earnhardt-#{home.id}")
+      expect(home_vars['photo']).to include(%(<a href="https://www.dealer.com/homes/), 'src="https://cdn.example.com/earnhardt.jpg"', 'alt="2026 Live Oak Earnhardt"')
+    end
+
+    it 'gives no link to a home the site would not show, and no picture when there is none' do
+      home.update_columns(status: 'sold', images: [])
+      expect(home_vars).to include('url' => nil, 'photo' => nil)
+    end
+
+    it 'gives no link when the dealer has no live website, but still the picture' do
+      site.update!(status: :draft)
+      expect(home_vars['url']).to be_nil
+      expect(home_vars['photo']).to start_with('<img src="https://cdn.example.com/earnhardt.jpg"')
+    end
+  end
 end
