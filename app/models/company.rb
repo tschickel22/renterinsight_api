@@ -1558,6 +1558,9 @@ class Company < ApplicationRecord
   # unit is not stock, so it stays Available.
   INVENTORY_STATUS_LABELS = {
     'status_available'          => 'Available',
+    # A repossessed home being resold. In stock like an available home
+    # (Vehicle::IN_STOCK_STATUSES), but named apart, as the status list names it.
+    'status_repo'               => 'Repo (Repossessed)',
     'status_available_to_order' => 'Available to Order',
     'status_reserved'           => 'Reserved',
     'status_pending'            => 'Pending',
