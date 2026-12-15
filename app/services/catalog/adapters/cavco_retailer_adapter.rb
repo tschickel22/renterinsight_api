@@ -233,7 +233,7 @@ module Catalog
         end
 
         decode_media(raw['line_drawings']).each do |img|
-          url = img['url'].to_s
+          url = sharper_drawing(img['url'].to_s)
           next if url.blank?
 
           seen[url] = { 'source_url' => url, 'local_url' => nil,
@@ -241,6 +241,46 @@ module Catalog
         end
 
         seen.values
+      end
+
+      # Cavco's search index hands out each floor plan at 480 pixels wide
+      # (`..._480_6.jpg`), which blurs when a buyer enlarges it. The CDN keeps
+      # other sizes under the same name: 1280 wide for many plans, and 768
+      # (what cavcohomes.com itself shows) for the rest. Best Buy Homes,
+      # 2026-12-15: of their 80 Cavco plans, 38+ had a 1280 copy and every one
+      # had a 768. Take the largest that answers; keep the original otherwise.
+      DRAWING_SIZE_RE = /_(\d+)_(\d+)\.(jpe?g|png)\z/i
+      SHARPER_DRAWINGS = [[1280, 8], [768, 10]].freeze
+
+      def sharper_drawing(url)
+        match = url.match(DRAWING_SIZE_RE)
+        return url unless match
+
+        width = match[1].to_i
+        stem = url.delete_suffix(match[0])
+        SHARPER_DRAWINGS.each do |w, q|
+          next unless w > width
+
+          candidate = "#{stem}_#{w}_#{q}.#{match[3]}"
+          return candidate if drawing_exists?(candidate)
+        end
+        url
+      end
+
+      def drawing_exists?(url)
+        @drawing_exists ||= {}
+        return @drawing_exists[url] if @drawing_exists.key?(url)
+
+        uri = URI.parse(url)
+        http = Net::HTTP.new(uri.host, uri.port)
+        http.use_ssl = uri.scheme == 'https'
+        http.open_timeout = 5
+        http.read_timeout = 5
+        configure_ssl(http) if http.use_ssl?
+        res = http.request(Net::HTTP::Head.new(uri.request_uri, 'User-Agent' => user_agent))
+        @drawing_exists[url] = res.is_a?(Net::HTTPOK) && res['content-type'].to_s.start_with?('image/')
+      rescue StandardError
+        @drawing_exists[url] = false
       end
 
       def decode_media(value)
