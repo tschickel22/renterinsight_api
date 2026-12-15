@@ -104,31 +104,48 @@ module Api
           # path is the common one, not the edge case.
           cf_values, cf_consumed = extract_inbound_custom_fields('leads')
 
+          consent = PartnerMarketingConsent.new(params, api_key: current_api_key)
+
           if config['dedupe_enabled'] && (match = dedupe_match(attrs))
             # Don't create a duplicate — but a returning inquiry is NOT a no-op.
             # Absorb any new details onto the matched record and notify its
             # owner, so the dealer hears about the re-engagement instead of it
             # vanishing silently. Best-effort: a notify failure never fails the
             # request (Zapier still sees a clean 202).
-            absorb_inquiry_into_match!(match, attrs, config, cf_values: cf_values, cf_consumed: cf_consumed)
-            return render json: {
+            #
+            # The note lists the same unmapped fields a new lead's note does.
+            # It used to list only the `raw` block, so a website that sends its
+            # message as a top-level field (Factory Direct, with the visitor's
+            # marketing consent in it) had the message dropped on every repeat
+            # inquiry while new leads kept it.
+            answer_lines = unmapped_inbound_lines(attrs.keys + cf_consumed + PartnerMarketingConsent::FIELDS)
+            answer_lines += consent_note_lines
+            absorb_inquiry_into_match!(match, attrs, config, cf_values: cf_values, cf_consumed: cf_consumed,
+                                                             answer_lines: answer_lines)
+            consent_recorded = consent.record!(match.record).any?
+            body = {
               data: nil,
               deduped_to: { type: match.type.to_s, id: match.record.id, matched_on: match.matched.to_s }
-            }, status: :accepted
+            }
+            body[:marketing_consent_recorded] = consent_recorded if params.key?(:marketing_consent)
+            return render json: body, status: :accepted
           end
 
           apply_owner_config!(attrs, config)
 
           attrs[:custom_field_values] = (attrs[:custom_field_values] || {}).merge(cf_values) if cf_values.any?
-          mapped_keys = attrs.keys + cf_consumed
-          note_content = inbound_note_content(mapped_keys)
+          mapped_keys = attrs.keys + cf_consumed + PartnerMarketingConsent::FIELDS
+          note_content = append_consent_lines(inbound_note_content(mapped_keys))
           attrs = merge_inbound_note(attrs, mapped_keys)
 
           lead = company_scope(Lead).new(attrs.merge(origin: Lead::ORIGIN_API))
 
           if lead.save
             write_inbound_note!('lead', lead.id, note_content)
-            render json: { data: lead_json(lead, detailed: true) }, status: :created
+            consent_recorded = consent.record!(lead).any?
+            body = { data: lead_json(lead, detailed: true) }
+            body[:marketing_consent_recorded] = consent_recorded if params.key?(:marketing_consent)
+            render json: body, status: :created
           else
             render json: { error: "Validation failed", details: lead.errors.full_messages }, status: :unprocessable_entity
           end
@@ -357,14 +374,42 @@ module Api
         # re-engaged. The work lives in InboundInquiryAbsorber, shared with the
         # direct Facebook Lead Ads path; what belongs to an API key is who else
         # may hear about it (see #repeat_inquiry_key_recipients).
-        def absorb_inquiry_into_match!(match, attrs, config, cf_values: {}, cf_consumed: [])
+        def absorb_inquiry_into_match!(match, attrs, config, cf_values: {}, cf_consumed: [], answer_lines: nil)
           InboundInquiryAbsorber.new(
             company: @current_company,
             source_label: inbound_source_label,
             raw_answers: raw_inbound_answers,
+            answer_lines: answer_lines,
             recipient_candidates: ->(inquiry) { repeat_inquiry_key_recipients(inquiry, config) },
             origin: 'partner_api'
           ).call(match, attrs, cf_values: cf_values, cf_consumed: cf_consumed)
+        end
+
+        # The marketing_consent_* fields, written as readable lines for the
+        # Notes tab instead of seven raw key/value pairs. Empty when the caller
+        # sent no marketing_consent at all.
+        def consent_note_lines
+          return [] unless params.key?(:marketing_consent)
+
+          consent = PartnerMarketingConsent.new(params)
+          lines = [consent.given? ? 'Marketing consent: YES (recorded for email and text marketing)'
+                                  : 'Marketing consent: NO']
+          lines << "Consent wording: #{params[:marketing_consent_text]}" if params[:marketing_consent_text].present?
+          details = [params[:marketing_consent_at], params[:marketing_consent_page_url],
+                     params[:marketing_consent_version].presence&.then { |v| "wording #{v}" }].select(&:present?)
+          lines << "Consent given: #{details.join(', ')}" if consent.given? && details.any?
+          lines
+        rescue StandardError => e
+          Rails.logger.warn "[Partner::LeadsController] consent_note_lines failed: #{e.class}: #{e.message}"
+          []
+        end
+
+        def append_consent_lines(note_content)
+          lines = consent_note_lines
+          return note_content if lines.empty?
+          return "📥 ADDITIONAL FIELDS via #{inbound_source_label}\n\n#{lines.join("\n")}" if note_content.blank?
+
+          "#{note_content}\n#{lines.join("\n")}"
         end
 
         # After the matched record's owner, and before the intake form's watcher:

@@ -151,7 +151,9 @@ RSpec.describe 'Api::Partner::V1 Leads inbound notes', type: :request do
       expect(response).to have_http_status(:accepted)
 
       note = notes_for(lead.reload).last
-      expect(note.content).to include('unmapped_question: Trading')
+      # Field names read the way a new lead's note writes them, underscores as spaces.
+      expect(note.content).to include('unmapped question: Trading')
+      expect(note.content).not_to include('are you wanting to finance or buy in cash')
       expect(note.content).not_to include('are_you_wanting_to_finance_or_buy_in_cash')
     end
   end
