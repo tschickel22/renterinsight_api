@@ -44,7 +44,8 @@ module Truebuild
         @variant = variant
       end
 
-      # { photos: [{ room:, url:, layers: { option_id => layer_url }, pending: [option_id] }], drawing: n }
+      # { photos: [{ room:, url:, layers: { option_id => layer_url }, pending: [option_id], sample: }], drawing: n }
+      # sample: { model:, number: } when the photo is a sister home's (PhotoChoice.samples).
       # url is the exact image the layers were cut against, so they line up.
       def call
         plan = self.plan
@@ -60,7 +61,7 @@ module Truebuild
         photos = plan.group_by { |p| p[:photo] }.map do |photo, items|
           layers = items.filter_map { |i| (url = done[[photo, i[:key], i[:prompt]]]) && [i[:option_id], url] }.to_h
           # Finishes this photo will show once drawn, so the page can say so.
-          { room: items.first[:room], url: Trueview.sized(photo), layers: layers,
+          { room: items.first[:room], url: Trueview.sized(photo), layers: layers, sample: sample_for(photo),
             pending: items.reject { |i| (skipped | hidden).include?([photo, i[:key], i[:prompt]]) }.map { |i| i[:option_id] }.uniq - layers.keys,
             # Drawn, but held back by its check until someone reviews it, or
             # in the photo but its surface could not be outlined.
@@ -285,6 +286,14 @@ module Truebuild
       # The photos drawn on, per room (PhotoChoice).
       def photos
         PhotoChoice.photos(@variant)
+      end
+
+      # A kitchen or bath borrowed from a sister home (PhotoChoice.samples),
+      # so the designer can say whose room it is: { model:, number: }, else nil.
+      def sample_for(photo)
+        @samples ||= PhotoChoice.samples(@variant).values.index_by { |s| s[:url] }
+        s = @samples[photo] or return nil
+        { model: s[:name], number: s[:number] }
       end
 
       # A drawing belongs to the plan by its photo and finish, whatever words
