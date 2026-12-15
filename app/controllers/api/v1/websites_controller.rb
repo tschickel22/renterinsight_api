@@ -397,7 +397,7 @@ class Api::V1::WebsitesController < ApplicationController
   # PUBLIC ENDPOINT - No authentication required
   # GET /api/v1/websites/by_token/:token
   def by_token
-    @website = Website.find_by!(preview_token: params[:token])
+    @website = Website.active.find_by!(preview_token: params[:token])
 
     # show_in_nav / show_in_footer are listed for the same reason as in
     # by_slug_public: without them the renderer reads every page as a header

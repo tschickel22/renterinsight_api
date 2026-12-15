@@ -60,4 +60,15 @@ RSpec.describe 'GET /api/v1/websites/by_token/:token', type: :request do
     expect(json['platform_brand']['name']).to be_present
     expect(json['platform_brand']['url']).to be_present
   end
+
+  # Best Buy Homes, 2026-12-15: the dealer deleted their draft site and its
+  # preview link kept showing it to anyone holding the link.
+  it 'stops showing a site once it is deleted' do
+    page!('/about')
+    website.update!(is_deleted: true)
+
+    get "/api/v1/websites/by_token/#{website.preview_token}"
+
+    expect(response).to have_http_status(:not_found)
+  end
 end
