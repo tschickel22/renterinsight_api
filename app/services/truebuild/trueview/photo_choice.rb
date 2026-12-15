@@ -17,10 +17,68 @@ module Truebuild
       MAX = 3
       CANDIDATES = 6 # photos per room shown to Claude
 
-      # [[room, url], ...] in room order.
+      # Rooms a model with no photo of its own may borrow from a sister home.
+      # Tom (2026-12-15): a real kitchen or bath of another home from the same
+      # factory, with the same finishes, shows buyers the real textures even
+      # though its layout differs, and beats a generic room. Not the exterior:
+      # the outside is what buyers judge a home's shape by.
+      SAMPLE_ROOMS = %w[kitchen bath].freeze
+      SINGLE_WIDE_MAX = 18 # feet; wider is a multi-section home
+      SISTERS_TTL = 10.minutes
+
+      # [[room, url], ...] in room order: the model's own photos, then a sister
+      # home's for a kitchen or bath it has none of (samples). Drawings are
+      # found by photo, so a sister's photo brings its drawings with it.
       def photos(variant)
+        own = own_photos(variant)
+        own + samples(variant, own.map(&:first)).map { |room, s| [room, s[:url]] }
+      end
+
+      def own_photos(variant)
         media = variant.media || {}
         ROOMS.flat_map { |room| chosen(media, room).map { |url| [room, url] } }
+      end
+
+      # { room => { url:, variant_id:, name:, number: } } for each kitchen or
+      # bath this model has no photo of, from a sister home of the same
+      # factory: same series first, then same width class (single-wide or
+      # multi-section), then the nearest size. A room with no sister to
+      # borrow from is left out.
+      def samples(variant, have = own_photos(variant).map(&:first))
+        missing = SAMPLE_ROOMS - have
+        return {} if missing.empty?
+
+        factory_id = variant.catalog_plan&.factory_id
+        return {} unless factory_id
+
+        sisters = sisters(factory_id).reject { |s| s[:id] == variant.id }
+        missing.each_with_object({}) do |room, out|
+          best = sisters.select { |s| s[:rooms][room] }.min_by { |s| sister_rank(variant, s) }
+          out[room] = { url: best[:rooms][room], variant_id: best[:id], name: best[:name], number: best[:number] } if best
+        end
+      end
+
+      def sister_rank(variant, sister)
+        same_series = variant.series.present? && variant.series == sister[:series] ? 0 : 1
+        same_class = single_wide?(variant.width_ft) == single_wide?(sister[:width]) ? 0 : 1
+        size = ((variant.width_ft.to_f - sister[:width].to_f).abs * 10) + (variant.length_ft.to_f - sister[:length].to_f).abs
+        [same_series, same_class, size, sister[:id]]
+      end
+
+      def single_wide?(width) = width.to_f.positive? && width.to_f <= SINGLE_WIDE_MAX
+
+      # The factory's buyable models with their own kitchen and bath photos,
+      # cached briefly: lists ask for every model's photos at once.
+      def sisters(factory_id)
+        Rails.cache.fetch("truebuild:photo_sisters:v1:#{factory_id}", expires_in: SISTERS_TTL) do
+          CatalogPlanVariant.active.designable.joins(:catalog_plan).where(catalog_plans: { factory_id: factory_id })
+                            .includes(:catalog_plan).map do |v|
+            media = v.media || {}
+            rooms = SAMPLE_ROOMS.to_h { |room| [room, chosen(media, room).first] }.compact
+            { id: v.id, series: v.series, width: v.width_ft, length: v.length_ft, name: v.catalog_plan.name,
+              number: v.model_number, rooms: rooms }
+          end.select { |s| s[:rooms].any? }
+        end
       end
 
       def chosen(media, room)
