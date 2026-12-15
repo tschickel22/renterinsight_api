@@ -150,6 +150,30 @@ RSpec.describe DemoRefresh, type: :service do
     expect(queue_ids('invoices_overdue').size).to eq(2)
   end
 
+  # Staging 2026-12-15: Ashley's design had been ordered on deal 497, and every
+  # refresh failed with a 500 on the deal_home_builds foreign key.
+  it "refreshes after a demo ordered the home from Ashley's design" do
+    mfr = Manufacturer.create!(name: "Champion #{SecureRandom.hex(3)}", industry_type: 'manufactured_home')
+    plan = CatalogPlan.create!(manufacturer: mfr, series: 'Aspire', name: 'Bay Port')
+    variant = CatalogPlanVariant.create!(catalog_plan: plan, manufacturer: mfr, model_number: '2856H32168',
+                                         width_ft: 28, length_ft: 56, beds: 3, baths: 2)
+    buyer = company.leads.create!(first_name: 'Real', last_name: 'Buyer', email: 'real@buyer.test', status: 'new')
+    company.truebuild_designs.create!(catalog_plan_variant_id: variant.id, status: 'saved', lead_id: buyer.id,
+                                      public_token: SecureRandom.urlsafe_base64(16), name: 'Saved')
+
+    described_class.new(company: company, user: user).call
+    design = company.truebuild_designs.find_by!(lead_id: cast_lead('Ashley').id)
+    contact = company.contacts.create!(first_name: 'Ashley', last_name: 'Grant', email: 'ag@example.com')
+    deal = company.deals.create!(name: 'Grant, Ashley', contact_id: contact.id)
+    build = DealHomeBuild.create!(company: company, deal: deal, variant: variant, source: 'order',
+                                  version_number: 1, live: true, truebuild_design: design)
+
+    expect { described_class.new(company: company, user: user).call }.not_to raise_error
+    expect(build.reload.truebuild_design_id).to be_nil
+    expect(build.catalog_plan_variant_id).to eq(variant.id)
+    expect(company.truebuild_designs.where(lead_id: cast_lead('Ashley').id).count).to eq(1)
+  end
+
   it 'remembers who pressed it, for the nightly job' do
     described_class.new(company: company, user: user).call
     expect(described_class.last_user_id(company)).to eq(user.id)

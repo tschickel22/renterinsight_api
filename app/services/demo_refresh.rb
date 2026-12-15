@@ -240,7 +240,13 @@ class DemoRefresh
 
     LeadActivity.where(lead_id: lead_ids).delete_all
     ContactActivity.where(contact_id: contact_ids).delete_all
-    @company.truebuild_designs.where(lead_id: lead_ids).delete_all
+    # A demo may turn the cast's design into a deal and order the home from it
+    # (staging deal 497, Ashley Grant, 2026-11-19). The home build keeps its
+    # own plan and pricing, so let go of the design rather than fail the refresh
+    # on the foreign key.
+    designs = @company.truebuild_designs.where(lead_id: lead_ids)
+    DealHomeBuild.where(truebuild_design_id: designs.select(:id)).update_all(truebuild_design_id: nil)
+    designs.delete_all
 
     # Rows set aside in the last demo would otherwise stay hidden.
     WorkqueueDismissal.where(company_id: @company.id, user_id: @user.id).delete_all
