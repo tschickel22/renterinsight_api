@@ -62,7 +62,7 @@ module WorkflowFieldMetadata
     { key: "name",                label: "Deal Name",           type: "string",   updatable: true,  filterable: true },
     { key: "stage",               label: "Stage",               type: "select",   updatable: true,  filterable: true,
       options: %w[prospect qualified proposal negotiation won lost] },
-    { key: "amount",              label: "Amount",              type: "number",   updatable: true,  filterable: true },
+    { key: "value",               label: "Amount",              type: "number",   updatable: true,  filterable: true },
     { key: "probability",         label: "Probability (%)",     type: "number",   updatable: true,  filterable: true },
     { key: "expected_close_date", label: "Expected Close Date", type: "date",     updatable: true,  filterable: true },
     { key: "owner_id",            label: "Owner",               type: "user",     updatable: true,  filterable: true },

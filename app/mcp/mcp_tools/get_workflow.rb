@@ -15,7 +15,7 @@ module McpTools
       payload = {
         id: "workflow:#{rule.id}", name: rule.name, description: rule.description, status: rule.status,
         record_type: rule.entity_type, trigger: rule.trigger, conditions: rule.conditions, steps: rule.steps,
-        halt_on_reply: rule.halt_on_reply, url: MarketingAccess.workflow_url(ctx, rule),
+        halt_on_reply: rule.halt_mode, url: MarketingAccess.workflow_url(ctx, rule),
         editable_here: rule.status == 'draft'
       }
       Base::Result.new(payload: payload, count: 1)
