@@ -605,7 +605,7 @@ module Websites
     end
 
     def offer_node
-      price = @vehicle.sale_price
+      price = land_home_price || @vehicle.sale_price
       return nil if price.blank? || price.to_f <= 0
 
       {
@@ -617,6 +617,24 @@ module Websites
           'https://schema.org/UsedCondition' : 'https://schema.org/NewCondition',
         'url' => home_url
       }
+    end
+
+    # A home sold with its lot is priced on the land + home package, not on the
+    # home, and the site shows that price ("$379,900 home and land"). The offer
+    # read only the home's own price, so Best Buy Homes' three Silverado land
+    # homes (2026-12-15) carried no price for search at all. Same packages the
+    # public listing uses: on the website, lot still available, the dealer's
+    # first when a home is offered on more than one lot.
+    def land_home_price
+      package = company.land_home_packages
+                       .joins(:land_parcel)
+                       .where(vehicle_id: @vehicle.id, show_on_website: true,
+                              land_parcels: { is_deleted: false, status: 'available' })
+                       .ordered
+                       .first
+      package&.price if package&.price.to_f.positive?
+    rescue StandardError
+      nil
     end
 
     # Only the statuses the public inventory endpoint will actually serve count

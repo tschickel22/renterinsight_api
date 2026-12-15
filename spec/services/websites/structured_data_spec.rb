@@ -230,6 +230,28 @@ RSpec.describe Websites::StructuredData do
     it 'says nothing when no home was requested' do
       expect(node(graph, 'Product')).to be_nil
     end
+
+    describe 'a home sold with its lot' do
+      def lot(attrs = {})
+        LandParcel.create!({ company_id: company.id, parcel_number: "APN-#{SecureRandom.hex(3)}",
+                             name: '2735 W Silverado Trl', address: '2735 W Silverado Trl',
+                             city: 'Paulden', state: 'AZ', acreage: 1.99, status: 'available' }.merge(attrs))
+      end
+
+      it 'Best Buy Homes: offers the land + home package price the site shows, not nothing' do
+        vehicle.update!(sale_price: nil)
+        LandHomePackage.create!(company: company, land_parcel: lot, vehicle: vehicle, price: 379_900)
+
+        expect(node(graph(vehicle: vehicle), 'Product')['offers']['price']).to eq(379_900)
+      end
+
+      it 'keeps the home\'s own price when the package is off the website or its lot is sold' do
+        LandHomePackage.create!(company: company, land_parcel: lot, vehicle: vehicle, price: 1, show_on_website: false)
+        LandHomePackage.create!(company: company, land_parcel: lot(status: 'sold'), vehicle: vehicle, price: 2)
+
+        expect(node(graph(vehicle: vehicle), 'Product')['offers']['price']).to eq(236_900)
+      end
+    end
   end
 
   describe 'the emitted tag' do
