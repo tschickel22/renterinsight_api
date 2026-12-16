@@ -31,7 +31,9 @@ RSpec.describe ApiKey do
 
   describe '.available_resources' do
     before do
-      { 'leads' => 'Leads', 'users' => 'Users', 'websites' => 'Websites', 'crm' => 'CRM', 'commissions' => 'Commissions' }.each do |k, n|
+      { 'leads' => 'Leads', 'users' => 'Users', 'websites' => 'Websites', 'crm' => 'CRM',
+        'inventory' => 'Inventory', 'service' => 'Service & Tickets', 'accounting' => 'Accounting',
+        'integrations' => 'Integrations', 'commissions' => 'Commissions' }.each do |k, n|
         Resource.find_or_create_by!(key: k) { |r| r.name = n; r.active = true }
       end
     end
@@ -40,15 +42,36 @@ RSpec.describe ApiKey do
       offered = described_class.available_resources.index_by { |r| r[:resource] }
 
       expect(offered.keys).to include('leads', 'users', 'websites')
-      expect(offered.keys).not_to include('crm', 'commissions')
+      expect(offered.keys).not_to include('commissions')
       expect(offered['leads'][:actions]).to eq(%w[read write])
       expect(offered['users'][:actions]).to eq(%w[read])
       expect(offered['websites'][:actions]).to eq(%w[write])
     end
 
+    # Northern Mobile Homes, 2026-12-15: the picker had no Inventory, because it
+    # listed the endpoint name (vehicles) and the app calls it inventory.
+    it 'offers inventory, CRM, service, payments and webhooks under the app permission names' do
+      offered = described_class.available_resources.index_by { |r| r[:resource] }
+
+      expect(offered.keys).to include('inventory', 'crm', 'service', 'accounting', 'integrations')
+      expect(offered.keys).not_to include('vehicles', 'contacts', 'accounts', 'service_tickets', 'payments', 'webhooks')
+      expect(offered['inventory'][:name]).to eq('Inventory')
+      expect(offered['crm'][:name]).to eq('Contacts & Accounts')
+      expect(offered['accounting'][:name]).to eq('Payments')
+      expect(offered['integrations'][:name]).to eq('Webhooks')
+    end
+
+    it 'saves a key granted inventory' do
+      key = described_class.create!(name: 'Feed', company: company, created_by_user: user, rate_limit: 100,
+                                    permissions: { 'inventory' => ['read'] })
+      expect(key).to be_persisted
+      expect(key.has_permission?(:vehicles, :read)).to be(true)
+      expect(key.has_permission?(:vehicles, :create)).to be(false)
+    end
+
     it 'keeps an older key that holds a non-partner resource valid' do
       key = described_class.create!(name: 'Old perms', company: company, created_by_user: user, rate_limit: 100,
-                                    permissions: { 'crm' => ['read'], 'leads' => ['read'] })
+                                    permissions: { 'commissions' => ['read'], 'leads' => ['read'] })
       expect(key.reload.update(rate_limit: 200)).to be(true)
     end
   end
