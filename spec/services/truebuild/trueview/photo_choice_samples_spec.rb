@@ -79,4 +79,20 @@ RSpec.describe Truebuild::Trueview::PhotoChoice do
     buyer = Truebuild::Trueview::Buyer.new(nil, model('Plain', '2856H32P02', width: 28, rooms: { 'kitchen' => 'https://x/p-k.jpg', 'bath' => 'https://x/p-b.jpg' }))
     expect(buyer.send(:sample_for, "#{described_class::SAMPLE_EXTERIORS['multi']}?factory=#{leola.id}")).to eq(generic: true)
   end
+
+  # Tom, 2026-12-16: Independence offers only siding and shutter colors;
+  # Carroll's and Penn's own exteriors show them on an Independence home.
+  it "Lewistown's Independence: borrows a same-series exterior, width class first, before the sample house" do
+    Setting.set('platform', nil, described_class::SAMPLE_EXTERIOR_FACTORIES_SETTING, [leola.id])
+    carroll = model('Carroll', '1456H22I01', width: 14, series: 'Independence', rooms: { 'exterior' => 'https://x/carroll-ext.jpg' })
+    model('Penn', '2856H32I02', width: 28, series: 'Independence', rooms: { 'exterior' => 'https://x/penn-ext.jpg' })
+    model('Ranch', '2856H32R01', width: 28, rooms: { 'exterior' => 'https://x/sky-ext.jpg' })
+    jefferson = model('Jefferson', '1466H22I03', width: 14, series: 'Independence', rooms: { 'kitchen' => 'https://x/jef-kit.jpg' })
+    franklin = model('Franklin', '2848H32I04', width: 28, series: 'Independence', rooms: { 'bath' => 'https://x/fra-bath.jpg' })
+    expect(described_class.samples(jefferson)['exterior']).to include(url: 'https://x/carroll-ext.jpg', name: 'Carroll', variant_id: carroll.id)
+    expect(described_class.samples(franklin)['exterior']).to include(url: 'https://x/penn-ext.jpg', name: 'Penn')
+    # No same-series exterior: the sample house, never the Ranch of the "Sky" series.
+    lone = model('Lone', '2856H32Q01', width: 28, series: 'Solo')
+    expect(described_class.samples(lone)['exterior']).to include(generic: true)
+  end
 end

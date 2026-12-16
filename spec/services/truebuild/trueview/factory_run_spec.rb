@@ -50,13 +50,15 @@ RSpec.describe Truebuild::Trueview::FactoryRun do
     expect(described_class.variants(manufacturer_id: mfr.id, factory_id: decatur.id)).to eq([decatur_home])
   end
 
+  # A model with no photo of its own shows a same-series sister's exterior
+  # (PhotoChoice.samples): already drawn for the sister, so it costs nothing.
   it 'counts a model two factories carry once, and nothing for a model without photos' do
     estimate = described_class.estimate(everything)
     by = estimate[:models].index_by { |m| m[:id] }
     expect(by[topeka_home.id]).to include(photos: 1, drawings: 3, shared: 0, outlines: 2)
     expect(by[decatur_home.id]).to include(photos: 1, drawings: 0, shared: 3, outlines: 0)
-    expect(by[no_photos.id]).to include(photos: 0, drawings: 0, cost_usd: 0.0, note: 'No photos')
-    expect(estimate[:totals]).to include(models: 3, with_photos: 2, drawings: 3, shared: 3, outlines: 2, cost_usd: 0.24)
+    expect(by[no_photos.id]).to include(drawings: 0, outlines: 0, cost_usd: 0.0)
+    expect(estimate[:totals]).to include(models: 3, drawings: 3, outlines: 2, cost_usd: 0.24)
   end
 
   it 'queues each drawing once across factories, behind buyers, outside the daily limit for buyers' do
