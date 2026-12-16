@@ -103,6 +103,16 @@ module Api
         params[:location_id].presence || Current.location_id.presence || @deal&.try(:location_id)
       end
 
+      # The state of the form being filled (a Maine Form 500 is ME), so state
+      # specific values such as the dealer license match the form.
+      def template_state_code
+        return nil if params[:template_id].blank?
+
+        @template_state_code ||= AgreementTemplate.where(id: params[:template_id])
+                                                  .where('company_id = ? OR is_platform_template = ?', @company.id, true)
+                                                  .pick(:state_code)
+      end
+
       def merge_field_definitions
         {
           contact: {
@@ -195,6 +205,10 @@ module Api
               { key: 'deal.co_buyer_zip', label: 'Co-Buyer ZIP', type: 'text', value: co_buyer&.zip },
               { key: 'deal.buyer_names', label: 'All Buyer Names', type: 'text', value: buyer_names },
               { key: 'deal.lender_name', label: 'Lender', type: 'text', value: @deal.try(:lender_name).presence || @deal.try(:lender)&.try(:name) },
+              # Payment method boxes (Form 500 2026). A cash-and-finance deal is financed:
+              # the purchase still waits on the loan.
+              { key: 'deal.is_cash', label: 'Paying Cash (checkbox)', type: 'checkbox', value: @deal&.payment_type.to_s == 'cash' ? 'true' : nil },
+              { key: 'deal.is_financed', label: 'Financed (checkbox)', type: 'checkbox', value: %w[finance financed cash_and_finance].include?(@deal&.payment_type.to_s) ? 'true' : nil },
               { key: 'deal.delivery_city_state_zip', label: 'Delivery City, State ZIP', type: 'text', value: delivery_city_state_zip },
               { key: 'deal.delivery_full_address', label: 'Delivery Full Address', type: 'text', value: [@deal&.delivery_street.presence, delivery_city_state_zip].compact.join(', ').presence },
               { key: 'deal.delivery_street', label: 'Delivery Address', type: 'text', value: @deal&.delivery_street },
@@ -228,6 +242,8 @@ module Api
               { key: 'deal.home_line_item', label: 'Home Line Item', type: 'line_item', value: home_line_item_data },
               { key: 'deal.non_home_line_items', label: 'Non-Home Line Items (repeating)', type: 'line_items', value: non_home_line_items_data },
               { key: 'deal.line_items_options', label: 'Options, Labor and Add-ons (everything but the home and fees, repeating)', type: 'line_items', value: ::Agreements::LineItemValuesFlattener.option_items(deal_line_items_data) },
+              # Form 500 (2026) prints 15 option lines on page 1 and the rest on Continuation Sheet 1A.
+              { key: 'deal.line_items_options_continued', label: 'Options continue on Sheet 1A (more than 15 lines, checkbox)', type: 'checkbox', value: ::Agreements::LineItemValuesFlattener.option_items(deal_line_items_data).size > 15 ? 'true' : nil },
               { key: 'deal.line_items_home', label: 'Home-Tagged Line Items (repeating)', type: 'line_items', value: line_items_by_category('home') },
               { key: 'deal.line_items_land', label: 'Land / Site Improvement Line Items (repeating)', type: 'line_items', value: line_items_by_category('land') },
               { key: 'deal.line_items_fee', label: 'Fee Line Items (repeating)', type: 'line_items', value: line_items_by_category('fee') },
@@ -375,6 +391,7 @@ module Api
               { key: 'company.phone', label: 'Company Phone', type: 'text', value: ::Agreements::DealerContact.phone(@company, location_id: logo_location_id) },
               { key: 'company.website', label: 'Company Website', type: 'text', value: @company.respond_to?(:website) ? @company.website : nil },
               { key: 'company.address', label: 'Company Address', type: 'text', value: ::Agreements::DealerContact.address(@company, location_id: logo_location_id) },
+              { key: 'company.license_number', label: 'Dealer License #', type: 'text', value: ::Agreements::DealerLicense.for_agreement(@company, form_state: template_state_code, location_id: logo_location_id) },
               { key: ::Agreements::DealerLogo::KEY, label: 'Dealer Logo', type: 'image', value: ::Agreements::DealerLogo.url(@company, location_id: logo_location_id) }
             ]
           },

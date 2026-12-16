@@ -76,4 +76,36 @@ RSpec.describe 'Agreement merge fields: Form 500 options and home header', type:
     expect(field(body, 'vehicle.is_multi_section')).to eq('true')
     expect(field(body, 'vehicle.is_single_section')).to be_nil
   end
+
+  # Form 500 (Rev 11/26) asks cash or financed, and has a box to say the options
+  # continue on Sheet 1A once there are more than the 15 rows page 1 holds.
+  describe 'Form 500 2026 boxes' do
+    it 'ticks cash or financed from the deal payment type' do
+      deal.update_columns(payment_type: 'cash')
+      body = fetch
+      expect(field(body, 'deal.is_cash')).to eq('true')
+      expect(field(body, 'deal.is_financed')).to be_nil
+
+      %w[finance financed cash_and_finance].each do |type|
+        deal.update_columns(payment_type: type)
+        body = fetch
+        expect([type, field(body, 'deal.is_financed'), field(body, 'deal.is_cash')]).to eq([type, 'true', nil])
+      end
+    end
+
+    it 'leaves both payment boxes empty when the deal does not say' do
+      body = fetch
+      expect(field(body, 'deal.is_cash')).to be_nil
+      expect(field(body, 'deal.is_financed')).to be_nil
+    end
+
+    it 'ticks the continuation box only past 15 option lines' do
+      expect(field(fetch, 'deal.line_items_options_continued')).to be_nil
+
+      14.times { |i| deal.deal_products.create!(product_name: "Option #{i}", quantity: 1, unit_price: 10, notes: 'category:accessory') }
+      body = fetch
+      expect(body.dig('line_item_counts', 'line_items_options')).to eq(16)
+      expect(field(body, 'deal.line_items_options_continued')).to eq('true')
+    end
+  end
 end

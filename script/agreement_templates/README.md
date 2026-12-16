@@ -9,7 +9,9 @@ Coastal Breeze agreement 90 (production, deal 659, 2026-11-22).
 | Script | Builds | Where it lives |
 |---|---|---|
 | `form500_ms.rb` | Mississippi Form 500, 3 pages, platform template `FORM500_MS` | every MS company |
+| `form500_2026.rb` | 2026 Form 500 (Jenkins EV500, Rev 11/26) for MS, NH or ME, 3 pages with Continuation Sheet 1A, platform templates `FORM500_<ST>_2026` | every company selling in that state |
 | `form500_ms_buyer_ack.rb` | Form 500 + Coastal Breeze 10-page Closing Package, `FORM500_MS_BUYER_ACK` | Coastal Breeze only (prod co 27, template 41) |
+| `form500_ms_buyer_ack.rb --form 2026` | The same package on the 2026 MS Form 500, `FORM500_MS_2026_BUYER_ACK`, a separate template | Coastal Breeze, once they agree to the new form |
 | `fdhc_indiana_pa.rb`, `fdhc_indiana_packet.rb` | Factory Direct Indiana purchase agreement and packet | FDHC |
 | `twentyfirst_credit_app.rb` | 21st Mortgage credit application | per dealer |
 
@@ -26,6 +28,32 @@ environment.
 **Agreements already made keep the values they saved.** A template fix shows up
 on a new agreement, or on an existing one after its merge values are refreshed
 from the deal.
+
+## The 2026 Form 500 (MS, NH, ME)
+
+`form500_2026.rb <ST> <account> --expect "<name>"` builds any of the three from
+one layout. Differences: New Hampshire's tax line is the buyer's share of
+transfer tax (we hold none, so the dealer types it); Maine has no remarks box
+on page 1 (its tax notice fills that space) and lists the documents Maine
+requires instead of "other attachment".
+
+- 15 option rows on page 1, rows 16 to 33 on Continuation Sheet 1A (page 3).
+  `=sum_from(deal.line_items_options.line_total, 15)` totals the sheet, that
+  total prints beside the continuation box on page 1, and
+  `deal.line_items_options_continued` ticks the box (and the Sheet 1A
+  attachment) when the deal has more than 15 option lines.
+- There is no Non-taxable Items line any more: every option goes in Optional
+  Equipment and tax is on taxable items only. The "*" still shows which.
+- Payment method boxes read `deal.is_cash` and `deal.is_financed` (from the
+  deal's payment type; cash and finance counts as financed).
+- The dealer license number is `company.license_number`: the number the
+  dealer entered for the form's state in Company Settings, States of
+  Operation (`Agreements::DealerLicense`). A state form never prints another
+  state's license. We hold no HUD label number, so that box is typed.
+- The PDFs are the purchased fillable forms with the empty fields removed, the
+  title and form number baked in, and an empty "Watermark" layer dropped, so
+  they render exactly as bought and the normal print path reads them without
+  qpdf.
 
 ## Two kinds of box
 
