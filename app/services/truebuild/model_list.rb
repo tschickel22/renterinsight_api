@@ -50,16 +50,41 @@ module Truebuild
     def self.trueview_ready(variant_ids)
       return Set.new if variant_ids.empty?
 
-      Rails.cache.fetch("truebuild:trueview_ready:v3:#{Digest::SHA256.hexdigest(variant_ids.sort.join(','))[0, 16]}", expires_in: 10.minutes) do
+      Rails.cache.fetch("truebuild:trueview_ready:v4:#{Digest::SHA256.hexdigest(variant_ids.sort.join(','))[0, 16]}", expires_in: 10.minutes) do
         variants = CatalogPlanVariant.where(id: variant_ids).to_a
         photos = variants.to_h do |v|
           rooms = Trueview::Buyer.rooms_with_finishes(v)
           [v.id, Trueview::PhotoChoice.photos(v).select { |room, _| rooms.include?(room) }.map(&:last)]
         end
-        drawn = TruebuildRender.done.where(purpose: 'layer', model_key: Trueview::Buyer::MODEL, source_url: photos.values.flatten.uniq)
+        urls = photos.values.flatten.uniq
+        drawn = TruebuildRender.done.where(purpose: 'layer', model_key: Trueview::Buyer::MODEL, source_url: urls)
                                .distinct.pluck(:source_url).to_set
+        drawn |= nothing_to_draw(urls.reject { |u| drawn.include?(u) })
         photos.select { |_, urls| urls.any? && urls.all? { |u| drawn.include?(u) } }.keys.to_set
       end
+    end
+
+    # Photos where every surface was outlined and found not there: nothing
+    # will ever be drawn on them, so they must not hold a model out. Gem's
+    # Peridot (2026-12-16) offers only a bath floor, and its bath photo shows
+    # the tub, toilet and vanity with no floor in frame; the outline check
+    # said so (present: false), and the home was never designable. An
+    # outline turned down (present, but a poor fit) is not this: that
+    # surface is there and still waits for an outline. A photo still being
+    # drawn waits too.
+    def self.nothing_to_draw(urls)
+      return Set.new if urls.empty?
+
+      masks = TruebuildSurfaceMask.where(version: Trueview::Surfaces::VERSION, source_url: urls).group_by(&:source_url)
+      busy = TruebuildRender.where(purpose: 'layer', source_url: masks.keys, status: %w[queued running]).distinct.pluck(:source_url).to_set
+      masks.select do |url, ms|
+        !busy.include?(url) && ms.all? { |m| m.status == 'done' && m.coverage.to_f.zero? && absent?(m) }
+      end.keys.to_set
+    end
+
+    def self.absent?(mask)
+      seen = mask.usage['presence'].presence || Array(mask.usage['attempts']).last.to_h
+      seen['present'] == false
     end
 
     # The factories and series a dealer's models come from, to choose what a
