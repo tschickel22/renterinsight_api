@@ -67,6 +67,19 @@ class Brand
     "#{app_url(company: company).to_s.chomp('/')}/login"
   end
 
+  # What a hosted dealer site is told about the platform it runs on: the footer
+  # credit, the Sign In link, and the support contact its built-in Accessibility
+  # page gives for problems with the website itself. One method because four
+  # places sent this hash by hand and had to be kept "the same shape" by comment.
+  def self.site_credit(company: nil)
+    brand = current(company: company)
+    { name: brand.name, url: brand.website_url, favicon_url: brand.favicon_url,
+      login_url: login_url(company: company),
+      support_email: brand.support_email.presence, support_phone: brand.support_phone.presence }
+  rescue StandardError
+    {}
+  end
+
   # Platform sender identity, for the last-resort fallback in mailers,
   # services and jobs that first look for a company/location/platform
   # communications config. Previously each of those hardcoded its own

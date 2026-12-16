@@ -115,11 +115,7 @@ module Websites
     # kernel exists. Hardcoding "DealerTide" here would re-introduce exactly the
     # bug the rebrand branch removed.
     def platform_brand
-      brand = Brand.current(company: @website.company)
-      { name: brand.name, url: brand.website_url, favicon_url: brand.favicon_url,
-        login_url: Brand.login_url(company: @website.company) }
-    rescue StandardError
-      {}
+      Brand.site_credit(company: @website.company)
     end
 
     # Whether this dealer bought the concierge AND wants it on this site. Sent

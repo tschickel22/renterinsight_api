@@ -698,12 +698,15 @@ module Public
       return false if @page || @vehicle || @blog_post
 
       path = normalized_path
-      # /sms-terms is built into every site we host (E96 phase 4): carriers
-      # check a dealer's site for texting terms before approving them.
-      path != '/' && path != Websites::HomeUrl::PREFIX && path != SMS_TERMS_PATH
+      # Built into every site we host, so they answer even with no page there:
+      # /sms-terms (E96 phase 4), which carriers check before approving texting,
+      # and /accessibility, the statement every site footer links to.
+      path != '/' && path != Websites::HomeUrl::PREFIX && !BUILT_IN_PATHS.include?(path)
     end
 
     SMS_TERMS_PATH = '/sms-terms'
+    ACCESSIBILITY_PATH = '/accessibility'
+    BUILT_IN_PATHS = [SMS_TERMS_PATH, ACCESSIBILITY_PATH].freeze
 
     # Still the site, so a visitor who mistyped gets its header and nav rather
     # than a bare error, but a 404 and noindex to everything else.

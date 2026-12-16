@@ -339,6 +339,13 @@ RSpec.describe 'Public::Sites', type: :request do
     end
   end
 
+  describe 'accessibility statement' do
+    it 'serves /accessibility on every site, since every site footer links to it' do
+      get_site('/accessibility')
+      expect(response).to have_http_status(:ok)
+    end
+  end
+
   describe 'when the site should not be served' do
     it 'does not render a site for an unknown host' do
       get_site('/about', host: 'nobody.test')

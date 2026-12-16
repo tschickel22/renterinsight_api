@@ -301,11 +301,7 @@ module Public
     end
 
     def platform_brand
-      brand = Brand.current(company: company)
-      { name: brand.name, url: brand.website_url, favicon_url: brand.favicon_url,
-        login_url: Brand.login_url(company: company) }
-    rescue StandardError
-      {}
+      Brand.site_credit(company: company)
     end
 
     def company
