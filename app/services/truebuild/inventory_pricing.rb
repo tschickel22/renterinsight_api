@@ -9,7 +9,8 @@ module Truebuild
   #
   #   retail = (factory base + surcharge - program discount + pack) x markup
   #
-  # before options, doc fee, freight, rounding and any sale. When no surcharge
+  # rounded up to the dealer's step (round_retail_to), before options, doc
+  # fee, freight and any sale. When no surcharge
   # applies (none in the book, the dealer's price list or a surcharge rule)
   # the figure is marked before_surcharge, for every dealer (Tom 2026-11-10).
   #
@@ -35,7 +36,7 @@ module Truebuild
       retail = line[:retail]
       return nil unless retail.to_f.positive?
 
-      { retail: retail.to_f, before_surcharge: surcharge_of(line).zero? }
+      { retail: rounded(retail, vehicle).to_f, before_surcharge: surcharge_of(line).zero? }
     end
 
     # The summary for something a buyer sees (a website, a brochure): only
@@ -120,7 +121,18 @@ module Truebuild
       nil
     end
 
-    def surcharge_of(line)
+    # Rounded up to the dealer's step, as the deal sheet rounds its total, so a
+    # website shows what the deal sheet starts at. A cost worked back from a
+    # retail price (Northern Mobile Homes, 2026-12-15: Trove list / 1.80) is
+    # whole cents, so the markup lands a cent or two under the list price:
+    # 141,899.99 for 141,900. A $1 step brings it back.
+    def rounded(retail, vehicle)
+      terms = @terms[vehicle.catalog_plan_variant.manufacturer_id] ||=
+        DealerCatalogTerm.effective(@company, vehicle.catalog_plan_variant.manufacturer_id)
+      PricingEngine.round_retail(retail, terms)
+    end
+
+        def surcharge_of(line)
       (line.dig(:detail, :surcharge) || 0).to_d
     end
   end
