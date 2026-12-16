@@ -159,6 +159,27 @@ RSpec.describe 'TrueView rendering' do
       expect(Truebuild::Trueview::OutlineReview.waiting).to eq([turned_down])
     end
 
+    it "Leola's sample house: a turned-down outline leaves its drawings waiting, not 'Not in this photo'" do
+      # The check found the shutters (present) and scored the outline 3 for
+      # one missed pair. Settled as "Not in this photo", all seven shutter
+      # colors were never drawn by any later run.
+      TruebuildSurfaceMask.create!(source_url: 'https://x/kitchen.jpg', surface: 'cabinets', version: Truebuild::Trueview::Surfaces::VERSION,
+                                   status: 'done', coverage: 0, mask_url: 'https://b/m.png', error: 'Missed the center pair.',
+                                   usage: { 'attempts' => [{ 'present' => true, 'fit' => 3 }] })
+      expect(Truebuild::Trueview::Providers::Gemini).not_to receive(:edit)
+      Truebuild::Trueview.perform!(render)
+      expect(render.reload).to have_attributes(status: 'failed', cost_usd: 0)
+      expect(render.error).to start_with('Not drawn: outline waiting for review')
+    end
+
+    it 'still skips a surface a reviewer said is not worth drawing' do
+      TruebuildSurfaceMask.create!(source_url: 'https://x/kitchen.jpg', surface: 'cabinets', version: Truebuild::Trueview::Surfaces::VERSION,
+                                   status: 'done', coverage: 0, mask_url: 'https://b/m.png',
+                                   usage: { 'attempts' => [{ 'present' => true, 'fit' => 2 }], 'review' => { 'action' => 'none' } })
+      Truebuild::Trueview.perform!(render)
+      expect(render.reload).to have_attributes(status: 'skipped', error: 'Not in this photo')
+    end
+
     it 'lets one job outline a surface again while the others skip it' do
       due = TruebuildSurfaceMask.create!(source_url: 'https://x/k.jpg', surface: 'cabinets', version: Truebuild::Trueview::Surfaces::VERSION,
                                          status: 'done', coverage: 0, mask_url: 'https://b/m.png', updated_at: 1.hour.ago,

@@ -331,7 +331,9 @@ module Truebuild
       # Drawings of this surface skipped as "not in this photo" while it had
       # no outline: set aside, so the model's next queue draws them.
       def redraw_skipped(source_url, key)
-        rows = TruebuildRender.where(source_url: source_url, purpose: 'layer', status: 'skipped').to_a
+        # Also those that waited for this outline (Trueview.prepare).
+        waited = TruebuildRender.where(status: 'failed').where('error LIKE ?', 'Not drawn: outline waiting%')
+        rows = TruebuildRender.where(source_url: source_url, purpose: 'layer', status: 'skipped').or(waited.where(source_url: source_url, purpose: 'layer')).to_a
                               .select { |r| category(r.selection.first&.dig('surface')) == key }
         TruebuildRender.where(id: rows.map(&:id)).update_all(status: 'superseded', updated_at: Time.current)
         variants = rows.filter_map(&:catalog_plan_variant_id).uniq
