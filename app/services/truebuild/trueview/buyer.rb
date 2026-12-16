@@ -40,6 +40,12 @@ module Truebuild
       DAILY_LIMIT_DEFAULT = 300 # layers a day across the platform; TRUEVIEW_DAILY_LIMIT overrides
 
       # Whether a finish set (its name, "Kitchen Cabinets") is drawn on a photo of this room.
+      # The rooms this model has a finish to draw in (BuyerCatalog.finish_groups is cached).
+      def self.rooms_with_finishes(variant)
+        finishes = new(nil, variant).finish_choices(BuyerCatalog.finish_groups(variant))
+        ROOMS.keys.select { |room| finishes.any? { |f| shows_in?(f[:surface], room) } }.to_set
+      end
+
       def self.shows_in?(surface, room)
         (re = ROOMS[room]) && surface.to_s.match?(re) && !(OTHER_ROOM[room] && surface.to_s.match?(OTHER_ROOM[room]))
       end

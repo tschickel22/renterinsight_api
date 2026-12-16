@@ -40,16 +40,22 @@ module Truebuild
     end
 
     # Models whose TrueView is drawn: every photo it draws on has finishes
-    # drawn, under any cut. A new Layer::VERSION re-cuts drawings a model
+    # drawn, under any cut. Only rooms the model offers a finish for count:
+    # Lewistown's Independence (2026-12-16) offers only exterior packages,
+    # and its kitchen and bath photos, with nothing to draw, held every
+    # Independence home out of Design Your Home. A new Layer::VERSION re-cuts drawings a model
     # already has; counting only the current cut emptied Design Your Home
     # on every bump until each model was visited again. Cached briefly; a
     # factory run moves it.
     def self.trueview_ready(variant_ids)
       return Set.new if variant_ids.empty?
 
-      Rails.cache.fetch("truebuild:trueview_ready:v2:#{Digest::SHA256.hexdigest(variant_ids.sort.join(','))[0, 16]}", expires_in: 10.minutes) do
+      Rails.cache.fetch("truebuild:trueview_ready:v3:#{Digest::SHA256.hexdigest(variant_ids.sort.join(','))[0, 16]}", expires_in: 10.minutes) do
         variants = CatalogPlanVariant.where(id: variant_ids).to_a
-        photos = variants.to_h { |v| [v.id, Trueview::PhotoChoice.photos(v).map(&:last)] }
+        photos = variants.to_h do |v|
+          rooms = Trueview::Buyer.rooms_with_finishes(v)
+          [v.id, Trueview::PhotoChoice.photos(v).select { |room, _| rooms.include?(room) }.map(&:last)]
+        end
         drawn = TruebuildRender.done.where(purpose: 'layer', model_key: Trueview::Buyer::MODEL, source_url: photos.values.flatten.uniq)
                                .distinct.pluck(:source_url).to_set
         photos.select { |_, urls| urls.any? && urls.all? { |u| drawn.include?(u) } }.keys.to_set
