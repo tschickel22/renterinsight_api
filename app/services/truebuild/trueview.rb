@@ -219,6 +219,15 @@ module Truebuild
       mask = nil
       if render.purpose == 'layer'
         mask = Surfaces.mask_for(render.source_url, source[:bytes], render.selection.first&.dig('surface'))
+        # An outline Claude turned down waits for a person (OutlineReview).
+        # The surface is there, so its drawings wait too, as failed: a later
+        # run or the review draws them. Marked "Not in this photo" they were
+        # settled for good: Leola's sample house (2026-12-15) lost all seven
+        # shutter colors that way, its outline scored 3 for one missed pair.
+        if mask && Surfaces.rejected?(mask) && mask.usage.dig('review', 'action') != 'none'
+          render.update!(status: 'failed', error: "Not drawn: outline waiting for review (#{mask.error.to_s.first(200)})", cost_usd: 0)
+          return nil
+        end
         # The photo does not show this surface (no shutters on this home):
         # nothing to paint, and no drawing paid for.
         if mask && mask.status == 'done' && !mask.present?
