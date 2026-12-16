@@ -37,4 +37,35 @@ RSpec.describe Truebuild::Trueview::Buyer do
       expect(described_class.shows_in?('Siding', 'exterior')).to be true
     end
   end
+
+  # Clayton Lewistown's Independence sells its exterior as two packages.
+  # Read as one surface named "Exterior Package", nothing was drawn
+  # (production run 53, 2026-12-16).
+  describe 'exterior packages' do
+    let(:groups) do
+      [{ color_sets: [{ name: 'Exterior Package', options: [{ id: 7, name: 'Clay siding, black shutters' }, { id: 8, name: 'Flint siding, white shutters' }] }],
+         options: [] }]
+    end
+
+    it "Lewistown's Independence: a package is its siding color and its shutter color" do
+      expect(described_class.new(nil, nil).finish_choices(groups)).to eq([
+        { option_id: 7, surface: 'Siding', value: 'Clay' }, { option_id: 7, surface: 'Shutters', value: 'Black' },
+        { option_id: 8, surface: 'Siding', value: 'Flint' }, { option_id: 8, surface: 'Shutters', value: 'White' }
+      ])
+    end
+
+    it 'lays the two drawings together into one layer, stored once' do
+      siding = (Vips::Image.black(4, 2, bands: 4) + 0).draw_rect([200, 100, 50, 255], 0, 0, 2, 2, fill: true).cast(:uchar)
+      shutters = (Vips::Image.black(4, 2, bands: 4) + 0).draw_rect([0, 0, 0, 255], 3, 0, 1, 2, fill: true).cast(:uchar)
+      files = { 'https://b/siding.png' => siding.pngsave_buffer, 'https://b/shutters.png' => shutters.pngsave_buffer }
+      allow(Truebuild::Trueview).to receive(:fetch_source) { |u| { bytes: files.fetch(u), mime: 'image/png' } }
+      stored = nil
+      allow(Truebuild::Trueview).to receive(:store_bytes) { |b, _m, key| stored = Vips::Image.new_from_buffer(b, ''); "https://b/#{key}" }
+      url = described_class.stacked(%w[https://b/siding.png https://b/shutters.png])
+      expect(url).to start_with('https://b/truebuild/trueview/stacked/')
+      expect(stored.getpoint(0, 0)).to eq([200, 100, 50, 255])
+      expect(stored.getpoint(3, 0)).to eq([0, 0, 0, 255])
+      expect(stored.getpoint(2, 0)[3]).to eq(0)
+    end
+  end
 end
