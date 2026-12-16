@@ -58,6 +58,16 @@ RSpec.describe 'Inventory price book pricing', type: :request do
       expect(described_class.new(company).summary(v)).to be_nil
     end
 
+    it "Northern Mobile Homes: rounds up to the dealer's step, so a cost worked back from a list price shows that price" do
+      # Trove list 141,900 / 1.80 = 78,833.33 in whole cents, x 1.80 = 141,899.99.
+      CatalogVariantPrice.find_by(variant: variant).update!(net_base_price: 78_833.33)
+      company.dealer_markup_rules.first.update!(value: 1.8)
+      expect(described_class.new(company).summary(home)[:retail]).to eq(141_899.99)
+
+      company.dealer_catalog_terms.create!(manufacturer_id: nil, round_retail_to: 1)
+      expect(described_class.new(company).summary(home)[:retail]).to eq(141_900.0)
+    end
+
     it 'gives nothing for an unlinked home or one no rule covers' do
       expect(described_class.new(company).summary(home(catalog_plan_variant_id: nil))).to be_nil
       company.dealer_markup_rules.destroy_all
