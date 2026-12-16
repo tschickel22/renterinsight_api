@@ -21,7 +21,12 @@ RSpec.describe Truebuild::FeedModelMedia do
     ])
   end
 
+  let(:photo_bytes) { (Vips::Image.black(40, 30, bands: 3) + [90, 140, 60]).cast(:uchar).jpegsave_buffer }
+  # A floor plan: black lines on white paper.
+  let(:plan_bytes) { (Vips::Image.black(40, 30, bands: 3) + 255).cast(:uchar).draw_rect([0, 0, 0], 5, 5, 30, 1, fill: true).jpegsave_buffer }
+
   before do
+    allow(Truebuild::Trueview).to receive(:fetch_source) { |url| { bytes: url.include?('plan-in-ext') ? plan_bytes : photo_bytes, mime: 'image/jpeg' } }
     adapter = instance_double(Catalog::Adapters::ClaytonRetailHomeCenterAdapter, discover: ['47TRT14602DH'])
     allow(adapter).to receive(:fetch).and_return({})
     allow(adapter).to receive(:parse).and_return(home)
@@ -61,5 +66,23 @@ RSpec.describe Truebuild::FeedModelMedia do
     source
     CatalogSource.create!(name: "Other #{SecureRandom.hex(2)}", adapter_type: 'clayton_retail_home_center', base_url: 'https://x', config: {})
     expect(described_class.sources).to eq([source])
+  end
+
+  # Clayton Lewistown, 2026-12-16: Carroll's and Penn's only "exterior" was
+  # the floor plan, filed under ext/. Drawn on as an exterior, nothing was
+  # found to paint, and Onyx 60's and Spinel's drawings failed for days.
+  it "Lewistown's Carroll: a floor plan filed under ext/ is not the exterior" do
+    home.images << { 'source_url' => 'https://api.claytonhomes.com/ext/plan-in-ext.jpg', 'is_floorplan' => false }
+    described_class.refresh!(source, tagger: ->(_urls) { {} })
+    rooms = dogwood.reload.media['photos'].to_h { |p| [p['url'].split('/').last, p['room']] }
+    expect(rooms).to include('a.jpg' => 'exterior', 'plan-in-ext.jpg' => 'floor plan')
+    expect(Truebuild::Trueview::PhotoChoice.own_photos(dogwood).map(&:first)).not_to include('floor plan')
+  end
+
+  it 'relabels floor plans already filed as exteriors, and leaves real exteriors' do
+    dogwood.update_columns(media: { 'photos' => [{ 'url' => 'https://api.claytonhomes.com/ext/plan-in-ext.jpg', 'room' => 'exterior' },
+                                                 { 'url' => 'https://api.claytonhomes.com/ext/a.jpg', 'room' => 'exterior' }] })
+    expect(described_class.relabel_drawings!([dogwood])).to eq([[dogwood.id, 'https://api.claytonhomes.com/ext/plan-in-ext.jpg']])
+    expect(dogwood.reload.media['photos'].map { |p| p['room'] }).to eq(['floor plan', 'exterior'])
   end
 end

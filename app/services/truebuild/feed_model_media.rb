@@ -84,11 +84,54 @@ module Truebuild
     end
 
     # A room in the file name or folder ("/ext/", "kitchen_002"); nil when it
-    # says nothing.
+    # says nothing. A drawing filed under ext/ is a floor plan, not the
+    # outside: Clayton files one there for a model with no rendering yet.
     def room_from_name(url)
-      return 'exterior' if url.to_s.match?(%r{/ext/}i)
+      return(drawing_url?(url) ? FLOOR_PLAN : 'exterior') if url.to_s.match?(%r{/ext/}i)
 
       CavcoModelMedia.room_for(url)
+    end
+
+    FLOOR_PLAN = 'floor plan' # never drawn on (PhotoChoice draws kitchen, bath, exterior)
+
+    # A black-on-white line drawing: no color, mostly white paper. Clayton
+    # Lewistown (2026-12-16): the "exteriors" of Carroll, Penn, Spinel,
+    # Onyx 60 and Peridot 66 were floor plans (chroma 0.0, 73 to 88% white);
+    # their real exteriors measured chroma 6.7 to 18.8 and at most 5% white.
+    # Onyx 60's and Spinel's exterior drawings failed on them for days.
+    DRAWING_CHROMA = 2.0
+    DRAWING_WHITE = 0.5
+
+    def drawing?(bytes)
+      img = Vips::Image.new_from_buffer(bytes, '').thumbnail_image(400)
+      img = img.extract_band(0, n: 3) if img.bands > 3
+      img = img.colourspace(:srgb) if img.bands < 3
+      chroma = img.colourspace(:lch)[1].avg
+      white = (img.colourspace(:b_w) > 235).avg / 255.0
+      chroma < DRAWING_CHROMA && white > DRAWING_WHITE
+    end
+
+    def drawing_url?(url)
+      drawing?(Trueview.fetch_source(url)[:bytes])
+    rescue Vips::Error, Trueview::Error, StandardError => e
+      Rails.logger.warn("[FeedModelMedia] #{url}: #{e.message}")
+      false
+    end
+
+    # Photos already labelled exterior from the ext/ folder that are floor
+    # plans, relabelled. Labels are kept by URL on refresh, so ones made
+    # before the drawing check stay wrong until this runs. => [[variant_id, url]]
+    def relabel_drawings!(variants)
+      variants.each_with_object([]) do |v, fixed|
+        photos = Array(v.media.to_h['photos'])
+        changed = photos.map do |p|
+          next p unless p['room'] == 'exterior' && p['url'].to_s.match?(%r{/ext/}i) && drawing_url?(p['url'])
+
+          fixed << [v.id, p['url']]
+          p.merge('room' => FLOOR_PLAN)
+        end
+        v.update_columns(media: v.media.merge('photos' => changed), updated_at: Time.current) if changed != photos
+      end
     end
 
     # { url => room } for photos Claude could read; the rest stay unlabelled.
