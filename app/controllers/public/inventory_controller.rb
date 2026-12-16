@@ -62,12 +62,15 @@ class Public::InventoryController < ApplicationController
       @vehicles = @vehicles.where(location_id: params[:location_id])
     end
     
-    # Price filtering (prices stored as decimal dollars, not cents)
-    if params[:min_price].present?
+    # Price filtering (prices stored as decimal dollars, not cents). A site with
+    # asking prices off has no price filter: most of its homes carry no price,
+    # so a limit found nothing (Easy Homesource, 2026-12-16: 1 of 280 homes
+    # priced). Ignored here too, for a visitor's saved search or an old link.
+    if prices_filterable? && params[:min_price].present?
       @vehicles = @vehicles.where('vehicles.sale_price >= ?', params[:min_price].to_f)
     end
     
-    if params[:max_price].present?
+    if prices_filterable? && params[:max_price].present?
       @vehicles = @vehicles.where('vehicles.sale_price <= ?', params[:max_price].to_f)
     end
     
@@ -185,6 +188,8 @@ class Public::InventoryController < ApplicationController
     # Validate sort_by to prevent SQL injection
     allowed_sort_fields = %w[created_at sale_price year make model mileage square_feet bedrooms bathrooms sections]
     sort_by = 'created_at' unless allowed_sort_fields.include?(sort_by)
+    # Ordering by a price the site keeps hidden would give it away.
+    sort_by = 'created_at' if sort_by == 'sale_price' && !prices_filterable?
     
     @vehicles = @vehicles.order(*public_sort_order(sort_by, sort_order))
     
@@ -209,6 +214,7 @@ class Public::InventoryController < ApplicationController
       meta: {
         total: total_count,
         designable_count: designable_count,
+        prices_shown: prices_filterable?,
         page: page,
         per_page: per_page,
         total_pages: total_pages,
@@ -435,7 +441,8 @@ class Public::InventoryController < ApplicationController
       sections: sections,
       building_codes: building_codes,
       locations: locations,
-      price_range: price_range,
+      price_range: prices_filterable? ? price_range : { min: 0, max: 0 },
+      prices_shown: prices_filterable?,
       sqft_range: sqft_range,
       total_count: vehicles.count
     }
@@ -931,6 +938,13 @@ class Public::InventoryController < ApplicationController
     return @serials_hidden if defined?(@serials_hidden)
 
     @serials_hidden = Websites::InventorySettings.serials_hidden?(@company)
+  end
+
+  # Whether a visitor may filter and sort by price: false on a DealerTide site
+  # with "Show asking prices" off. Featured homes held back on a site that
+  # shows prices do not count; they are a few homes, and the rest are priced.
+  def prices_filterable?
+    public_price.prices_shown?
   end
 
   # What a buyer sees for a price here (Websites::PublicPrice).
