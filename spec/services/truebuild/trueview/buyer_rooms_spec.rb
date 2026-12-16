@@ -68,4 +68,14 @@ RSpec.describe Truebuild::Trueview::Buyer do
       expect(stored.getpoint(2, 0)[3]).to eq(0)
     end
   end
+
+  # Lewistown's Independence offers only exterior packages: its kitchen and
+  # bath photos have nothing to draw and must not hold it out of Design
+  # Your Home (Truebuild::ModelList.trueview_ready).
+  it "Lewistown's Independence: only rooms with a finish count, and a model is ready once those are drawn" do
+    variant = instance_double(CatalogPlanVariant)
+    groups = [{ color_sets: [{ name: 'Exterior Package', options: [{ id: 7, name: 'Clay siding, black shutters' }] }], options: [] }]
+    allow(Truebuild::BuyerCatalog).to receive(:finish_groups).with(variant).and_return(groups)
+    expect(described_class.rooms_with_finishes(variant)).to eq(Set['exterior'])
+  end
 end
