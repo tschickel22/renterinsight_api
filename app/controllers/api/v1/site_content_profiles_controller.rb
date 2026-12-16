@@ -421,11 +421,7 @@ class Api::V1::SiteContentProfilesController < ApplicationController
   # report by another name, and the point of hiding it is that the findings are
   # the reason to call us.
   def platform_brand
-    brand = Brand.current
-    { name: brand.name, url: brand.website_url, favicon_url: brand.favicon_url,
-      login_url: Brand.login_url }
-  rescue StandardError
-    {}
+    Brand.site_credit
   end
 
   # Lives on the model: this rule decides what a prospect sees, so it needs to

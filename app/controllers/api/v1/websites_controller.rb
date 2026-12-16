@@ -722,11 +722,7 @@ class Api::V1::WebsitesController < ApplicationController
   # delegating method so existing call sites in this controller are unchanged.
   # Same shape as Websites::PublicPayload#platform_brand.
   def preview_platform_brand(company)
-    brand = Brand.current(company: company)
-    { name: brand.name, url: brand.website_url, favicon_url: brand.favicon_url,
-      login_url: Brand.login_url(company: company) }
-  rescue StandardError
-    {}
+    Brand.site_credit(company: company)
   end
 
   def build_calculator_settings(company)

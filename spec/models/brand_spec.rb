@@ -25,6 +25,20 @@ RSpec.describe Brand, type: :model do
     end
   end
 
+  # Every hosted site's Accessibility page names the platform's support line
+  # for problems with the website itself, so the site has to be sent it.
+  describe '.site_credit' do
+    it 'carries the footer credit, sign-in and the support contact' do
+      credit = described_class.site_credit
+
+      expect(credit[:name]).to be_present
+      expect(credit[:login_url]).to end_with('/login')
+      expect(credit[:support_email]).to eq(described_class.current.support_email.presence)
+      expect(credit[:support_phone]).to eq(described_class.current.support_phone)
+      expect(credit[:support_phone]).to be_present
+    end
+  end
+
   describe '.current with defaults only' do
     it 'exposes the ENV-fallback kernel from PlatformSetting.general' do
       brand = Brand.current
