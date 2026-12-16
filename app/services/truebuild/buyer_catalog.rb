@@ -38,7 +38,10 @@ module Truebuild
       # factory price: there is nothing to mark up.
       models = pricing_set_up?(company) ? CatalogPlanVariant.designable : CatalogPlanVariant.where("external_ids ?| array['champion_only','unpriced']")
       linked = vehicles.where(status: DESIGNABLE_STATUSES).where(catalog_plan_variant_id: models.select(:id))
-      offered = DealerFactories.offered_variant_ids(company, linked.distinct.pluck(:catalog_plan_variant_id))
+      # except(:includes): plucking through an includes joins catalog_plan_variants,
+      # and the listing's bare filters (square_feet, sale_price) turned ambiguous.
+      # Easy Homesource, 2026-12-16: 28 errors filtering 3 bedrooms under 1,300 sq ft.
+      offered = DealerFactories.offered_variant_ids(company, linked.except(:includes).distinct.pluck(:catalog_plan_variant_id))
       ready = ModelList.trueview_ready(offered)
       linked.where(catalog_plan_variant_id: ready.to_a)
     end

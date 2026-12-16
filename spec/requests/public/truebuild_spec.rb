@@ -420,6 +420,17 @@ RSpec.describe 'Public TrueBuild', type: :request do
     expect(listing.call(designable: 1)).to include('total' => 1, 'designable_count' => 1)
   end
 
+  # Easy Homesource (2026-12-16): 28 errors in a minute. Counting the designable
+  # homes plucked through the listing's includes, which joins the price list
+  # models, and the bare square_feet filter became ambiguous.
+  it 'Easy Homesource: counts designable homes under the size, price, bedroom and search filters' do
+    filters = { bedrooms: 3, min_price: 1, max_price: 500_000, square_feet_min: 1, square_feet_max: 1300,
+                search: 'a', sort_by: 'sale_price', sort_order: 'asc', source_filter: 'dealer_preferred' }
+    get '/public/inventory', params: { token: token, website_id: site.id, statuses: 'available,on_order' }.merge(filters)
+    expect(response).to have_http_status(:ok)
+    expect(JSON.parse(response.body)['meta']).to include('designable_count')
+  end
+
   describe "on the dealer's own website (the inventory embed, no website id)" do
     let(:embed) { { token: token, statuses: 'available,on_order' } }
 
