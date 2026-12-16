@@ -64,18 +64,18 @@ class Public::InventoryController < ApplicationController
     
     # Price filtering (prices stored as decimal dollars, not cents)
     if params[:min_price].present?
-      @vehicles = @vehicles.where('sale_price >= ?', params[:min_price].to_f)
+      @vehicles = @vehicles.where('vehicles.sale_price >= ?', params[:min_price].to_f)
     end
     
     if params[:max_price].present?
-      @vehicles = @vehicles.where('sale_price <= ?', params[:max_price].to_f)
+      @vehicles = @vehicles.where('vehicles.sale_price <= ?', params[:max_price].to_f)
     end
     
     # Manufactured home filters (supports: "3" exact, "1,2" IN list, "4+" minimum)
     if params[:bedrooms].present?
       bed_val = params[:bedrooms].to_s.strip
       if bed_val.end_with?('+')
-        @vehicles = @vehicles.where('bedrooms >= ?', bed_val.chomp('+').to_i)
+        @vehicles = @vehicles.where('vehicles.bedrooms >= ?', bed_val.chomp('+').to_i)
       elsif bed_val.include?(',')
         @vehicles = @vehicles.where(bedrooms: bed_val.split(',').map(&:to_i))
       else
@@ -88,11 +88,11 @@ class Public::InventoryController < ApplicationController
     end
     
     if params[:square_feet_min].present?
-      @vehicles = @vehicles.where('square_feet >= ?', params[:square_feet_min])
+      @vehicles = @vehicles.where('vehicles.square_feet >= ?', params[:square_feet_min])
     end
     
     if params[:square_feet_max].present?
-      @vehicles = @vehicles.where('square_feet <= ?', params[:square_feet_max])
+      @vehicles = @vehicles.where('vehicles.square_feet <= ?', params[:square_feet_max])
     end
     
     # Sections filter. Homes whose record leaves sections blank are placed by
@@ -164,7 +164,7 @@ class Public::InventoryController < ApplicationController
     if params[:search].present?
       search_term = "%#{params[:search]}%"
       @vehicles = @vehicles.where(
-        "inventory_id ILIKE ? OR make ILIKE ? OR model ILIKE ? OR description ILIKE ?",
+        "vehicles.inventory_id ILIKE ? OR vehicles.make ILIKE ? OR vehicles.model ILIKE ? OR vehicles.description ILIKE ?",
         search_term, search_term, search_term, search_term
       )
     end
