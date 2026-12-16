@@ -10,6 +10,11 @@ require 'tempfile'
 #   bin/rails runner script/agreement_templates/form500_ms_buyer_ack.rb RI-00027 --expect "Coastal Breeze"
 #   bin/rails runner script/agreement_templates/form500_ms_buyer_ack.rb RI-00027 --expect "Coastal Breeze" --apply
 #
+# --form 2026 builds the same package on the 2026 Mississippi Form 500
+# (form500_2026.rb, FORM500_MS_2026) as a SEPARATE template,
+# FORM500_MS_2026_BUYER_ACK, so the one Coastal Breeze uses today is untouched
+# until they move to the new form. Run form500_2026.rb MS first.
+#
 # Preview is the default and changes nothing. --apply uploads the combined PDF
 # and creates the template, or rebuilds it in place on a re-run so agreements
 # already made from it keep their link. Pages 1 to 3 and their fields are copied
@@ -37,13 +42,15 @@ unless company.name.downcase.include?(expect.downcase)
   abort "#{account} is \"#{company.name}\" (id #{company.id}), which does not match \"#{expect}\". Nothing changed."
 end
 
-source = AgreementTemplate.find_by(form_number: 'FORM500_MS', is_platform_template: true, is_deleted: false) or
-  abort 'No FORM500_MS platform template here. Run script/agreement_templates/form500_ms.rb first.'
+rev_2026 = ARGV.include?('--form') && ARGV[ARGV.index('--form') + 1] == '2026'
+SOURCE_FORM = rev_2026 ? 'FORM500_MS_2026' : 'FORM500_MS'
+source = AgreementTemplate.find_by(form_number: SOURCE_FORM, is_platform_template: true, is_deleted: false) or
+  abort "No #{SOURCE_FORM} platform template here. Run script/agreement_templates/#{rev_2026 ? 'form500_2026.rb MS' : 'form500_ms.rb'} first."
 
-FORM500_PDF = File.expand_path('form500_ms.pdf', __dir__)
+FORM500_PDF = File.expand_path(rev_2026 ? 'form500_ms_2026.pdf' : 'form500_ms.pdf', __dir__)
 PACKAGE_PDF = File.expand_path('coastal_breeze_closing_package.pdf', __dir__)
-FORM_NUMBER = 'FORM500_MS_BUYER_ACK'
-NAME        = 'Form 500 & Buyer Acknowledgement'
+FORM_NUMBER = rev_2026 ? 'FORM500_MS_2026_BUYER_ACK' : 'FORM500_MS_BUYER_ACK'
+NAME        = rev_2026 ? 'Form 500 & Buyer Acknowledgement (Rev 11/26)' : 'Form 500 & Buyer Acknowledgement'
 FIRST_PAGE  = source.page_count.to_i # package page 1 is page FIRST_PAGE + 1
 
 BUYER_1 = 0
@@ -242,6 +249,9 @@ def npages(path)
   out, status = Open3.capture2('qpdf', '--show-npages', path)
   status.success? or abort "qpdf could not read #{path}"
   out.to_i
+rescue Errno::ENOENT
+  # No qpdf here (a laptop): count pages for the preview; --apply still needs qpdf.
+  CombinePDF.parse(File.binread(path)).pages.size
 end
 form500_pages = npages(FORM500_PDF)
 abort "Platform template says #{FIRST_PAGE} pages but form500_ms.pdf has #{form500_pages}." if form500_pages != FIRST_PAGE
@@ -265,14 +275,15 @@ exit unless apply
 combined = Tempfile.new(['form500_ms_buyer_ack', '.pdf'])
 _, err, status = Open3.capture3('qpdf', '--empty', '--pages', FORM500_PDF, PACKAGE_PDF, '--', combined.path)
 abort "qpdf could not join the PDFs: #{err}" unless [0, 3].include?(status.exitstatus) && npages(combined.path) == page_count
-key = "agreements/#{company.id}/documents/form500_ms_buyer_ack.pdf"
+key = "agreements/#{company.id}/documents/#{FORM_NUMBER.downcase}.pdf"
 document = PrivateFiles.put(File.binread(combined.path), key: key, content_type: 'application/pdf')
 combined.close!
 
 template = existing || AgreementTemplate.new(company_id: company.id, form_number: FORM_NUMBER)
 template.assign_attributes(
   name: NAME,
-  description: 'Mississippi Form 500 purchase agreement followed by the Coastal Breeze Closing Package: checklist, ' \
+  description: "Mississippi Form 500#{' (Rev 11/26)' if rev_2026} purchase agreement followed by" \
+               ' the Coastal Breeze Closing Package: checklist, ' \
                'Credit Approval Acknowledgment, Agreement Not to Occupy, Responsibilities, No Service Warranty, Mold ' \
                "Disclosure, Hold Harmless, Arbitration and Buyer's Power of Attorney. Blanks fill from the deal; the " \
                'preparer or the buyer can complete or correct them.',

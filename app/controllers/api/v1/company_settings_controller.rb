@@ -429,7 +429,8 @@ module Api
           current_location_states: current_location_states,
           current_location_name: current_location_name,
           state_tax_rates: state_tax_rates,
-          default_sales_tax_rate: default_sales_tax_rate
+          default_sales_tax_rate: default_sales_tax_rate,
+          dealer_license_numbers: ::Agreements::DealerLicense.numbers(@company)
         }
       end
 
@@ -475,9 +476,12 @@ module Api
         end
 
         @company.update!(updates)
+        # One dealer license number per state, printed on that state's forms.
+        ::Agreements::DealerLicense.save(@company, params[:dealer_license_numbers]) if params.key?(:dealer_license_numbers)
 
         render json: {
           allowed_form_states: @company.allowed_form_states,
+          dealer_license_numbers: ::Agreements::DealerLicense.numbers(@company),
           state_tax_rates: @company.respond_to?(:state_tax_rates) ? (@company.state_tax_rates || {}) : {},
           default_sales_tax_rate: (@company.loan_settings || {})['default_sales_tax_rate'] || 0.0,
           message: "Updated to #{cleaned.length} state(s): #{cleaned.join(', ')}"
