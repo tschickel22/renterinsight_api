@@ -76,6 +76,19 @@ RSpec.describe Websites::StructuredData do
       expect(hours.first).to include('opens' => '09:00', 'closes' => '17:00')
     end
 
+    it "Best Buy Homes: takes the hours from Company Settings when the location has none, never the platform's" do
+      location.update!(address_line1: '9 Showroom Way', business_hours: {})
+      Setting.set('Platform', 0, 'operational', { 'business_hours' => { 'friday' => { 'open' => '08:00', 'close' => '20:00', 'closed' => false } } })
+      expect(node(graph, 'LocalBusiness')['openingHoursSpecification']).to be_nil
+
+      Setting.set('Company', company.id, 'operational_settings', { 'business_hours' => {
+                    'tuesday' => { 'open' => '09:00', 'close' => '17:30', 'closed' => false } } })
+      company.instance_variable_set(:@operational_settings, nil)
+      website.reload
+      hours = node(graph, 'LocalBusiness')['openingHoursSpecification']
+      expect(hours.map { |h| [h['dayOfWeek'], h['opens'], h['closes']] }).to eq([['https://schema.org/Tuesday', '09:00', '17:30']])
+    end
+
     it 'states a price range read off the lot rather than a guess' do
       company.vehicles.create!(vin: SecureRandom.hex(8), status: 'available', sale_price: 89_900,
                                year: 2026, make: 'Skyline', model: 'A')

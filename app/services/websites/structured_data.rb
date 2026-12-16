@@ -201,7 +201,7 @@ module Websites
     # open: a day marked closed is left out rather than published as 00:00 to
     # 00:00, which reads to a search engine as open around the clock.
     def opening_hours
-      hours = place.try(:business_hours)
+      hours = stored_hours
       return [] unless hours.is_a?(Hash)
 
       DAYS.filter_map do |day|
@@ -222,6 +222,20 @@ module Websites
           'closes' => closes
         }
       end
+    end
+
+    # The location's own hours, else its settings, else Company Settings,
+    # where most dealers set them (Best Buy Homes, 2026-12-15: hours set in
+    # Company Settings never reached the site). Never the platform default
+    # the settings resolver merges in: a search engine would publish hours
+    # nobody chose.
+    def stored_hours
+      location = place.is_a?(Location) ? place : @website.location
+      [location&.business_hours,
+       location && (Setting.get('Location', location.id, 'operational') || {})['business_hours'],
+       company&.operational_settings.to_h['business_hours']].find { |h| h.is_a?(Hash) && h.present? }
+    rescue StandardError
+      nil
     end
 
     # Where they sell, stated plainly. Only what we can stand behind: the town
