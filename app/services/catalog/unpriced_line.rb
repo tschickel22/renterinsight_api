@@ -28,6 +28,13 @@ module Catalog
   # Lewistown's Independence series (2026-12-14) offers only Flint or Clay
   # siding and white or black shutters, taken from the Gem decor; everything
   # else in the book is Gem only. Left out, a finish is offered to every model.
+  #
+  # parts: on an option, the finishes a package is made of, each drawn on its
+  # own and laid together: [{ surface:, value:, swatch: }]. Clayton's Epic
+  # Journey and Epic Experience (2026-12-16) sell the interior only as four
+  # packages (main cabinets, countertops, accent wallboard, the island and
+  # vanity colors), so a buyer picks a package, never a pairing Clayton does
+  # not build. Each part's swatch is stored under its own surface.
   class UnpricedLine
     def self.load!(spec) = new(spec.deep_stringify_keys).load!
 
@@ -85,14 +92,17 @@ module Catalog
     def load_option(group, set_name, spec, set_series = nil)
       key = "#{group.key}--#{set_name}-#{spec['name']}".parameterize
       option = CatalogOption.find_or_initialize_by(manufacturer: @mfr, key: key)
-      option.update!(group: group, name: spec['name'], kind: 'color', status: 'active',
-                     metadata: option.metadata.to_h.merge('color_set' => set_name))
+      parts = spec['parts'].to_a.map { |pt| { 'surface' => pt['surface'], 'value' => pt['value'] } }
+      metadata = option.metadata.to_h.merge('color_set' => set_name)
+      parts.any? ? metadata['parts'] = parts : metadata.delete('parts')
+      option.update!(group: group, name: spec['name'], kind: 'color', status: 'active', metadata: metadata)
       price = CatalogOptionPrice.find_or_initialize_by(price_book: @book, option: option, catalog_plan_variant_id: nil)
       standard = spec['standard'] == true
       series = spec.key?('series') ? spec['series'] : set_series
       price.update!(is_standard: standard, dealer_cost: nil, series: series == '*' ? nil : series.presence,
                     source_ref: price.source_ref.to_h.merge('price_on_request' => !standard, 'loaded_by' => 'Catalog::UnpricedLine'))
       load_swatch(set_name, spec['name'], spec['swatch']) if spec['swatch'].present?
+      spec['parts'].to_a.each { |pt| load_swatch(pt['surface'], pt['value'], pt['swatch']) if pt['swatch'].present? }
       option
     end
 

@@ -54,6 +54,18 @@ RSpec.describe Truebuild::Trueview::Buyer do
       ])
     end
 
+    it "Clayton's Epic Journey: an interior package is the finishes it names, each in its own room" do
+      parts = [{ 'surface' => 'Kitchen Cabinets', 'value' => 'Rustic Alder' }, { 'surface' => 'Kitchen Countertops', 'value' => 'Lisola' },
+               { 'surface' => 'Bath Vanity Cabinets', 'value' => 'Onyx' }]
+      groups = [{ color_sets: [{ name: 'Interior Package', options: [{ id: 9, name: 'Hearthstone', parts: parts }] }], options: [] }]
+      choices = described_class.new(nil, nil).finish_choices(groups)
+      expect(choices).to eq([{ option_id: 9, surface: 'Kitchen Cabinets', value: 'Rustic Alder' },
+                             { option_id: 9, surface: 'Kitchen Countertops', value: 'Lisola' },
+                             { option_id: 9, surface: 'Bath Vanity Cabinets', value: 'Onyx' }])
+      expect(choices.select { |c| described_class.shows_in?(c[:surface], 'kitchen') }.map { |c| c[:value] }).to eq(['Rustic Alder', 'Lisola'])
+      expect(choices.select { |c| described_class.shows_in?(c[:surface], 'bath') }.map { |c| c[:value] }).to eq(['Onyx'])
+    end
+
     it 'lays the two drawings together into one layer, stored once' do
       siding = (Vips::Image.black(4, 2, bands: 4) + 0).draw_rect([200, 100, 50, 255], 0, 0, 2, 2, fill: true).cast(:uchar)
       shutters = (Vips::Image.black(4, 2, bands: 4) + 0).draw_rect([0, 0, 0, 255], 3, 0, 1, 2, fill: true).cast(:uchar)

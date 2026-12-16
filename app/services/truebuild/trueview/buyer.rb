@@ -276,7 +276,10 @@ module Truebuild
       def finish_choices(groups)
         colors = groups.flat_map { |g| g[:color_sets] }.flat_map do |set|
           set[:options].reject { |o| o[:name].to_s.match?(NOTHING) }.flat_map do |o|
-            if (m = o[:name].to_s.match(PACKAGE))
+            if o[:parts].present?
+              # A package of named finishes (Epic's interior packages), each drawn on its own.
+              o[:parts].map { |pt| { option_id: o[:id], surface: pt['surface'] || pt[:surface], value: pt['value'] || pt[:value] } }
+            elsif (m = o[:name].to_s.match(PACKAGE))
               [{ option_id: o[:id], surface: 'Siding', value: m[:siding].strip.titleize },
                { option_id: o[:id], surface: 'Shutters', value: m[:shutters].strip.titleize }]
             else

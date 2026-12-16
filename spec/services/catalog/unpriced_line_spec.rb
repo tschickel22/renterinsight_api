@@ -45,7 +45,7 @@ RSpec.describe Catalog::UnpricedLine do
     s3 = instance_double(S3UploadService, bucket_name: 'assets', region: 'us-west-2', s3_client: double(put_object: true))
     allow(S3UploadService).to receive(:new).and_return(s3)
     result = described_class.load!(JSON.parse(File.read(Rails.root.join('db/catalog_specs/clayton_lewistown_line.json'))))
-    expect(result).to include(models: 40, options: 61)
+    expect(result).to include(models: 60, options: 79)
     expect(result[:factory]).to have_attributes(name: 'Lewistown', code: 'LEWISTOWN', state: 'PA')
     tigers_eye = CatalogPlanVariant.find_by(model_number: '56GEM16703AH')
     expect(tigers_eye).to have_attributes(series: 'Gem Series', width_ft: 16, length_ft: 70, beds: 3)
@@ -65,6 +65,33 @@ RSpec.describe Catalog::UnpricedLine do
     gem = offered.call('56GEM16703AH').map { |op| op.option.metadata['color_set'] }
     expect(gem.size).to eq(59)
     expect(gem).not_to include('Exterior Package')
+  end
+
+  it "Clayton's Epic Journey and Epic Experience: decor only as packages, each one choice made of the finishes it names" do
+    s3 = instance_double(S3UploadService, bucket_name: 'assets', region: 'us-west-2', s3_client: double(put_object: true))
+    allow(S3UploadService).to receive(:new).and_return(s3)
+    result = described_class.load!(JSON.parse(File.read(Rails.root.join('db/catalog_specs/clayton_lewistown_line.json'))))
+    offered = ->(number) { Truebuild::OptionSource.offered(result[:book], CatalogPlanVariant.find_by(model_number: number)) }
+    hudson = offered.call('56CEJ16763AH')
+    expect(hudson.map { |op| [op.option.metadata['color_set'], op.option.name] }).to contain_exactly(
+      ['Exterior Package', 'White'], ['Exterior Package', 'Flint'], ['Exterior Package', 'Bayou Blue with White accent'],
+      ['Exterior Package', 'Iron with Flint accent'], ['Exterior Package', 'Palm with Mist accent'],
+      ['Interior Package', 'Cottage Stone'], ['Interior Package', 'Hearthstone'], ['Interior Package', 'Sugi Ban'], ['Interior Package', 'Oakley II']
+    )
+    expect(offered.call('56CEE28604AH').size).to eq(9)
+    sugi = hudson.find { |op| op.option.name == 'Sugi Ban' }.option
+    expect(sugi.metadata['parts']).to include({ 'surface' => 'Kitchen Accent Wall', 'value' => 'Charwood' },
+                                              { 'surface' => 'Bath Vanity Cabinets', 'value' => 'Onyx' })
+    # A part's swatch is stored under its own surface; Gem's are not replaced.
+    factory = result[:factory]
+    expect(CatalogSwatch.where(factory: factory, set_name: 'Bath Vanity Cabinets').pluck(:name)).to contain_exactly('Rustic Alder', 'Onyx', 'Evergreen')
+    expect(CatalogSwatch.where(factory: factory, set_name: 'Siding', name: 'White').count).to eq(1)
+    expect(offered.call('56GEM16703AH').size).to eq(59)
+    # The designer draws each part, in its own room.
+    choices = Truebuild::Trueview::Buyer.new(nil, CatalogPlanVariant.find_by(model_number: '56CEJ16763AH'))
+                                        .finish_choices(Truebuild::BuyerCatalog.finish_groups(CatalogPlanVariant.find_by(model_number: '56CEJ16763AH')))
+    expect(choices).to include(hash_including(surface: 'Bath Vanity Cabinets', value: 'Evergreen'),
+                               hash_including(surface: 'Gable Board and Batten', value: 'Mist'))
   end
 
   it 'loads models and finishes with no prices, offers them to a dealer without pricing, and links feed homes by name' do
