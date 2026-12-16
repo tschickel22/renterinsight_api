@@ -446,8 +446,11 @@ module Truebuild
       name = value || op.option.name
       sample = CatalogSwatch.for_finish(manufacturer_id: @variant.manufacturer_id, factory_id: @variant.catalog_plan&.factory_id,
                                         surface: set, value: name, pool: samples)
-      option_json(op, retail).merge(name: name, kind: 'color', hex: sample&.hex || ColorSwatches.hex(name),
-                                    swatch_url: op.option.swatch_url.presence || sample&.image_url)
+      json = option_json(op, retail).merge(name: name, kind: 'color', hex: sample&.hex || ColorSwatches.hex(name),
+                                           swatch_url: op.option.swatch_url.presence || sample&.image_url)
+      # A package's finishes (Catalog::UnpricedLine parts), drawn and laid together.
+      parts = op.option.metadata.to_h['parts']
+      parts.present? ? json.merge(parts: parts) : json
     end
 
     def samples
