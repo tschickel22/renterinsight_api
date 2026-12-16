@@ -53,7 +53,9 @@ module Truebuild
         when 'retry'
           mask.update!(usage: mask.usage.merge('review' => review))
           fresh = Surfaces.redo!(mask, verdict['note'].presence || mask.error.to_s)
-          "outlined again: #{fresh.present? ? 'passed' : 'turned down'}"
+          return 'outlined again: turned down' unless fresh.present?
+
+          "outlined again: passed; #{release_skipped(fresh)} drawings waiting for a factory run"
         else
           image = outline(mask)
           image = cut(image, Array(verdict['cuts'])) if action == 'cut'
@@ -66,8 +68,24 @@ module Truebuild
           mask.update!(mask_url: url, coverage: coverage, error: nil,
                        usage: mask.usage.merge('review' => review, (action == 'cut' ? 'hand_made' : 'hand_accepted') => review['at'],
                                                'auto_mask_url' => mask.mask_url))
-          "#{action == 'cut' ? 'cut and accepted' : 'accepted'} (#{coverage}); #{cut_again(mask)} drawings cut again"
+          recut = cut_again(mask)
+          "#{action == 'cut' ? 'cut and accepted' : 'accepted'} (#{coverage}); #{recut} drawings cut again, " \
+            "#{release_skipped(mask)} waiting for a factory run"
         end
+      end
+
+      # The drawings skipped as "Not in this photo" while the outline was
+      # turned down, and never drawn: given back to the factory run. Left
+      # skipped, Buyer#missing never offered them to a run again, so an
+      # accepted outline drew nothing (Northern's Gem and Leola homes,
+      # 2026-12-16: 713 such drawings behind 111 outlines). => how many.
+      def release_skipped(mask)
+        rows = TruebuildRender.where(source_url: mask.source_url, purpose: 'layer', status: 'skipped', image_url: nil).to_a
+                              .select { |r| Surfaces.category(r.selection.first&.dig('surface')) == mask.surface }
+        return 0 if rows.empty?
+
+        Surfaces.redraw_skipped(mask.source_url, mask.surface)
+        rows.size
       end
 
       # The stored outline as 0 or 255, the photo's size.

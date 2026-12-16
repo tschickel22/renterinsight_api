@@ -48,7 +48,34 @@ RSpec.describe Truebuild::Trueview::OutlineReview do
     expect(mask.usage).to include('hand_made', 'auto_mask_url' => 'https://b/auto.png')
     expect(Truebuild::Trueview::Surfaces.by_hand?(mask)).to be(true)
     expect(drawn.reload.status).to eq('queued')
-    expect(never.reload.status).to eq('skipped') # never drawn: a factory run draws it
+    expect(never.reload.status).to eq('superseded') # never drawn: given back for a factory run to draw
+  end
+
+  # Northern Mobile Homes (2026-12-16): 111 outlines accepted or redone in
+  # review, and 713 drawings behind them stayed "Not in this photo", because
+  # a factory run never offers a skipped drawing again.
+  it "Northern's Gem kitchens: an accepted outline gives its never drawn drawings back to the factory run" do
+    never = skipped('Canyon Creek', drawn: false)
+    other = TruebuildRender.create!(room: 'kitchen', source_url: photo_url, purpose: 'layer', selection: [{ 'surface' => 'Countertop', 'value' => 'Sand' }],
+                                    selection_key: 'countertop-sand', model_key: 'nb2-lite', provider: 'gemini', model: 'm',
+                                    prompt: 'p', status: 'skipped', error: 'Not in this photo')
+    expect(described_class.apply!(mask, 'action' => 'accept')).to include('1 waiting for a factory run')
+    expect(never.reload.status).to eq('superseded')
+    expect(other.reload.status).to eq('skipped') # another surface's outline is not this one
+  end
+
+  it 'gives the drawings back when a redo passes, and keeps them skipped when it is turned down' do
+    never = skipped('Canyon Creek', drawn: false)
+    passed = TruebuildSurfaceMask.new(source_url: photo_url, surface: 'cabinets', coverage: 0.4)
+    allow(passed).to receive(:present?).and_return(true)
+    allow(Truebuild::Trueview::Surfaces).to receive(:redo!).and_return(passed)
+    expect(described_class.apply!(mask, 'action' => 'retry', 'note' => 'whole doors')).to include('passed; 1 drawings waiting')
+    expect(never.reload.status).to eq('superseded')
+
+    again = skipped('Eastern White', drawn: false)
+    allow(passed).to receive(:present?).and_return(false)
+    expect(described_class.apply!(mask, 'action' => 'retry', 'note' => 'whole doors')).to eq('outlined again: turned down')
+    expect(again.reload.status).to eq('skipped')
   end
 
   it 'accepts an outline as it is' do
