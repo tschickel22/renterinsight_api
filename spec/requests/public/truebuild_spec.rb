@@ -359,12 +359,14 @@ RSpec.describe 'Public TrueBuild', type: :request do
     # Drawn under an older cut still counts: a version bump must not empty the list.
     expect(names.call(trueview_only: true)).to eq(['Belvidere'])
     expect(JSON.parse(response.body)['models'].first['trueview']).to be(true)
-    # Only the sizes TrueView is drawn for: another size of the plan drops out.
+    # Another size of the plan with no photo of its own shows this one's
+    # exterior as a sample (PhotoChoice.samples, same series; Tom,
+    # 2026-12-16), so it is TrueView-ready too.
     other = CatalogPlanVariant.create!(catalog_plan: plan, manufacturer: mfr, model_number: '2852H32392', width_ft: 28, length_ft: 52)
     CatalogVariantPrice.create!(price_book: book, variant: other, net_base_price: 70_000)
     Rails.cache.clear
     variants = (get '/public/truebuild/models', params: { token: token, website_id: site.id, trueview_only: 1 }) && JSON.parse(response.body)['models'].first['variants']
-    expect(variants.map { |v| [v['id'], v['trueview']] }).to eq([[variant.id, true]])
+    expect(variants.map { |v| [v['id'], v['trueview']] }).to contain_exactly([variant.id, true], [other.id, true])
     all = (get '/public/truebuild/models', params: { token: token, website_id: site.id }) && JSON.parse(response.body)['models'].first['variants']
     expect(all.map { |v| v['id'] }).to contain_exactly(variant.id, other.id)
 

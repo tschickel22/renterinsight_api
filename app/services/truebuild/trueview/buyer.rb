@@ -30,6 +30,11 @@ module Truebuild
       OTHER_ROOM = { 'kitchen' => /\bbath/i, 'bath' => /\bkitchen|\bisland/i }.freeze
       # A choice of nothing ("Accent wall: None") is the photo as built.
       NOTHING = /\A\s*(none|no\b.*|n\/?a|omit.*)\s*\z/i
+      # An exterior package names a siding and a shutter color in one option
+      # ("Clay siding, black shutters": Clayton Lewistown's Independence,
+      # 2026-12-16). Each is drawn on its own, as any siding or shutter
+      # color, and the two layers are laid together for the package.
+      PACKAGE = /\A\s*(?<siding>[^,]+?)\s+siding\s*,\s*(?<shutters>[^,]+?)\s+shutters?\s*\z/i
       PREDRAW_EVERY = 6.hours # a model's missing layers are queued at most this often
       STALE_AFTER = 15.minutes # without Solid Queue to ask, a job this old was lost
       DAILY_LIMIT_DEFAULT = 300 # layers a day across the platform; TRUEVIEW_DAILY_LIMIT overrides
@@ -59,7 +64,13 @@ module Truebuild
         requeue_stale(plan)
         drawing = rows(plan).where(status: %w[queued running]).count
         photos = plan.group_by { |p| p[:photo] }.map do |photo, items|
-          layers = items.filter_map { |i| (url = done[[photo, i[:key], i[:prompt]]]) && [i[:option_id], url] }.to_h
+          # A package is shown once every part of it is drawn, as one layer.
+          layers = items.group_by { |i| i[:option_id] }.filter_map do |option_id, parts|
+            urls = parts.map { |i| done[[photo, i[:key], i[:prompt]]] }
+            next if urls.any?(&:nil?)
+
+            [option_id, urls.one? ? urls.first : self.class.stacked(urls)]
+          end.to_h
           # Finishes this photo will show once drawn, so the page can say so.
           { room: items.first[:room], url: Trueview.sized(photo), layers: layers, sample: sample_for(photo),
             pending: items.reject { |i| (skipped | hidden).include?([photo, i[:key], i[:prompt]]) }.map { |i| i[:option_id] }.uniq - layers.keys,
@@ -258,7 +269,14 @@ module Truebuild
       # package or refrigerator swap is the appliances.
       def finish_choices(groups)
         colors = groups.flat_map { |g| g[:color_sets] }.flat_map do |set|
-          set[:options].reject { |o| o[:name].to_s.match?(NOTHING) }.map { |o| { option_id: o[:id], surface: set[:name], value: o[:name] } }
+          set[:options].reject { |o| o[:name].to_s.match?(NOTHING) }.flat_map do |o|
+            if (m = o[:name].to_s.match(PACKAGE))
+              [{ option_id: o[:id], surface: 'Siding', value: m[:siding].strip.titleize },
+               { option_id: o[:id], surface: 'Shutters', value: m[:shutters].strip.titleize }]
+            else
+              [{ option_id: o[:id], surface: set[:name], value: o[:name] }]
+            end
+          end
         end
         upgrades = groups.flat_map { |g| g[:options] }.filter_map do |o|
           if o[:family] == 'cabinet finish' && (color = cabinet_color(o[:name]))
@@ -270,6 +288,18 @@ module Truebuild
           end
         end
         colors + upgrades
+      end
+
+      # Layers of one photo laid together (an exterior package's siding and
+      # shutters), stored once and kept: => the stacked layer's URL.
+      def self.stacked(urls)
+        key = Digest::SHA1.hexdigest(urls.join('|'))
+        Rails.cache.fetch("truebuild:stacked_layer:v1:#{key}", expires_in: 30.days) do
+          images = urls.map { |u| Vips::Image.new_from_buffer(Trueview.fetch_source(u)[:bytes], '') }
+          images = images.map { |i| i.bands == 4 ? i : i.bandjoin(255) }
+          out = images.drop(1).reduce(images.first) { |acc, img| acc.composite2(img, :over) }
+          Trueview.store_bytes(out.pngsave_buffer(compression: 9), 'image/png', "truebuild/trueview/stacked/#{key}.png")
+        end
       end
 
       # "HW DestinWhite IPO Wrapped" => "Destin White"; "Mixed Cabinets IPO HW" => nil
