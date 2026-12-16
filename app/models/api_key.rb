@@ -63,42 +63,62 @@ class ApiKey < ApplicationRecord
     self.key_preview = token.present? ? self.class.preview_for(token) : nil
   end
   
-  # Resources the partner API (Api::Partner::V1 and the site scan import)
-  # checks a key for, with the switches that mean something for each. The
-  # picker used to list every RBAC resource (66 of them), and most of those
-  # switches granted nothing because no partner endpoint reads them.
+  # Resources a key can be granted for the partner API (Api::Partner::V1 and
+  # the site scan import), keyed by the app's own permission names, with the
+  # switches that mean something for each. The picker used to list every RBAC
+  # resource (66 of them), and most of those switches granted nothing because
+  # no partner endpoint reads them.
   PARTNER_RESOURCES = {
-    'leads'           => %w[read write],
-    'contacts'        => %w[read write],
-    'accounts'        => %w[read write],
-    'deals'           => %w[read write],
-    'quotes'          => %w[read write],
-    'invoices'        => %w[read write],
-    'payments'        => %w[read write],
-    'loans'           => %w[read write],
-    'vehicles'        => %w[read write],
-    'service_tickets' => %w[read write],
-    'locations'       => %w[read write],
-    'users'           => %w[read],
-    'webhooks'        => %w[read write],
-    'websites'        => %w[write]
+    'leads'        => %w[read write],
+    'crm'          => %w[read write],
+    'deals'        => %w[read write],
+    'quotes'       => %w[read write],
+    'invoices'     => %w[read write],
+    'accounting'   => %w[read write],
+    'loans'        => %w[read write],
+    'inventory'    => %w[read write],
+    'service'      => %w[read write],
+    'locations'    => %w[read write],
+    'users'        => %w[read],
+    'integrations' => %w[read write],
+    'websites'     => %w[write]
   }.freeze
 
-  # The partner resources that are also active RBAC resources, so a key can be
-  # granted them (validate_permissions checks the resources table). Format:
-  # [{ resource: 'leads', name: 'Leads', actions: ['read', 'write'] }, ...]
+  # Partner endpoints are named for what they serve (vehicles, contacts), and
+  # a key is saved with the app's permission names (validate_permissions checks
+  # the resources table). This says which permission grants each endpoint whose
+  # name differs. Until 2026-12-15 the picker listed endpoint names, so it hid
+  # Inventory, CRM, Service, Payments and Webhooks, and a saved key could never
+  # hold them: GET /api/partner/v1/vehicles refused every key there was.
+  ENDPOINT_PERMISSIONS = {
+    'vehicles'        => 'inventory',
+    'contacts'        => 'crm',
+    'accounts'        => 'crm',
+    'service_tickets' => 'service',
+    'payments'        => 'accounting',
+    'webhooks'        => 'integrations'
+  }.freeze
+
+  # What the picker calls a permission when the app's own name would not say
+  # what it opens through the API.
+  PARTNER_LABELS = {
+    'crm'          => 'Contacts & Accounts',
+    'accounting'   => 'Payments',
+    'service'      => 'Service Tickets',
+    'integrations' => 'Webhooks'
+  }.freeze
+
+  # Format: [{ resource: 'leads', name: 'Leads', actions: ['read', 'write'] }, ...]
   def self.available_resources
     Resource.active.where(key: PARTNER_RESOURCES.keys).order(:position, :name).map do |resource|
       {
         resource: resource.key,
-        name: resource.name,
+        name: PARTNER_LABELS.fetch(resource.key, resource.name),
         actions: PARTNER_RESOURCES.fetch(resource.key)
       }
     end
   end
 
-  # Returns flattened list of all valid resource:action combinations
-  # Used for validation and frontend display
   def self.valid_permission_keys
     available_resources.flat_map do |res|
       res[:actions].map { |action| "#{res[:resource]}:#{action}" }
@@ -144,8 +164,10 @@ class ApiKey < ApplicationRecord
   def has_permission?(resource, action)
     return false if permissions.blank?
 
-    resource_perms = permissions[resource.to_s]
-    return false if resource_perms.blank?
+    # The endpoint's own name still counts, for keys saved before the map.
+    name = resource.to_s
+    resource_perms = Array(permissions[name]) | Array(permissions[ENDPOINT_PERMISSIONS[name]])
+    return false if resource_perms.empty?
 
     action_str = action.to_s
     return true if resource_perms.include?(action_str)
