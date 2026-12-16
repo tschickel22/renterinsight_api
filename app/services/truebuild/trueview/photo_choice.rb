@@ -65,7 +65,11 @@ module Truebuild
       # multi-section), then the nearest size. A room with no sister to
       # borrow from is left out.
       #
-      # An exterior it has none of is the sample house for its width class,
+      # An exterior it has none of is a sister's of the same series (Tom,
+      # 2026-12-16: Independence offers only siding and shutter colors, and
+      # its Carroll and Penn exteriors show them better than any stand-in),
+      # same width class first. Never another series: Gem's ranch is not
+      # an Independence home. Else the sample house for its width class,
       # as { url:, generic: true }. Its address carries the factory, so each
       # factory's colors are drawn and outlined on their own copy: Clayton's
       # "Clay" siding is not Skyline's "Clay".
@@ -74,12 +78,18 @@ module Truebuild
         return {} unless factory_id
 
         missing = SAMPLE_ROOMS - have
-        sisters = missing.any? ? sisters(factory_id).reject { |s| s[:id] == variant.id } : []
+        need_exterior = have.exclude?('exterior')
+        sisters = missing.any? || need_exterior ? sisters(factory_id).reject { |s| s[:id] == variant.id } : []
         out = missing.each_with_object({}) do |room, h|
           best = sisters.select { |s| s[:rooms][room] }.min_by { |s| sister_rank(variant, s) }
           h[room] = { url: best[:rooms][room], variant_id: best[:id], name: best[:name], number: best[:number] } if best
         end
-        if have.exclude?('exterior') && (url = sample_exterior(variant, factory_id))
+        return out unless need_exterior
+
+        kin = variant.series.present? && sisters.select { |s| s[:series] == variant.series && s[:rooms]['exterior'] }.min_by { |s| sister_rank(variant, s) }
+        if kin
+          out['exterior'] = { url: kin[:rooms]['exterior'], variant_id: kin[:id], name: kin[:name], number: kin[:number] }
+        elsif (url = sample_exterior(variant, factory_id))
           out['exterior'] = { url: url, generic: true }
         end
         out
@@ -103,14 +113,14 @@ module Truebuild
 
       def single_wide?(width) = width.to_f.positive? && width.to_f <= SINGLE_WIDE_MAX
 
-      # The factory's buyable models with their own kitchen and bath photos,
+      # The factory's buyable models with their own kitchen, bath and exterior photos,
       # cached briefly: lists ask for every model's photos at once.
       def sisters(factory_id)
-        Rails.cache.fetch("truebuild:photo_sisters:v1:#{factory_id}", expires_in: SISTERS_TTL) do
+        Rails.cache.fetch("truebuild:photo_sisters:v2:#{factory_id}", expires_in: SISTERS_TTL) do
           CatalogPlanVariant.active.designable.joins(:catalog_plan).where(catalog_plans: { factory_id: factory_id })
                             .includes(:catalog_plan).map do |v|
             media = v.media || {}
-            rooms = SAMPLE_ROOMS.to_h { |room| [room, chosen(media, room).first] }.compact
+            rooms = (SAMPLE_ROOMS + ['exterior']).to_h { |room| [room, chosen(media, room).first] }.compact
             { id: v.id, series: v.series, width: v.width_ft, length: v.length_ft, name: v.catalog_plan.name,
               number: v.model_number, rooms: rooms }
           end.select { |s| s[:rooms].any? }
