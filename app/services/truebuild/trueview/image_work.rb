@@ -25,20 +25,31 @@ module Truebuild
       end)
       SLOTS = Concurrent::Semaphore.new(LIMIT)
       HELD = :truebuild_image_work_held
+      # Drawings under way in this process, holding a slot or waiting on a
+      # model. Ops::WorkerRecycle reads it so a restart does not cut off
+      # drawings that are only waiting (each would be drawn and paid again).
+      UNDER_WAY = Concurrent::AtomicFixnum.new(0)
 
       # Runs the block holding a slot. Nested holds share the outer one.
       def hold
         return yield if Thread.current[HELD]
 
-        SLOTS.acquire
-        Thread.current[HELD] = true
+        UNDER_WAY.increment
         begin
-          yield
+          SLOTS.acquire
+          Thread.current[HELD] = true
+          begin
+            yield
+          ensure
+            Thread.current[HELD] = nil
+            SLOTS.release
+          end
         ensure
-          Thread.current[HELD] = nil
-          SLOTS.release
+          UNDER_WAY.decrement
         end
       end
+
+      def under_way = UNDER_WAY.value
 
       # Runs the block (a call to a model) without the slot, and takes it
       # back afterwards. Outside a hold it only runs the block.

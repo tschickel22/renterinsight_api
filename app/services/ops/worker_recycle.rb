@@ -24,6 +24,15 @@ module Ops
     # recycled, so a container that sits above SHARE for another reason does
     # not restart its worker after every job.
     MIN_UPTIME = 2.minutes
+    # Above SHARE but below this, the restart waits while other TrueView
+    # drawings are under way in this process. Since 2026-12-17 four are under
+    # way at once and most of them are only waiting on Gemini or Claude; a
+    # restart cuts them off and each is drawn and paid for again. One drawing
+    # alone swings the worker between about 800 and 1,900 MB and the memory
+    # comes back (production, 2026-12-17 22:22 to 22:38), so a high reading
+    # just after a drawing is mostly transient. Above HARD it restarts anyway,
+    # before Render kills the whole container.
+    HARD = 0.90
 
     def check!
       return unless enabled?
@@ -34,6 +43,7 @@ module Ops
       m = Watch.memory or return
       share = m[:used].to_f / m[:max]
       return if share < SHARE
+      return if share < HARD && Truebuild::Trueview::ImageWork.under_way.positive?
 
       recycle!(share, m)
     rescue StandardError => e
