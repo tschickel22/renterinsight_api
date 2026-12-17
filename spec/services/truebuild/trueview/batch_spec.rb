@@ -3,6 +3,10 @@
 require 'rails_helper'
 
 RSpec.describe Truebuild::Trueview::Batch do
+  # These describe the API's checks; runs take a Claude Code session's by
+  # default since 2026-12-17 (FactoryRun.check_mode).
+  before { Setting.set('platform', nil, 'trueview_check_mode', 'api') }
+
   let(:company) { Company.create!(name: "Co-#{SecureRandom.hex(4)}") }
   let(:admin) do
     User.create!(email: "a-#{SecureRandom.hex(4)}@example.com", first_name: 'T', last_name: 'S', password: 'Pass1234!',

@@ -20,6 +20,8 @@ class TruebuildFactoryRunTickJob < ApplicationJob
     # the Factory Runs page open: a run left overnight has nobody watching.
     TruebuildFactoryRun.where(status: 'running').find_each do |run|
       Truebuild::Trueview::FactoryRun.resume_lost(run)
+      # Checks a Claude Code session has left too long go to the API.
+      Truebuild::Trueview::SessionChecks.fallback!(run) if run.progress['checks'] == 'session'
     rescue StandardError => e
       Rails.logger.warn("TruebuildFactoryRunTickJob resume run #{run.id}: #{e.message}")
     end

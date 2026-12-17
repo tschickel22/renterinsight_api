@@ -26,7 +26,8 @@ module Truebuild
         # nearest one and the drawing cropped back to the photo.
         def edit(spec, source, prompt, samples: [], aspect: nil)
           req = request(spec, source, prompt, samples: samples, aspect: aspect)
-          res = post_with_retries("#{BASE}/models/#{req[:model]}:generateContent", req[:body])
+          # Waited on without an image slot (ImageWork): others cut meanwhile.
+          res = ImageWork.waiting { post_with_retries("#{BASE}/models/#{req[:model]}:generateContent", req[:body]) }
           Credits.check!(res)
           raise Error, "Gemini #{res.code}: #{res.parsed_response.dig('error', 'message') || res.body.to_s.first(300)}" unless res.code == 200
 
@@ -161,7 +162,7 @@ module Truebuild
           body = { model: spec[:model], prompt: prompt, 'image[]': files.size == 1 ? files.first : files,
                    quality: spec[:quality], size: 'auto', n: 1 }
           body[:input_fidelity] = 'high' if fidelity
-          HTTParty.post(URL, headers: { 'Authorization' => "Bearer #{key}" }, multipart: true, body: body, timeout: 240)
+          ImageWork.waiting { HTTParty.post(URL, headers: { 'Authorization' => "Bearer #{key}" }, multipart: true, body: body, timeout: 240) }
         ensure
           files&.each(&:close!)
         end

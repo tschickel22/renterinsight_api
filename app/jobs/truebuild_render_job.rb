@@ -1,14 +1,16 @@
 class TruebuildRenderJob < ApplicationJob
   queue_as :default
 
-  # How many drawings run at once. Each holds full-size photos in libvips.
-  # Where jobs run inside the web server (staging), three at a time took it
-  # past its 2 GB on 2026-11-11 and Render killed it twice in 20 minutes, so
-  # there it is one. Production's separate jobs worker ran three until Live
-  # Oak run 20 (2026-12-02) killed it twice: one process drawing three in a
-  # row peaked at 1.37 GB, so it is two. TRUEVIEW_DRAW_CONCURRENCY overrides
-  # either.
-  DRAW_CONCURRENCY = Integer(ENV.fetch('TRUEVIEW_DRAW_CONCURRENCY') { ENV['SOLID_QUEUE_IN_PUMA'].present? ? 1 : 2 })
+  # How many drawings are under way at once. Most of a drawing is waiting on
+  # Gemini and Claude; the part that holds full-size photos in libvips is
+  # bounded on its own (Truebuild::Trueview::ImageWork, which keeps the old
+  # memory limits: one inside the web server on staging, where three took it
+  # past 2 GB on 2026-11-11, and TRUEVIEW_DRAW_CONCURRENCY on production).
+  # Under way at once, they wait together: at one at a time the 242 drawings
+  # of Clayton's Epic took about four hours (2026-12-17). Each waiting
+  # drawing holds its photo and the model's answer as bytes, a few MB.
+  # TRUEVIEW_DRAW_IN_FLIGHT overrides.
+  DRAW_CONCURRENCY = Integer(ENV.fetch('TRUEVIEW_DRAW_IN_FLIGHT') { ENV['SOLID_QUEUE_IN_PUMA'].present? ? 1 : 4 })
 
   # Others wait their turn (blocked, not dropped). The semaphore lapses after
   # duration in case a worker dies holding it; a drawing takes about a minute.
@@ -41,7 +43,7 @@ class TruebuildRenderJob < ApplicationJob
     return if Truebuild::Trueview::FactoryRun.over_budget!(render)
 
     render.update_columns(usage: render.usage.merge('job_id' => job_id))
-    Truebuild::Trueview.perform!(render)
+    Truebuild::Trueview::ImageWork.hold { Truebuild::Trueview.perform!(render) }
     run_finished(render)
   end
 
@@ -58,7 +60,10 @@ class TruebuildRenderJob < ApplicationJob
   # without an unfinished job; elsewhere it falls back to age.
   def self.orphaned(scope, stale_after:)
     # A batch run's drawings have no job: Batch submits and collects them.
-    rows = scope.where(status: %w[queued running]).where(updated_at: ...GRACE.ago).where("usage->>'batch' IS NULL").to_a
+    # A drawing waiting on a Claude Code session's verdict (SessionChecks)
+    # has no job either, by design: drawn again it would be paid twice.
+    rows = scope.where(status: %w[queued running]).where(updated_at: ...GRACE.ago).where("usage->>'batch' IS NULL")
+                .where.not("usage ? 'awaiting_check'").to_a
     live = live_render_ids
     return rows.select { |r| r.updated_at < stale_after.ago } if live.nil?
 

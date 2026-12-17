@@ -3,6 +3,10 @@
 require 'rails_helper'
 
 RSpec.describe 'Api::Admin::TrueviewLab', type: :request do
+  # These describe the API's checks; runs take a Claude Code session's by
+  # default since 2026-12-17 (FactoryRun.check_mode).
+  before { Setting.set('platform', nil, 'trueview_check_mode', 'api') }
+
   let(:company) { Company.create!(name: "Co-#{SecureRandom.hex(4)}") }
   let(:mfr) { Manufacturer.create!(name: "Champion #{SecureRandom.hex(3)}", industry_type: 'manufactured_home') }
   let(:factory) { mfr.factories.create!(name: 'Topeka', code: "TOP#{SecureRandom.hex(2)}") }
