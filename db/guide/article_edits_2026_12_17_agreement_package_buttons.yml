@@ -1,0 +1,14 @@
+# Help text for the Deal Sheet's agreement buttons, which show only once
+# DealerTide has loaded the dealer's agreement package (Tom asked, 2026-12-17).
+# Applied by migration 20261217090000 to the live article (production copies
+# article edits from staging) and to the source file
+# db/guide/how_it_works_finance_management.yml. Each edit is an exact
+# replacement and is skipped when its old text is no longer there.
+
+- slug: how-it-works-agreements
+  old: |-
+    An agreement on a deal records which Deal Sheet version it was made from. When it completes, that version locks, or a change order applies to the deal.
+  new: |-
+    An agreement on a deal records which Deal Sheet version it was made from. When it completes, that version locks, or a change order applies to the deal.
+
+    The Deal Sheet's **Preview agreement** and **Create agreement** buttons appear once DealerTide has loaded your agreement package. Until then they are not shown; contact DealerTide support to have yours set up. **Schedule A & Colors** prints either way.
