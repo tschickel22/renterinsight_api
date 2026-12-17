@@ -37,6 +37,14 @@ module Truebuild
     # one model of the home's builder with that name, or nil. The name decides,
     # not the size: the feed gives the box (32x76) where the factory sheet
     # prints the overall length (32x80).
+    #
+    # A name alone does not say which plant built the home. Clayton's plants
+    # reuse names: on 2026-12-16 loading Clayton Buckeye linked Acme Homes'
+    # Tempo homes from plants 57 and 58 ("57TPO16602AH" Born To Run), two
+    # "GRAND"s from plant 35 and Easy Homesource's typed Hey Jude to Buckeye
+    # (plant 51) models. So a model is passed over when the home says it is
+    # from somewhere else: its feed key names another plant, its feed feeds
+    # other factories, or its dealer was given factories and not this one.
     def by_name(vehicle)
       key = name_key(vehicle.model)
       return nil if key.length < 3
@@ -44,12 +52,41 @@ module Truebuild
       builder = vehicle.make.to_s.downcase.scan(/[a-z]{3,}/) - %w[homes home the housing]
       found = unpriced_lines.select do |v|
         names = [v.catalog_plan&.name, *Array(v.external_ids['names'])].map { |n| name_key(n) }
-        names.include?(key) && builder.any? { |w| v.manufacturer.name.to_s.downcase.include?(w) }
+        names.include?(key) && builder.any? { |w| v.manufacturer.name.to_s.downcase.include?(w) } && from_here?(vehicle, v)
       end
       found.one? ? found.first : nil
     end
 
     def name_key(text) = text.to_s.downcase.sub(/\Athe\s+/, '').gsub(/[^a-z0-9]/, '')
+
+    # Clayton's plant: the two digits before the series letters ("51TPO16602AH" is 51, Buckeye).
+    def self.plant(number) = number.to_s.upcase[/\A(\d{2})[A-Z]{3}\d/, 1]
+
+    def from_here?(vehicle, variant)
+      home_plant = self.class.plant(vehicle.catalog_source_key)
+      model_plant = self.class.plant(variant.model_number)
+      return false if home_plant && model_plant && home_plant != model_plant
+
+      factory_id = variant.catalog_plan&.factory_id
+      return true if factory_id.nil?
+
+      fed = source_factories[vehicle.catalog_source_id]
+      return false if fed.present? && !fed.include?(factory_id)
+
+      given = dealer_factories[vehicle.company_id]
+      given.blank? || given.include?(factory_id)
+    end
+
+    # { catalog source id => factory ids its feed feeds (config factory_ids) }
+    def source_factories
+      @source_factories ||= CatalogSource.all.to_h { |s| [s.id, Array(s.config.to_h['factory_ids']).map(&:to_i)] }
+    end
+
+    # { company id => factory ids given to the dealer for TrueBuild }
+    def dealer_factories
+      @dealer_factories ||= DealerFactory.pluck(:company_id, :factory_id)
+                                         .group_by(&:first).transform_values { |rows| rows.map(&:last) }
+    end
 
     def unpriced_lines
       @unpriced_lines ||= CatalogPlanVariant.active.where("external_ids->>'unpriced' = 'true'").includes(:catalog_plan, :manufacturer).to_a
