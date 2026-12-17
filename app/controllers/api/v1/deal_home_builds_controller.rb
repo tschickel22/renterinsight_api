@@ -1016,6 +1016,10 @@ class Api::V1::DealHomeBuildsController < ApplicationController
       other_deal_lines: other_deal_lines(build),
       warnings: [*(warnings || build.totals['warnings'] || []), *unapplied_signatures(build)].uniq,
       manual_home: variant.manual_home?,
+      # Whether we have loaded an agreement package for this dealer. Without
+      # one the Preview and Create agreement buttons only say to contact us,
+      # so the screen leaves them out.
+      agreement_package: Agreements::FromDealSheet.new(build.deal, user: current_user).templates.any?,
       # What this person can do here, so the screen can say so before they try.
       can: { edit: can?('deals', 'update'), unlock: can?('agreements', 'delete'), create_po: can?('inventory', 'create'),
              override_fee: current_user.effective_admin? },

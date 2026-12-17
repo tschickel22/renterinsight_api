@@ -59,6 +59,15 @@ RSpec.describe 'Agreement from the Deal Sheet', type: :request do
     expect(body['agreements'].map { |a| a['number'] }).to eq([agreement.agreement_number])
   end
 
+  it 'tells the Deal Sheet whether a package is loaded, so it can hide the agreement buttons' do
+    get "/api/v1/deals/#{deal.id}/home_build", headers: headers
+    expect(body['build']['agreement_package']).to be(true)
+
+    template.update!(is_deleted: true)
+    get "/api/v1/deals/#{deal.id}/home_build", headers: headers
+    expect(body['build']['agreement_package']).to be(false)
+  end
+
   it 'says what blocks it' do
     buyer.update!(email: nil) if buyer.respond_to?(:email=)
     get path, headers: headers
