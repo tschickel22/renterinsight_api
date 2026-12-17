@@ -171,7 +171,7 @@ module Truebuild
       # marked for caching: every finish drawn on one photo shares that much,
       # about 1,250 tokens, read back at a tenth of the price.
       def request(photo_block, composite_block, sample_block, surface:, value:, pulls: nil, hex: nil, laid: false, photo_url: nil)
-        sample_part = sample_block ? [{ type: 'text', text: "The factory's own sample of #{value}#{" (measured color #{hex})" if hex}:" }, sample_block] : []
+        sample_part = sample_block ? [{ type: 'text', text: "The factory's own sample of #{value}#{" (measured average color #{hex})" if hex}:" }, sample_block] : []
         { system: SYSTEM, tool: TOOL, max_tokens: 300, temperature: 0,
           content: [{ type: 'text', text: 'The photo as built:' }, photo_block, *sample_part,
                     { type: 'text', text: "The same photo with the #{surface} changed to #{value}. Is all of the visible " \
@@ -356,7 +356,7 @@ module Truebuild
       def sample_content(sample, value, hex)
         return [] unless sample
 
-        [{ type: 'text', text: "The factory's own sample of #{value}#{" (measured color #{hex})" if hex}:" },
+        [{ type: 'text', text: "The factory's own sample of #{value}#{" (measured average color #{hex})" if hex}:" },
          image(Surfaces.rgb(Vips::Image.new_from_buffer(sample, '')))]
       end
 
@@ -376,8 +376,17 @@ module Truebuild
 
         " The new finish must match the sample's color#{" (#{hex})" if hex} and pattern under the room's lighting. " \
           'A clearly different color or shade (cream or gray where the sample is bright white, dark wood where it is ' \
-          'light, a different hue) is clearly wrong: score 2.'
+          "light, a different hue) is clearly wrong: score 2.#{PATTERN_RULE if hex}"
       end
+
+      # The measured color is the sample's average, not a flat finish.
+      # Mariner's Charwood accent wall (Clayton Epic, 2026-12-17) was held
+      # for "a vertical shiplap texture rather than the smooth,
+      # near-black (#313131) flat-panel look of the Charwood sample", and
+      # the sample is grooved boards with wood grain.
+      PATTERN_RULE = ' The measured color is the average of the sample, not a flat color: take the pattern (boards, ' \
+                     'grooves, wood grain, stone, veining) from the sample picture, and do not mark the drawing down for ' \
+                     'a pattern the sample has.'
 
       LAID_RULE = ' The new color was laid from the sample by arithmetic: its hue is the sample\'s, and only its brightness ' \
                   'follows the light in the photo. Do not judge its hue: beside a strong color (green siding) a neutral grey ' \

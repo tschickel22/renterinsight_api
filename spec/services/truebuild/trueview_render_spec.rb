@@ -303,7 +303,7 @@ RSpec.describe 'TrueView rendering' do
       end
       Truebuild::Trueview.perform!(render)
       expect(asked.first.count { |c| c[:type] == 'image' }).to eq(3)
-      expect(asked.first.map { |c| c[:text] }.join).to include("factory's own sample of Destin White (measured color #f2f0ea)", 'score 2')
+      expect(asked.first.map { |c| c[:text] }.join).to include("factory's own sample of Destin White (measured average color #f2f0ea)", 'score 2')
       expect(render.reload).to have_attributes(status: 'rejected', error: 'Hidden: The cabinets are cream, the sample is bright white.')
     end
 

@@ -398,6 +398,7 @@ module Truebuild
                                 source_url, key)
           mask = main_parts(mask, image) if MAIN_PARTS_ONLY.include?(key)
           mask = without_lap(mask, image) if key == 'gable cladding'
+          mask = without_others(grow_same_color(mask, image), source_url, key) if GROW_SAME.include?(key)
           # Filled, then cut again: a hole that is a higher surface (the gable band) stays theirs.
           mask = without_others(fill_same_holes(mask, image), source_url, key) if FILL_SAME_HOLES.include?(key)
           verdict = (mask.avg / 255.0).positive? ? check(image, mask, key, description, accent: accent) : { 'present' => false, 'fit' => 0 }
@@ -713,6 +714,41 @@ module Truebuild
           filled |= hole if de < SAME_WALL_DE
         end
         filled
+      end
+
+      # An accent wall outline grown into the same wall it left out. On the
+      # Clayton Epic kitchens Boone (gR3hVV8G) and Expedition (QmFchTSP) the
+      # outliner painted the dark panel behind the hood but left its top
+      # corners beside the chimney, twice each with a note naming them
+      # (2026-12-17), and a light finish would have drawn black corners. The
+      # panels measured L 22 and 25. Grown at 1200 pixels wide into pixels
+      # within 12 dE of the outline's own mean color, reached through such
+      # pixels no further than 80 pixels, both corners filled and nothing
+      # else was taken: not the dark island top, the dark lower cabinets
+      # beside the window panel, or the range. At 8 dE a strip beside each
+      # chimney was still left; kept inside the outline's own box, Boone's
+      # top strip was (the outline stopped short of the panel's top).
+      GROW_SAME = ['accent wall'].freeze
+      GROW_WIDTH = 1200
+      GROW_DE = 12.0
+      GROW_REACH = 80 # pixels at GROW_WIDTH
+
+      def grow_same_color(mask, image)
+        on = (mask > 127).ifthenelse(255, 0).cast(:uchar)
+        return mask if on.avg.zero?
+
+        scale = [GROW_WIDTH.to_f / mask.width, 1.0].min
+        small = scale < 1 ? on.resize(scale, kernel: :nearest) : on
+        small = (small > 127).ifthenelse(255, 0).cast(:uchar)
+        lab = Layer.fit(image, small.width, small.height).colourspace(:lab).gaussblur(2)
+        mean = mean_color(lab, small)
+        near = (lab.dE76(lab.new_from_image(mean).copy(interpretation: :lab).cast(:float)) < GROW_DE).ifthenelse(255, 0).cast(:uchar)
+        step = Vips::Image.new_from_array([[255, 255, 255], [255, 255, 255], [255, 255, 255]])
+        grown = small
+        GROW_REACH.times { grown = grown.morph(step, :dilate) & (near | small) }
+        added = scale < 1 ? grown.resize(mask.width.to_f / grown.width, vscale: mask.height.to_f / grown.height, kernel: :nearest) : grown
+        added = Layer.fit(added, mask.width, mask.height) if added.width != mask.width || added.height != mask.height
+        on | (added > 127).ifthenelse(255, 0).cast(:uchar)
       end
 
       # The gable band without the lap siding below it. On Lewistown run 46
