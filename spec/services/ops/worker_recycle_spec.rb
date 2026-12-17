@@ -31,6 +31,21 @@ RSpec.describe Ops::WorkerRecycle do
     expect(Process).not_to have_received(:kill)
   end
 
+  # Production 2026-12-17: one drawing alone took the worker to 86% and the
+  # restart that followed would have cut off three drawings only waiting on
+  # Gemini or Claude, each then drawn and paid for again.
+  it 'waits while other drawings are under way, unless memory passes 90%' do
+    allow(Truebuild::Trueview::ImageWork).to receive(:under_way).and_return(3)
+    memory(1760) # 86%
+    travel_to(Time.current) { described_class.check! }
+    travel_to(3.minutes.from_now) { described_class.check! }
+    expect(Process).not_to have_received(:kill)
+
+    memory(1900) # 93%
+    travel_to(4.minutes.from_now) { described_class.check! }
+    expect(Process).to have_received(:kill).with('TERM', Process.pid).once
+  end
+
   it 'does nothing below 70%' do
     memory(1200)
     travel_to(Time.current) { described_class.check! }
