@@ -383,7 +383,9 @@ module Truebuild
         description = description(key, source_url)
         image = rgb(Vips::Image.new_from_buffer(source_bytes, ''))
         aspect = image.width.to_f / image.height
-        accent = key == 'siding' && !painter ? accent_outline(source_url, source_bytes) : nil
+        accent_mask = key == 'siding' && !painter ? mask_for(source_url, source_bytes, 'gable cladding') : nil
+        accent = accent_image(accent_mask)
+        accent_unshown = accent.nil? && !accent_mask.nil? && rejected?(accent_mask)
         spent = 0.0
         attempts = []
         mask = verdict = result = nil
@@ -401,7 +403,7 @@ module Truebuild
           mask = without_others(grow_same_color(mask, image), source_url, key) if GROW_SAME.include?(key)
           # Filled, then cut again: a hole that is a higher surface (the gable band) stays theirs.
           mask = without_others(fill_same_holes(mask, image), source_url, key) if FILL_SAME_HOLES.include?(key)
-          verdict = (mask.avg / 255.0).positive? ? check(image, mask, key, description, accent: accent) : { 'present' => false, 'fit' => 0 }
+          verdict = (mask.avg / 255.0).positive? ? check(image, mask, key, description, accent: accent, accent_unshown: accent_unshown) : { 'present' => false, 'fit' => 0 }
           spent += verdict['cost_usd'].to_f
           attempts << verdict
           break if !verdict['present'] || verdict['fit'].to_i >= MIN_FIT
@@ -572,7 +574,10 @@ module Truebuild
       # the check in cyan: then both the hand fix and the cut trial outline
       # scored 4, and the check named the trial's real gap (the right wall).
       def accent_outline(source_url, source_bytes)
-        accent = mask_for(source_url, source_bytes, 'gable cladding')
+        accent_image(mask_for(source_url, source_bytes, 'gable cladding'))
+      end
+
+      def accent_image(accent)
         return nil unless accent&.status == 'done' && accent.present?
 
         img = Trueview.mask_image(accent)
@@ -592,7 +597,18 @@ module Truebuild
                      'magenta nor cyan, such as lap siding in the main color below or beside the accent that was ' \
                      'left out with it.'
 
-      def check(image, mask, key, description, accent: nil)
+      # An accent Claude found but whose outline it turned down has nothing to
+      # show in cyan, and shown only the magenta the check took the accent for
+      # missed siding: Clayton Buckeye's run 61 (2026-12-17) turned down five
+      # right siding outlines that way, each beside a turned down accent
+      # (Denali's tan bays, Grand's taupe gables, Melody's light center,
+      # Reprise's tan bay, Rhythm Nation's board and batten), all accepted on
+      # review. Say in words that an accent is there.
+      ACCENT_UNSHOWN = ' This house also has a second cladding in another color or pattern (an accent: board and ' \
+                       'batten, vertical panels, shakes, or a section in a contrasting color), not outlined here. ' \
+                       'Leaving the accent out of the magenta is right. Count as missed only siding in the main color.'
+
+      def check(image, mask, key, description, accent: nil, accent_unshown: false)
         seen = presence(image, key, description)
         return seen.merge('fit' => 0) unless seen['present']
 
@@ -612,7 +628,7 @@ module Truebuild
                                           'closely where light colors meet (white doors under a white counter edge, a pale wall ' \
                                           'beside a white tub surround) and at the top of the cabinets (one above the microwave ' \
                                           'or hood, ones reaching the ceiling, crown molding fitted on top of them): that is ' \
-                                          "where outlines go wrong.#{fine_overlap(key)}#{slight_miss(key)}#{ACCENT_SHOWN if accent}" },
+                                          "where outlines go wrong.#{fine_overlap(key)}#{slight_miss(key)}#{ACCENT_SHOWN if accent}#{ACCENT_UNSHOWN if accent_unshown && accent.nil?}" },
                     { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: look(tinted) } }]
         )
         cost = Catalog::PriceBooks::ClaudeClient.cost_usd(result[:input_tokens], result[:output_tokens])
