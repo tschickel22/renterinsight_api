@@ -126,8 +126,16 @@ module Catalog
       "https://#{s3.bucket_name}.s3.#{s3.region}.amazonaws.com/#{key}"
     end
 
+    # A plan is found by series and name, which another plant of the same
+    # manufacturer can share: Clayton Addison and Clayton Buckeye both build a
+    # Tempo "Born To Run" (2026-12-16). Loading one plant must never move the
+    # other's plan, so a plan that belongs to another factory stops the load.
     def load_model(spec)
       plan = CatalogPlan.find_or_initialize_by(manufacturer: @mfr, series: spec['series'], slug: spec['name'].parameterize)
+      if plan.persisted? && plan.factory_id.present? && plan.factory_id != @factory.id
+        raise ArgumentError, "#{spec['series']} #{spec['name']} is factory #{plan.factory_id}'s plan; give this line its own series"
+      end
+
       plan.update!(name: spec['name'], factory: @factory, status: 'active')
       variant = CatalogPlanVariant.find_or_initialize_by(manufacturer: @mfr, series: spec['series'],
                                                          model_number: Catalog::ModelNumber.normalize(spec['number']))

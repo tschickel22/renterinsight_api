@@ -94,6 +94,33 @@ RSpec.describe Catalog::UnpricedLine do
                                hash_including(surface: 'Gable Board and Batten', value: 'Mist'))
   end
 
+  it "Clayton Buckeye vs Addison: a plan another factory owns under the same series and name stops the load, untouched" do
+    described_class.load!(spec)
+    other = described_class.load!(spec.merge(factory: { name: 'Elsewhere', code: 'ELSE', city: 'X', state: 'AL' }).except(:groups)) rescue $!
+    expect(other).to be_a(ArgumentError).and have_attributes(message: /Creekside The Cedar Creek is factory \d+'s plan/)
+    expect(CatalogPlan.find_by(slug: 'the-cedar-creek').factory.code).to eq('BEAR')
+  end
+
+  it 'loads the Clayton Buckeye spec as checked in: feed SKUs, Tempo West beside Addison Tempo, exteriors as body and accent pairs' do
+    s3 = instance_double(S3UploadService, bucket_name: 'assets', region: 'us-west-2', s3_client: double(put_object: true))
+    allow(S3UploadService).to receive(:new).and_return(s3)
+    mfr = Manufacturer.create!(name: 'Clayton Homes', code: 'CLAYTON', industry_type: 'manufactured_home', active: true)
+    addison = mfr.factories.create!(name: 'Addison', code: 'ADDISON')
+    born = CatalogPlan.create!(manufacturer: mfr, factory: addison, series: 'Tempo', name: 'Born To Run', slug: 'born-to-run')
+    result = described_class.load!(JSON.parse(File.read(Rails.root.join('db/catalog_specs/clayton_buckeye_line.json'))))
+    expect(result).to include(models: 47, options: 22)
+    expect(result[:factory]).to have_attributes(code: 'BUCKEYE', state: 'AZ')
+    expect(born.reload.factory).to eq(addison)
+    expect(CatalogPlanVariant.find_by(model_number: '51TPO16602AH')).to have_attributes(series: 'Tempo West', width_ft: 16, beds: 2)
+    offered = ->(number) { Truebuild::OptionSource.offered(result[:book], CatalogPlanVariant.find_by(model_number: number)).map { |op| op.option.name } }
+    expect(offered.call('51HRM32764AH')).to include('Prospect', 'Urban Grey').and(satisfy { |n| !n.include?('Black') })
+    expect(offered.call('51TPO24563AH')).to include('Black').and(satisfy { |n| (n & ['Prospect', 'Urban Grey']).empty? })
+    variant = CatalogPlanVariant.find_by(model_number: '51ACR28604AH')
+    choices = Truebuild::Trueview::Buyer.new(nil, variant).finish_choices(Truebuild::BuyerCatalog.finish_groups(variant))
+    expect(choices).to include(hash_including(surface: 'Siding', value: 'Oatmeal'), hash_including(surface: 'Gable Accent', value: 'Desert Dune'))
+    expect(CatalogSwatch.for_finish(manufacturer_id: mfr.id, factory_id: result[:factory].id, surface: 'Gable Accent', value: 'Oatmeal').hex).to eq('#e7e3d7')
+  end
+
   it 'loads models and finishes with no prices, offers them to a dealer without pricing, and links feed homes by name' do
     result = described_class.load!(spec)
     described_class.load!(spec) # again: updates, adds nothing
