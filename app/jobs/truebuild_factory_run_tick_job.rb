@@ -9,7 +9,10 @@ class TruebuildFactoryRunTickJob < ApplicationJob
   # Preparing a batch of 120 drawings with their outlines can outlast half
   # an hour; at 30 minutes the next tick started beside it and both sent
   # Decatur's drawings (Batch.submit! now claims each drawing as well).
-  limits_concurrency to: 1, key: 'truebuild-factory-run-tick', duration: 2.hours
+  # Ticking every 2 minutes, a long tick would gather a line of blocked ones
+  # that then ran back to back; one due while another runs is dropped, and
+  # the next after it finishes does its work.
+  limits_concurrency to: 1, key: 'truebuild-factory-run-tick', duration: 2.hours, on_conflict: :discard
 
   def perform
     TruebuildFactoryRun.due.find_each { |run| Truebuild::Trueview::FactoryRun.begin!(run) }
