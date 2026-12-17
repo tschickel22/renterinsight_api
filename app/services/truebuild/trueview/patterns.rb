@@ -82,7 +82,7 @@ module Truebuild
           tool: TOOL, max_tokens: 500, temperature: 0,
           content: [{ type: 'text', text: 'The photo:' }, LayerCheck.image(photo),
                     { type: 'text', text: "The outline every #{mask.surface} rendering is cut to, in magenta. It should be: " \
-                                          "#{Surfaces.describe(mask.surface)}." },
+                                          "#{Surfaces.describe(mask.surface, mask.source_url)}." },
                     LayerCheck.image(tinted),
                     { type: 'text', text: "Why each color was rejected:\n#{complaints.join("\n")}" }]
         )

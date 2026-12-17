@@ -47,13 +47,14 @@ module Truebuild
           swatch = CatalogSwatch.find_by(id: Array(r.usage['swatch_ids']).first)
           { id: r.id, kind: r.usage.dig('awaiting_check', 'kind'), photo_url: r.source_url, layer_url: r.layer_url,
             surface: surface, value: value, sample_url: swatch&.image_url, hex: swatch&.hex,
-            rubric: rubric(surface, value, swatch, Trueview.pulls_of(r.selection), laid: r.usage.dig('awaiting_check', 'kind') == 'tint') }
+            rubric: rubric(surface, value, swatch, Trueview.pulls_of(r.selection), laid: r.usage.dig('awaiting_check', 'kind') == 'tint',
+                                                                         photo_url: r.source_url) }
         end
       end
 
-      def rubric(surface, value, swatch, pulls = nil, laid: false)
+      def rubric(surface, value, swatch, pulls = nil, laid: false, photo_url: nil)
         "The photo with the #{surface} changed to #{value}. Is all of the visible #{surface} in the new finish, evenly, " \
-          "with nothing else changed or added?#{LayerCheck.scope(surface, value, pulls)}#{LayerCheck.match_rule(swatch, swatch&.hex, laid: laid)} " \
+          "with nothing else changed or added?#{LayerCheck.scope(surface, value, pulls, photo_url: photo_url)}#{LayerCheck.match_rule(swatch, swatch&.hex, laid: laid)} " \
           "Score #{LayerCheck::TOOL[:input_schema][:properties][:score][:description]}. Passes at #{LayerCheck::MIN_SCORE} or more."
       end
 

@@ -260,7 +260,7 @@ module Truebuild
       prompt = "#{prompt}\n\nA reviewer rejected an earlier drawing: #{render.usage['reviewer_note']} Fix that." if render.usage['reviewer_note'].present?
       # A layer changes one finish; its check compares against that sample.
       { spec: spec, source: source, mask: mask, samples: samples, prompt: prompt,
-        check_with: { sample: samples[checked]&.dig(:bytes), hex: swatches[checked]&.hex } }
+        check_with: { sample: samples[checked]&.dig(:bytes), hex: swatches[checked]&.hex, photo_url: render.source_url } }
     end
 
     # Lite, twice, then once on the larger model with every note so far: a

@@ -13,6 +13,10 @@
  "book": {
   "name": "Clayton Lewistown Gem and Independence (decor Nov 2026)"
  },
+ "_surface_notes": "Clayton's Kitchen Accent Wall (Gem: Charwood, Arabesque Mineral, Black Opal and others; Epic: Cottage Stone, Charwood) is the wallboard behind the range, not a painted wall. Without this note, all five Epic kitchens drawn 2026-12-17 were outlined on the plain walls.",
+ "surface_notes": {
+  "accent wall": "the decorative wallboard on the kitchen wall behind the range and hood: the panel Clayton fits as the kitchen's feature wall, often stone-look, wood-look, tile-look or a dark color, from the countertop (or the range) up to the ceiling or the upper cabinets. Every part of that same panel that shows, including where it runs on beside the cabinets, a window or open shelves, and between the upper cabinets. Not plain painted walls elsewhere in the room, and not the range, hood, cabinets, countertop, window, shelves, outlets or anything on the counter"
+ },
  "groups": [
   {
    "key": "lewistown-exterior",
