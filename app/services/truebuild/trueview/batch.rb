@@ -282,7 +282,7 @@ module Truebuild
         ids = Array(render.usage['swatch_ids'])
         swatches = CatalogSwatch.where(id: ids).index_by(&:id).values_at(*ids).compact
         sample = swatches.first && Trueview.fetch_source(swatches.first.image_url)
-        { sample: sample&.dig(:bytes), hex: swatches.first&.hex }
+        { sample: sample&.dig(:bytes), hex: swatches.first&.hex, photo_url: render.source_url }
       end
     end
   end

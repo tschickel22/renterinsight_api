@@ -35,6 +35,13 @@ module Catalog
   # packages (main cabinets, countertops, accent wallboard, the island and
   # vanity colors), so a buyer picks a package, never a pairing Clayton does
   # not build. Each part's swatch is stored under its own surface.
+  #
+  # surface_notes: { "<TrueView surface>" => "what it is in this line's photos" },
+  # stored on the book; TrueView outlines and checks this plant's photos by
+  # these words instead of its own (Truebuild::Trueview::Surfaces.description).
+  # Clayton's kitchen accent wall (2026-12-17) is the decorative wallboard
+  # behind the range, not a painted wall. Keys are Surfaces' own surfaces
+  # ("accent wall", "backsplash", ...).
   class UnpricedLine
     def self.load!(spec) = new(spec.deep_stringify_keys).load!
 
@@ -77,8 +84,18 @@ module Catalog
       row.status = 'published' if row.new_record?
       row.published_at ||= Time.current
       row.metadata = row.metadata.to_h.merge('unpriced' => true, 'loaded_by' => 'Catalog::UnpricedLine')
+      notes = surface_notes
+      notes.any? ? row.metadata['surface_notes'] = notes : row.metadata.delete('surface_notes')
       row.save!
       row
+    end
+
+    def surface_notes
+      notes = @spec['surface_notes'].to_h.transform_values { |v| v.to_s.strip }.compact_blank
+      unknown = notes.keys - Truebuild::Trueview::Surfaces::CATEGORIES.map(&:first)
+      raise ArgumentError, "surface_notes names no TrueView surface: #{unknown.join(', ')}" if unknown.any?
+
+      notes
     end
 
     def load_group(spec)

@@ -148,11 +148,38 @@ module Truebuild
         surface.to_s.match?(HARDWARE)
       end
 
-      # What a finish's surface covers in a photo, in words.
-      def describe(surface)
+      # What a finish's surface covers in a photo, in words. photo_url: the
+      # photo it is drawn on, so a line's own words for the surface are used.
+      def describe(surface, photo_url = nil)
         return HARDWARE_TEXT if surface.to_s.match?(HARDWARE)
 
-        CATEGORIES.find { |_, re, _| surface.to_s.match?(re) }&.last
+        key = category(surface) or return nil
+        description(key, photo_url)
+      end
+
+      # A surface's words for outlining and checking: the line's own, when the
+      # line that photo belongs to describes it (surface_notes), else ours.
+      # Clayton's Epic Journey and Epic Experience (2026-12-17): their
+      # "Kitchen Accent Wall" (Cottage Stone, Charwood) is the stone-look or
+      # wood-look panel behind the range. Ours says one painted wall, never
+      # stone or a backsplash, so all five Epic kitchens run that night were
+      # outlined on the plain walls (masks 4925, 4931, 4940, 4952, 4958).
+      def description(key, photo_url = nil)
+        line_note(key, photo_url) || CATEGORIES.find { |k, _, _| k == key }&.last
+      end
+
+      # surface_notes on the published book of the plant whose models show
+      # this photo (Catalog::UnpricedLine loads it from the line's spec).
+      def line_note(key, photo_url)
+        return nil if key.blank? || photo_url.blank?
+
+        factory_ids = CatalogPlanVariant.joins(:catalog_plan)
+                                        .where("catalog_plan_variants.media -> 'photos' @> ?", [{ url: photo_url }].to_json)
+                                        .distinct.pluck('catalog_plans.factory_id').compact
+        return nil if factory_ids.empty?
+
+        CatalogPriceBook.where(factory_id: factory_ids, status: 'published').order(:id)
+                        .filter_map { |b| b.metadata.to_h.dig('surface_notes', key).presence }.first
       end
 
       # The mask record for a photo and surface, finding it on first use.
@@ -196,18 +223,18 @@ module Truebuild
       # was wrong ("it included the microwave").
       # What an outline was made from: a version bump for one surface keeps
       # the others' accepted outlines rather than drawing them again.
-      def digest(key)
-        Digest::SHA256.hexdigest(CATEGORIES.find { |k, _, _| k == key }.last + paint_prompt('x'))[0, 16]
+      def digest(key, description = CATEGORIES.find { |k, _, _| k == key }.last)
+        Digest::SHA256.hexdigest(description + paint_prompt('x'))[0, 16]
       end
 
       def carried_over(source_url, key)
         old = TruebuildSurfaceMask.where(source_url: source_url, surface: key, status: 'done').where('version < ?', VERSION)
-                                  .order(version: :desc).find { |m| m.present? && m.usage['digest'] == digest(key) }
+                                  .order(version: :desc).find { |m| m.present? && m.usage['digest'] == digest(key, description(key, source_url)) }
         return nil unless old
 
         # Carried outlines get the presence question too: it is new since some were made.
         seen = presence(rgb(Vips::Image.new_from_buffer(Trueview.fetch_source(source_url)[:bytes], '')), key,
-                        CATEGORIES.find { |k, _, _| k == key }.last)
+                        description(key, source_url))
         TruebuildSurfaceMask.create!(old.attributes.except('id', 'created_at', 'updated_at')
                                         .merge('version' => VERSION, 'coverage' => seen['present'] ? old.coverage : 0,
                                                'error' => seen['present'] ? old.error : seen['note'],
@@ -354,7 +381,7 @@ module Truebuild
       end
 
       def find!(source_url, source_bytes, key, correction: nil, tries: 0, painter: nil, record_as: nil)
-        description = CATEGORIES.find { |k, _, _| k == key }.last
+        description = description(key, source_url)
         image = rgb(Vips::Image.new_from_buffer(source_bytes, ''))
         aspect = image.width.to_f / image.height
         accent = key == 'siding' && !painter ? accent_outline(source_url, source_bytes) : nil
@@ -409,7 +436,7 @@ module Truebuild
         TruebuildSurfaceMask.create!(source_url: source_url, surface: record_as || key, version: VERSION, mask_url: url, coverage: coverage,
                                      model: result[:model], error: verdict['note'].presence,
                                      usage: { 'cost_usd' => spent.round(4), 'attempts' => attempts.map { |a| a.except('cost_usd') },
-                                              'digest' => (digest(key) unless correction), 'tries' => (tries if tries.positive?),
+                                              'digest' => (digest(key, description) unless correction), 'tries' => (tries if tries.positive?),
                                               'segment_tries' => (segment_tries if segmented),
                                               'outliner' => (attempts.last&.dig('by') if segmented) }.compact)
       rescue Credits::Out

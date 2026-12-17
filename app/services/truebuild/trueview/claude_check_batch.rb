@@ -51,7 +51,7 @@ module Truebuild
 
       # Saves the check's three pictures where Anthropic can fetch them and
       # marks the drawing waiting. Still "running", so the run does not finish.
-      def await!(render, source_bytes, layer, sample: nil, hex: nil)
+      def await!(render, source_bytes, layer, sample: nil, hex: nil, **) # photo_url: params reads it from the render
         photo, composite = LayerCheck.composed(source_bytes, layer[:bytes])
         pictures = { 'photo' => put("photo-#{Digest::SHA256.hexdigest(render.source_url)[0, 24]}", LayerCheck.jpeg(photo)),
                      'composite' => put("r#{render.id}-#{render.usage['tries'].to_i}", LayerCheck.jpeg(composite)) }
@@ -68,7 +68,7 @@ module Truebuild
         photo = link(a['photo']).merge(cache_control: { type: 'ephemeral', ttl: '1h' })
         req = LayerCheck.request(photo, link(a['composite']), a['sample'] && link(a['sample']),
                                  surface: render.selection.first&.dig('surface'), value: render.selection.first&.dig('value'),
-                                 pulls: Trueview.pulls_of(render.selection), hex: a['hex'])
+                                 pulls: Trueview.pulls_of(render.selection), hex: a['hex'], photo_url: render.source_url)
         Catalog::PriceBooks::ClaudeClient.params(**req)
       end
 
