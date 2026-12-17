@@ -127,6 +127,8 @@ articles:
 
       An agreement on a deal records which Deal Sheet version it was made from. When it completes, that version locks, or a change order applies to the deal.
 
+      The Deal Sheet's **Preview agreement** and **Create agreement** buttons appear once DealerTide has loaded your agreement package. Until then they are not shown; contact DealerTide support to have yours set up. **Schedule A & Colors** prints either way.
+
       Permissions: Agreements read to view, create to make one, update to send, void or upload, delete to delete.
 
   - slug: how-it-works-documents
