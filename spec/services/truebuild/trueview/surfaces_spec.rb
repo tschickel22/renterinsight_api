@@ -32,6 +32,27 @@ RSpec.describe Truebuild::Trueview::Surfaces do
     end
   end
 
+  describe '.grow_same_color' do
+    # Clayton's Epic Boone and Expedition kitchens (2026-12-17): the outliner
+    # painted the dark panel behind the hood but left its top corners beside
+    # the chimney, twice each, so a light finish drew black corners.
+    it "Clayton's Epic Boone: the accent wall outline takes in the panel's top corners it left out" do
+      photo = Vips::Image.black(300, 200).new_from_image([235, 230, 220]).cast(:uchar).copy(interpretation: :srgb)
+      photo = photo.draw_rect([45, 42, 40], 100, 20, 100, 140, fill: true)  # the dark panel
+      photo = photo.draw_rect([200, 200, 205], 140, 20, 20, 60, fill: true) # the chimney
+      photo = photo.draw_rect([50, 48, 46], 0, 180, 300, 20, fill: true)    # a dark counter below
+      mask = Vips::Image.black(300, 200).cast(:uchar)
+      mask = mask.draw_rect(255, 100, 60, 100, 100, fill: true)             # outlined from below the corners
+
+      grown = described_class.grow_same_color(mask, photo)
+      expect(grown.extract_area(102, 22, 30, 30).min).to eq(255) # top left corner
+      expect(grown.extract_area(168, 22, 30, 30).min).to eq(255) # top right corner
+      expect(grown.extract_area(144, 22, 12, 30).max).to eq(0)   # not the chimney
+      expect(grown.extract_area(0, 0, 90, 170).max).to eq(0)     # not the light wall
+      expect(grown.extract_area(0, 184, 300, 16).max).to eq(0)   # not the dark counter across the light wall
+    end
+  end
+
   describe '.without_lap' do
     # Lewistown run 46 (/ext/fb39a6ce): the band's outline took the brown lap
     # siding below it, and every band color turned the lap into board and batten.
