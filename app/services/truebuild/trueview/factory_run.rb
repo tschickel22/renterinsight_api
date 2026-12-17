@@ -72,11 +72,14 @@ module Truebuild
       # at: when to start (nil or past: now). batch: draw through Gemini's
       # batch mode. A scheduled run waits; TruebuildFactoryRunTickJob starts it.
       # checks: 'session' to have a Claude Code session check the drawings
-      # (SessionChecks); it draws through batch mode, where checks wait anyway.
+      # (SessionChecks), 'api' for Anthropic's API; nil takes the platform's
+      # trueview_check_mode, which is 'session' (Tom, 2026-12-17: Claude Code
+      # does all it can, on every run). A verdict no session gives within
+      # SessionChecks::UNATTENDED comes from the API, so a run nobody is
+      # watching still finishes. Session checks no longer force batch mode.
       def start!(variants, budget_usd:, scope:, by: nil, at: nil, batch: false, checks: nil)
         later = at.present? && at > 1.minute.from_now
-        session = checks.to_s == 'session'
-        batch ||= session
+        session = (checks.presence || check_mode).to_s == 'session'
         run = TruebuildFactoryRun.create!(manufacturer_id: scope[:manufacturer_id], factory_id: scope[:factory_id].presence,
                                           series: scope[:series].presence, budget_usd: budget_usd, created_by_id: by&.id,
                                           variant_ids: variants.map(&:id), estimate: estimate(variants, batch: batch)[:totals],
@@ -84,6 +87,10 @@ module Truebuild
                                           scheduled_at: later ? at : nil, progress: session ? { 'checks' => 'session' } : {})
         TruebuildFactoryRunJob.perform_later(run.id) unless later
         run
+      end
+
+      def check_mode
+        Setting.get('platform', nil, 'trueview_check_mode', 'session').to_s
       end
 
       # A scheduled run whose time has come.

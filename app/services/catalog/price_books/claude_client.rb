@@ -72,7 +72,9 @@ module Catalog
                                  temperature: temperature, model: model).to_json
 
         5.times do |attempt|
-          response = post(api_key, body)
+          # A TrueView drawing gives up its image slot while Claude answers
+          # (Truebuild::Trueview::ImageWork); elsewhere this only runs the call.
+          response = Truebuild::Trueview::ImageWork.waiting { post(api_key, body) }
           code = response.code.to_i
           if code == 200
             json = JSON.parse(response.body)
@@ -84,7 +86,7 @@ module Catalog
             raise(response.body.to_s.match?(OUT_OF_CREDITS) ? OutOfCredits : Error, message)
           end
 
-          sleep(backoff(attempt))
+          Truebuild::Trueview::ImageWork.waiting { sleep(backoff(attempt)) }
         end
         raise Error, 'Claude API kept failing after retries'
       end

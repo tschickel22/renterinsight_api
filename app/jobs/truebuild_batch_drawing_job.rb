@@ -21,7 +21,7 @@ class TruebuildBatchDrawingJob < ApplicationJob
     render = TruebuildRender.find_by(id: render_id)
     return unless render&.status == 'running' && render.usage['batch_drawn']
 
-    Truebuild::Trueview::Batch.check!(render)
+    Truebuild::Trueview::ImageWork.hold { Truebuild::Trueview::Batch.check!(render) }
   rescue Truebuild::Trueview::Credits::Out, Catalog::PriceBooks::ClaudeClient::OutOfCredits
     # Left waiting: Batch.recover! checks it again once credits are back.
     nil

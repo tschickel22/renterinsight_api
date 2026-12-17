@@ -15,8 +15,17 @@ module Truebuild
     # would have: pass, draw again, or hold back for the run's end.
     #
     # Outline checks and photo picks still go through the API (phase 2).
+    #
+    # A run drawing right away (not batched) does the same since 2026-12-17:
+    # each drawing job draws once (draw_once!) and leaves the verdict to the
+    # session; a failed one is queued as a new job with the note, as a batch
+    # run's next batch would draw it. A verdict nobody gives within
+    # UNATTENDED is given by the API instead (fallback!), so a run nobody
+    # is watching still finishes, as it did before.
     module SessionChecks
       module_function
+
+      UNATTENDED = 20.minutes
 
       def session?(render)
         id = render.usage['factory_run_id'] or return false
@@ -30,6 +39,26 @@ module Truebuild
                   usage: render.usage.except('batch_drawn').merge(usage).merge('awaiting_check' => { 'kind' => kind, 'at' => Time.current.iso8601 }) }
         attrs[:image_url] = Trueview.store(render, image[:bytes], image[:mime], suffix: kind) if image
         render.update!(attrs)
+      end
+
+      # One drawing for a run that draws right away, the model and notes
+      # chosen as a batch run's next batch would choose them (Batch), cut and
+      # left for the session. => the row.
+      def draw_once!(render, ctx, aspect)
+        key = Batch.next_model(render)
+        result, cost = Trueview.draw(MODELS.fetch(key), ctx[:source], Batch.asked(render, ctx[:prompt], key), ctx[:samples], aspect)
+        spent = (render.cost_usd.to_f + cost).round(4)
+        unless result
+          return render.update!(status: 'failed', cost_usd: spent,
+                                error: "The model changed the photo's framing #{Trueview::DRAW_ATTEMPTS} times")
+        end
+
+        layer = Layer.build(ctx[:source][:bytes], result[:bytes], mask: Trueview.mask_image(ctx[:mask]),
+                                                                  blocked: Trueview.blocked_image(ctx[:mask], ctx[:source][:bytes]))
+        render.update!(cost_usd: spent, model: result[:model] || render.model,
+                       usage: render.usage.merge(result[:usage]).merge('batch_model' => key))
+        await!(render, kind: 'drawing', layer: layer, image: result)
+        render
       end
 
       def waiting(run = nil)
@@ -63,7 +92,7 @@ module Truebuild
         return render unless render.status == 'running' && render.usage['awaiting_check']
 
         score = verdict['score'].to_i
-        check = { 'score' => score, 'note' => verdict['note'].to_s.strip.presence, 'ok' => score >= LayerCheck::MIN_SCORE, 'by' => 'session' }
+        check = { 'score' => score, 'note' => verdict['note'].to_s.strip.presence, 'ok' => score >= LayerCheck::MIN_SCORE, 'by' => verdict['by'].presence || 'session' }
         kind = render.usage.dig('awaiting_check', 'kind')
         usage = render.usage.except('awaiting_check')
         kind == 'tint' ? tint_verdict(render, check, usage) : drawing_verdict(render, check, usage)
@@ -77,9 +106,10 @@ module Truebuild
           render.update!(status: 'done', model: 'tint', latency_ms: 0,
                          usage: usage.merge('tinted' => true, 'mask_version' => Layer::VERSION, 'check' => check, 'outlined' => true))
         else
-          # Drawn instead, in the run's next batch, as a failed API check would.
+          # Drawn instead, in the run's next batch or right away, as a failed API check would.
           render.update!(status: 'queued', layer_url: nil, image_url: nil,
                          usage: usage.merge('tint_failed' => true, 'tint_note' => check['note']).compact)
+          draw_now(render)
         end
       end
 
@@ -88,13 +118,51 @@ module Truebuild
         notes = Array(usage['notes']) + [check['note']].compact
         render.usage = usage
         if !check['ok'] && tries < Batch.limit(render) && !HeldSummary.shown_anyway?(render, check)
-          return Batch.again(render, tries, notes, nil)
+          Batch.again(render, tries, notes, nil)
+          return draw_now(render)
         end
 
         attrs = { status: check['ok'] ? 'done' : 'rejected', error: (check['ok'] ? nil : "Hidden: #{check['note'] || 'failed its check'}"),
                   usage: usage.merge('mask_version' => Layer::VERSION, 'check' => check, 'outlined' => true, 'tries' => tries, 'notes' => notes) }
         attrs[:usage]['escalated'] = true if usage['batch_model'] == ESCALATE_TO
         render.update!(attrs)
+      end
+
+      # A run drawing right away has no next batch: the drawing is queued as
+      # its own job. A batch run's next batch picks it up as before.
+      def draw_now(render)
+        run = TruebuildFactoryRun.find_by(id: render.usage['factory_run_id'])
+        TruebuildRenderJob.perform_later(render.id) if run && !run.batch?
+        render
+      end
+
+      # Verdicts nobody gave within UNATTENDED, given by the API check as an
+      # API run would have: the same rubric on the same images, so a run
+      # left overnight finishes. => how many.
+      def fallback!(run = nil, older_than: UNATTENDED, limit: 50)
+        rows = waiting(run).where(updated_at: ...older_than.ago).where("usage->'awaiting_check'->>'fallback' IS NULL")
+                           .order(:id).limit(limit).to_a
+        rows.each do |r|
+          # Marked, so the next tick does not queue it again while it waits its turn.
+          r.update_columns(usage: r.usage.merge('awaiting_check' => r.usage['awaiting_check'].merge('fallback' => Time.current.iso8601)))
+          TruebuildSessionFallbackJob.perform_later(r.id)
+        end
+        rows.size
+      end
+
+      # One verdict from the API. => the row.
+      def api_verdict!(render)
+        return render unless render.status == 'running' && render.usage['awaiting_check'] && render.layer_url.present?
+
+        kind = render.usage.dig('awaiting_check', 'kind')
+        source = Trueview.fetch_source(render.source_url)
+        layer = Trueview.fetch_source(render.layer_url)
+        verdict = LayerCheck.judge(source[:bytes], layer[:bytes], surface: render.selection.first&.dig('surface'),
+                                                                 value: render.selection.first&.dig('value'),
+                                                                 pulls: Trueview.pulls_of(render.selection),
+                                                                 laid: %w[tint recolor].include?(kind), **Batch.check_with(render))
+        render.update_columns(cost_usd: (render.cost_usd.to_f + verdict['cost_usd'].to_f).round(4))
+        apply!(render, { 'score' => verdict['score'], 'note' => verdict['note'], 'by' => 'api' })
       end
     end
   end

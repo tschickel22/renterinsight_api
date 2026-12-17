@@ -1,0 +1,88 @@
+#!/usr/bin/env bash
+# TrueView drawings checked by this Claude Code session instead of the API
+# (Truebuild::Trueview::SessionChecks). Production, as every TrueView run is.
+#
+#   bin/trueview_checks list [limit]   # lists what waits, builds a check sheet per drawing
+#   bin/trueview_checks apply FILE     # applies verdicts: { "id": { "score": 1-5, "note": "..." } }
+#
+# Each step runs as a Render one-off job on the jobs worker's image (its own
+# instance: a Rails process over SSH on the worker took it past its memory on
+# 2026-12-17), and reads production's database read-only through render psql.
+# Sheets: photo | photo with the drawing laid on | the factory sample.
+set -euo pipefail
+
+WORKER=srv-db98ronf3r2c73aik8l0
+DB=dpg-d3t4igili9vc73dodm00-a
+DIR=${TRUEVIEW_CHECKS_DIR:-${TMPDIR:-/tmp}/trueview_checks}
+mkdir -p "$DIR/sheets" "$DIR/img"
+
+job() { # runs a spaceless start command, waits, prints its status
+  local id
+  id=$(render jobs create "$WORKER" --start-command "$1" --confirm -o json | python3 -I -c 'import json,sys; print(json.load(sys.stdin)["id"])')
+  while :; do
+    s=$(render jobs list "$WORKER" -o json | python3 -I -c "import json,sys; print(next((j['status'] for j in json.load(sys.stdin) if j['id']=='$id'),'?'))")
+    case "$s" in succeeded|failed|canceled) echo "$s"; return ;; esac
+    sleep 10
+  done
+}
+
+psql_value() { # one text value, passed through Base64 so the table output cannot mangle it
+  render psql "$DB" -o text --command "$1" | python3 -I -c '
+import sys, base64
+rows = [l.strip() for l in sys.stdin.read().splitlines()]
+i = next(i for i, l in enumerate(rows) if l.startswith("--"))
+print(base64.b64decode(rows[i + 1]).decode())'
+}
+
+case "${1:-}" in
+  list)
+    limit=${2:-40}
+    [ "$(job "bin/rails truebuild:session_checks:pending[,$limit]")" = succeeded ] || { echo "pending job failed" >&2; exit 1; }
+    psql_value "select translate(encode(convert_to(value,'UTF8'),'base64'),E'\n','') from settings where scope_type='platform' and key='session_checks:pending'" > "$DIR/pending.json"
+    python3 -I - "$DIR" <<'PY'
+import json, os, subprocess, sys, urllib.request
+d = sys.argv[1]
+items = json.load(open(f"{d}/pending.json"))
+def get(url, path):
+    if url and not os.path.exists(path):
+        urllib.request.urlretrieve(url, path)
+    return path if url else None
+out = []
+for it in items:
+    i = it["id"]
+    photo = get(it["photo_url"], f"{d}/img/{i}-photo")
+    layer = get(it["layer_url"], f"{d}/img/{i}-layer")
+    sample = get(it.get("sample_url"), f"{d}/img/{i}-sample")
+    sheet = f"{d}/sheets/{i}.jpg"
+    sz = subprocess.check_output(["magick", "identify", "-format", "%wx%h", layer + "[0]"]).decode()
+    cmd = ["magick", "(", photo + "[0]", "-resize", sz + "!", ")",
+           "(", photo + "[0]", "-resize", sz + "!", layer + "[0]", "-composite", ")"]
+    if sample:
+        cmd += ["(", sample + "[0]", "-resize", "x" + sz.split("x")[1], ")"]
+    cmd += ["+append", "-resize", "2400x", "-quality", "85", sheet]
+    subprocess.check_call(cmd)
+    out.append({"id": i, "sheet": sheet, "surface": it["surface"], "value": it["value"], "hex": it.get("hex"),
+                "kind": it["kind"], "rubric": it["rubric"]})
+json.dump(out, open(f"{d}/items.json", "w"), indent=1)
+print(f"{len(out)} to check; sheets and rubrics in {d}/items.json")
+PY
+    ;;
+  apply)
+    file=${2:?verdicts file}
+    python3 -I - "$file" <<'PY' > "$DIR/packs.txt"
+import base64, json, sys, zlib
+v = json.load(open(sys.argv[1]))
+ids = list(v)
+for n in range(0, len(ids), 15):   # keeps each start command short
+    part = {k: v[k] for k in ids[n:n + 15]}
+    print(base64.b64encode(zlib.compress(json.dumps(part).encode())).decode())
+PY
+    while read -r pack; do
+      echo "apply: $(job "bin/rails truebuild:session_checks:apply_packed[$pack]")"
+    done < "$DIR/packs.txt"
+    ids=$(python3 -I -c "import json,sys; print(','.join(str(int(k)) for k in json.load(open(sys.argv[1]))))" "$file")
+    render psql "$DB" -o text --command "select status, count(*) from truebuild_renders where id in ($ids) group by 1"
+    ;;
+  *)
+    sed -n 2,11p "$0"; exit 1 ;;
+esac

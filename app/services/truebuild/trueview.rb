@@ -152,6 +152,10 @@ module Truebuild
       return render.update!(status: 'failed', error: "Tint only: #{render.usage['tint_note'] || 'not a plain color with a sample'}") if render.usage['tint_only']
 
       aspect = source_aspect(source)
+      # Checked by a Claude Code session, not the API: drawn once, then the
+      # session's verdict shows it, draws it again or holds it (SessionChecks).
+      return SessionChecks.draw_once!(render, ctx, aspect) if render.purpose == 'layer' && SessionChecks.session?(render)
+
       spent = render.cost_usd.to_f # a tint that failed its check was paid for
       result = layer = verdict = nil
       tries = draw_order(render, spec)

@@ -9,7 +9,11 @@ default: &default
       batch_size: 500
   workers:
     - queues: "*"
-      threads: 3
+      # TrueView drawings wait on Gemini and Claude most of their time, so
+      # the jobs worker runs up to TruebuildRenderJob::DRAW_CONCURRENCY (4)
+      # of them at once and keeps threads for everything else. Inside the
+      # web server (staging) it stays at 3, sharing Puma's database pool.
+      threads: <%= ENV.fetch("JOB_THREADS") { ENV["SOLID_QUEUE_IN_PUMA"].present? ? 3 : 6 } %>
       processes: <%= ENV.fetch("JOB_CONCURRENCY", 1) %>
       # Worker polling stays fast so once a job is dispatched it
       # actually starts running promptly. Only the dispatcher's ready

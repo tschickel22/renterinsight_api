@@ -199,7 +199,7 @@ class Api::Admin::TrueviewLabController < ApplicationController
 
     run = Truebuild::Trueview::FactoryRun.start!(variants, budget_usd: budget, scope: scope, by: current_user, at: at,
                                                            batch: ActiveModel::Type::Boolean.new.cast(params[:batch]),
-                                                           checks: params[:checks] == 'session' ? 'session' : nil)
+                                                           checks: %w[session api].include?(params[:checks]) ? params[:checks] : nil)
     render json: Truebuild::Trueview::FactoryRun.progress(run), status: :created
   end
 
