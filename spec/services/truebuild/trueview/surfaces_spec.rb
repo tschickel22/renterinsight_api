@@ -135,6 +135,26 @@ RSpec.describe Truebuild::Trueview::Surfaces do
       expect(sent[:content].map { |c| c[:text] }.join).not_to include('cyan')
     end
 
+    it "Clayton Buckeye run 61 (Denali, Grand, Melody, Reprise, Rhythm Nation): with the accent's outline turned down, the check is told an accent is there" do
+      image = Vips::Image.black(200, 100, bands: 3) + 128
+      mask = (Vips::Image.black(200, 100) + 0).draw_rect(255, 0, 60, 200, 40, fill: true).cast(:uchar)
+      allow(described_class).to receive(:presence).and_return({ 'present' => true, 'cost_usd' => 0 })
+      sent = nil
+      allow(Catalog::PriceBooks::ClaudeClient).to receive(:call) { |**a| sent = a; { input: { 'fit' => 4 }, input_tokens: 1, output_tokens: 1 } }
+      allow(Catalog::PriceBooks::ClaudeClient).to receive(:cost_usd).and_return(0.0)
+      text = -> { sent[:content].map { |c| c[:text] }.join }
+      described_class.check(image, mask, 'siding', 'the siding', accent_unshown: true)
+      expect(text.call).to include('second cladding in another color or pattern')
+      expect(text.call).not_to include('cyan')
+      # Shown in cyan, the accent needs no words; with none, nothing is said.
+      accent = (Vips::Image.black(200, 100) + 0).draw_rect(255, 120, 10, 60, 40, fill: true).cast(:uchar)
+      described_class.check(image, mask, 'siding', 'the siding', accent: accent, accent_unshown: true)
+      expect(text.call).to include('cyan area is a second cladding')
+      expect(text.call).not_to include('not outlined here')
+      described_class.check(image, mask, 'siding', 'the siding')
+      expect(text.call).not_to include('second cladding')
+    end
+
     it 'is two-tone only with a real accent outline, not trim lines or none' do
       src = 'https://x/front.jpg'
       panel = (Vips::Image.black(200, 100) + 0).draw_rect(255, 120, 10, 60, 60, fill: true).cast(:uchar)
