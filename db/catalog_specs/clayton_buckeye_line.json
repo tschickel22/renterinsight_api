@@ -1,6 +1,6 @@
 {
- "_source": "Clayton Buckeye, AZ (claytonbuiltbuckeye.com, SKU prefix 51), for Best Buy Homes (prod co 31), built 2026-12-16. Models: the 23 plant 51 homes in the Clayton Homes-Buckeye feed (source 26), keyed by its SKUs; Tempo West homes from the dealer's single sheets (110325); Copper Ridge and Desert Sky from the plant's sales sheets (060326). Series Tempo West, not Tempo, so the loader never takes Addison's Tempo plans. Decor: one plant book for every series. Exterior is sold as 8 body and accent pairs (trim always Delicate White), each one choice; colors from Clayton's Harmony Exterior Color Selections, which match the Tempo sheet. Cabinets, countertops, floors from the Tempo Option Sheet (Clayton) and the dealer's Harmony sheet; Suny Valley as Clayton shows it (dark brown, as Lewistown's), not the dealer sheet's red-brown. Shingles: GAF Weathered Wood and Pewter (Pewter replaced Temco Oxford Grey, plant notice 2026-03-13). Swatches cropped at 300 dpi, checked by eye 2026-12-16.",
- "_open": "Arizona Collection decor is not published (the sales sheet's Decor Selection is a blank form; standard features say 3 cabinet colors and 4 for the island): it shares the Tempo and Harmony book until the plant confirms. Left out until confirmed: Red Rock (7 plant site models, not in the dealer's Drive), CrossMod (2023 design packages), Copper Ridge 16x68 (prelim), Desert Sky 16x76, Tambourine and Miracles (image only sheets).",
+ "_source": "Clayton Buckeye, AZ (claytonbuiltbuckeye.com, SKU prefix 51), for Best Buy Homes (prod co 31), built 2026-12-16. Models: the 20 plant 51 homes Best Buy keeps from the Clayton Homes-Buckeye feed (source 26), keyed by its SKUs; Tempo West homes from the dealer's single sheets (110325). Left out (Tom 2026-12-16): TMR homes, marked Clayton Retail Partner Exclusive (Best Buy is independent): Walk The Line, Solsbury Hill, Wonderful World, Let It Be. Series Tempo West, not Tempo, so the loader never takes Addison's Tempo plans. Decor: one plant book for every series. Exterior is sold as 8 body and accent pairs (trim always Delicate White), each one choice; colors from Clayton's Harmony Exterior Color Selections, which match the Tempo sheet. Cabinets, countertops, floors from the Tempo Option Sheet (Clayton) and the dealer's Harmony sheet; Suny Valley as Clayton shows it (dark brown, as Lewistown's), not the dealer sheet's red-brown. Shingles: GAF Weathered Wood and Pewter (Pewter replaced Temco Oxford Grey, plant notice 2026-03-13). Swatches cropped at 300 dpi, checked by eye 2026-12-16.",
+ "_open": "Held until Best Buy or the plant confirms (Tom 2026-12-16): the Arizona Collection, Copper Ridge and Desert Sky (decor not published; sales sheets in tmp/best_buy/clayton_buckeye/plant_site). Also left out: Red Rock (7 plant site models, not in the dealer's Drive), CrossMod (2023 design packages), Copper Ridge 16x68 (prelim), Desert Sky 16x76, Tambourine and Miracles (image only sheets).",
  "manufacturer": {
   "name": "Clayton Homes",
   "code": "CLAYTON"
@@ -12,7 +12,7 @@
   "state": "AZ"
  },
  "book": {
-  "name": "Clayton Buckeye Tempo West, Harmony and Arizona Collection (decor Dec 2026)"
+  "name": "Clayton Buckeye Tempo West and Harmony (decor Dec 2026)"
  },
  "groups": [
   {
@@ -557,57 +557,6 @@
    }
   },
   {
-   "number": "51TMR16723AH",
-   "name": "Walk The Line",
-   "series": "Tempo West",
-   "width_ft": 16,
-   "length_ft": 72,
-   "beds": 3,
-   "baths": 2,
-   "square_feet": 1080,
-   "building_code": "HUD",
-   "names": [
-    "Walk The Line"
-   ],
-   "external_ids": {
-    "clayton_sku": "51TMR16723AH"
-   }
-  },
-  {
-   "number": "51TMR16763AH",
-   "name": "Solsbury Hill",
-   "series": "Tempo West",
-   "width_ft": 16,
-   "length_ft": 76,
-   "beds": 3,
-   "baths": 2,
-   "square_feet": 1140,
-   "building_code": "HUD",
-   "names": [
-    "Solsbury Hill"
-   ],
-   "external_ids": {
-    "clayton_sku": "51TMR16763AH"
-   }
-  },
-  {
-   "number": "51TMR28563BH",
-   "name": "Wonderful World",
-   "series": "Tempo West",
-   "width_ft": 28,
-   "length_ft": 56,
-   "beds": 3,
-   "baths": 2,
-   "square_feet": 1474,
-   "building_code": "HUD",
-   "names": [
-    "Wonderful World"
-   ],
-   "external_ids": {
-    "clayton_sku": "51TMR28563BH"
-   }
-  },
-  {
    "number": "51TPO14401AH",
    "name": "Imagine",
    "series": "Tempo West",
@@ -988,23 +937,6 @@
    }
   },
   {
-   "number": "51TMR28563AH",
-   "name": "Let It Be",
-   "series": "Tempo West",
-   "width_ft": 28,
-   "length_ft": 56,
-   "beds": 3,
-   "baths": 2,
-   "square_feet": 1475,
-   "building_code": "HUD",
-   "names": [
-    "Let It Be"
-   ],
-   "external_ids": {
-    "clayton_sku": "51TMR28563AH"
-   }
-  },
-  {
    "number": "51TMI28563AH",
    "name": "Shout",
    "series": "Tempo West",
@@ -1138,144 +1070,6 @@
    ],
    "external_ids": {
     "clayton_sku": "51TPO16562AH"
-   }
-  },
-  {
-   "number": "51ACR28603PH",
-   "name": "Copper Ridge 28x60P",
-   "series": "Copper Ridge",
-   "width_ft": 28,
-   "length_ft": 60,
-   "beds": 3,
-   "baths": 2,
-   "square_feet": 1580,
-   "building_code": "HUD",
-   "names": [
-    "Copper Ridge 28x60P"
-   ],
-   "external_ids": {
-    "clayton_sku": "51ACR28603PH"
-   }
-  },
-  {
-   "number": "51ACR28604AH",
-   "name": "Copper Ridge 28x60",
-   "series": "Copper Ridge",
-   "width_ft": 28,
-   "length_ft": 60,
-   "beds": 4,
-   "baths": 2,
-   "square_feet": 1580,
-   "building_code": "HUD",
-   "names": [
-    "Copper Ridge 28x60"
-   ],
-   "external_ids": {
-    "clayton_sku": "51ACR28604AH"
-   }
-  },
-  {
-   "number": "51ACR28664AH",
-   "name": "Copper Ridge 28x66",
-   "series": "Copper Ridge",
-   "width_ft": 28,
-   "length_ft": 66,
-   "beds": 4,
-   "baths": 2,
-   "square_feet": 1738,
-   "building_code": "HUD",
-   "names": [
-    "Copper Ridge 28x66"
-   ],
-   "external_ids": {
-    "clayton_sku": "51ACR28664AH"
-   }
-  },
-  {
-   "number": "51ACR28764AH",
-   "name": "Copper Ridge 28x76",
-   "series": "Copper Ridge",
-   "width_ft": 28,
-   "length_ft": 76,
-   "beds": 4,
-   "baths": 2,
-   "square_feet": 2001,
-   "building_code": "HUD",
-   "names": [
-    "Copper Ridge 28x76"
-   ],
-   "external_ids": {
-    "clayton_sku": "51ACR28764AH"
-   }
-  },
-  {
-   "number": "51ADS16663AH",
-   "name": "Desert Sky 16x66",
-   "series": "Desert Sky",
-   "width_ft": 16,
-   "length_ft": 66,
-   "beds": 3,
-   "baths": 2,
-   "square_feet": 990,
-   "building_code": "HUD",
-   "names": [
-    "Desert Sky 16x66",
-    "51ADS16664AH"
-   ],
-   "external_ids": {
-    "clayton_sku": "51ADS16663AH"
-   }
-  },
-  {
-   "number": "51ADS28552PH",
-   "name": "Desert Sky 28x55P",
-   "series": "Desert Sky",
-   "width_ft": 28,
-   "length_ft": 56,
-   "beds": 2,
-   "baths": 2,
-   "square_feet": 1448,
-   "building_code": "HUD",
-   "names": [
-    "Desert Sky 28x55P"
-   ],
-   "external_ids": {
-    "clayton_sku": "51ADS28552PH"
-   }
-  },
-  {
-   "number": "51ADS28563AH",
-   "name": "Desert Sky 28x56",
-   "series": "Desert Sky",
-   "width_ft": 28,
-   "length_ft": 56,
-   "beds": 3,
-   "baths": 2,
-   "square_feet": 1474,
-   "building_code": "HUD",
-   "names": [
-    "Desert Sky 28x56",
-    "51ADS28564AH"
-   ],
-   "external_ids": {
-    "clayton_sku": "51ADS28563AH"
-   }
-  },
-  {
-   "number": "51ADS28764AH",
-   "name": "Desert Sky 28x76",
-   "series": "Desert Sky",
-   "width_ft": 28,
-   "length_ft": 76,
-   "beds": 4,
-   "baths": 3,
-   "square_feet": 2001,
-   "building_code": "HUD",
-   "names": [
-    "Desert Sky 28x76"
-   ],
-   "external_ids": {
-    "clayton_sku": "51ADS28764AH"
    }
   }
  ]
