@@ -32,6 +32,17 @@ RSpec.describe Truebuild::Trueview::Buyer do
       expect(Truebuild::Trueview::Surfaces.category('Board and Batten Siding')).to eq('siding')
     end
 
+    # Run 61 outlined the gable on 31 kitchen and bath photos (2026-12-17).
+    it "Clayton Buckeye's Gable Accent is drawn on the exterior only, never in the kitchen or bath" do
+      %w[kitchen bath].each do |room|
+        expect(described_class.shows_in?('Gable Accent', room)).to be false
+        expect(described_class.shows_in?('Gable accent', room)).to be false # Timber Creek
+        expect(described_class.shows_in?('Accent Wall', room)).to be true
+      end
+      expect(described_class.shows_in?('Gable Accent', 'exterior')).to be true
+      expect(described_class.shows_in?('Siding', 'kitchen')).to be false
+    end
+
     it 'draws nothing for a room it does not know' do
       expect(described_class.shows_in?('Cabinets', 'bedroom')).to be_falsey
       expect(described_class.shows_in?('Siding', 'exterior')).to be true

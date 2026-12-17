@@ -12,9 +12,15 @@ module Truebuild
     # dealer, so every dealer selling a model shares one set of drawings.
     class Buyer
       MODEL = 'nb2-lite' # chosen in the lab bake-off: cheapest, fastest, looked best
+      # A "Gable Accent" is the outside gable, not an accent wall inside
+      # (Surfaces::CATEGORIES says the same). Matched by "accent" here, it was
+      # outlined on every kitchen and bath photo: Clayton Buckeye's run 61
+      # (2026-12-17) paid for 31 such outlines and three came back empty,
+      # holding 48 drawings as failed; Timber Creek's "Gable accent" did the
+      # same on 20 photos. 56 interior photos, about $6, nothing drawn.
       ROOMS = {
-        'kitchen' => /cabinet|counter|backsplash|floor|accent|wall ?board|hw |appliance|refrigerator/i,
-        'bath' => /cabinet|counter|lav|floor|accent|wall ?board/i,
+        'kitchen' => /cabinet|counter|backsplash|floor|(?<!gable )accent|wall ?board|hw |appliance|refrigerator/i,
+        'bath' => /cabinet|counter|lav|floor|(?<!gable )accent|wall ?board/i,
         # gable: Clayton Lewistown's board and batten is the house's accent
         # band (gable, above the porch, around windows). Named "Board and
         # Batten Siding" it was outlined as the main siding, and on run 46
