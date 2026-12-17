@@ -749,22 +749,28 @@ module Truebuild
       GROW_DE = 12.0
       GROW_REACH = 80 # pixels at GROW_WIDTH
 
+      # Every step is computed into memory before the next. Left lazy, the
+      # 80 steps each pulled the whole outline pipeline behind the mask (the
+      # painted image, its color distance, the cleanup) again, and the jobs
+      # worker restarted three times outlining Boone's accent wall
+      # (2026-12-17). Each step is one 1200 pixel wide byte image.
       def grow_same_color(mask, image)
-        on = (mask > 127).ifthenelse(255, 0).cast(:uchar)
+        on = (mask > 127).ifthenelse(255, 0).cast(:uchar).copy_memory
         return mask if on.avg.zero?
 
-        scale = [GROW_WIDTH.to_f / mask.width, 1.0].min
+        scale = [GROW_WIDTH.to_f / on.width, 1.0].min
         small = scale < 1 ? on.resize(scale, kernel: :nearest) : on
-        small = (small > 127).ifthenelse(255, 0).cast(:uchar)
-        lab = Layer.fit(image, small.width, small.height).colourspace(:lab).gaussblur(2)
+        small = (small > 127).ifthenelse(255, 0).cast(:uchar).copy_memory
+        lab = Layer.fit(image, small.width, small.height).colourspace(:lab).gaussblur(2).copy_memory
         mean = mean_color(lab, small)
         near = (lab.dE76(lab.new_from_image(mean).copy(interpretation: :lab).cast(:float)) < GROW_DE).ifthenelse(255, 0).cast(:uchar)
+        allowed = (near | small).copy_memory
         step = Vips::Image.new_from_array([[255, 255, 255], [255, 255, 255], [255, 255, 255]])
         grown = small
-        GROW_REACH.times { grown = grown.morph(step, :dilate) & (near | small) }
-        added = scale < 1 ? grown.resize(mask.width.to_f / grown.width, vscale: mask.height.to_f / grown.height, kernel: :nearest) : grown
-        added = Layer.fit(added, mask.width, mask.height) if added.width != mask.width || added.height != mask.height
-        on | (added > 127).ifthenelse(255, 0).cast(:uchar)
+        GROW_REACH.times { grown = (grown.morph(step, :dilate) & allowed).copy_memory }
+        added = scale < 1 ? grown.resize(on.width.to_f / grown.width, vscale: on.height.to_f / grown.height, kernel: :nearest) : grown
+        added = Layer.fit(added, on.width, on.height) if added.width != on.width || added.height != on.height
+        (on | (added > 127).ifthenelse(255, 0).cast(:uchar)).copy_memory
       end
 
       # The gable band without the lap siding below it. On Lewistown run 46
