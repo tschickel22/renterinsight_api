@@ -887,6 +887,7 @@ class Public::InventoryController < ApplicationController
   def extract_image_urls(images)
     return [] if images.blank?
     images.map { |img| img.is_a?(Hash) ? (img['url'] || img[:url]) : img }.compact
+          .map { |url| url.to_s.sub(%r{\Ahttps?://api\.claytonhomes\.com/images/(?=https?://)}i, '') }
   end
 
   # Cached public custom field definitions (avoids N+1 on list endpoints)

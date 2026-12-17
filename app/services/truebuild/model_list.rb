@@ -149,7 +149,7 @@ module Truebuild
         media = vs.map(&:shown_media).find { |m| m.present? && (Array(m['photos']).any? || Array(m['elevations']).any?) } || {}
         {
           plan_id: plan.id, name: plan.name, series: plan.series, manufacturer: vs.first.manufacturer&.name, factory_id: plan.factory_id,
-          image: Array(media['elevations']).first || media.dig('photos', 0, 'url'),
+          image: card_photo(media),
           # For a builder's floor plan cards, which lead with the plan drawing.
           floor_plan: vs.lazy.map { |v| Array(v.shown_media['floor_plans']).first }.find(&:present?),
           photo_count: Array(media['photos']).size, tour: vs.any? { |v| v.shown_media['matterport_url'].present? },
@@ -163,6 +163,17 @@ module Truebuild
                                    baths: v.baths&.to_f, width_ft: v.width_ft, length_ft: v.length_ft, square_feet: v.square_feet } }
         }
       end.sort_by { |p| [p[:image] ? 0 : 1, p[:series].to_s, p[:name].to_s] } # photographed homes lead
+    end
+
+    # The card's picture: the outside of the home, else its kitchen, else
+    # whatever photo there is. A bath or closet first read as the home on
+    # Floor Plans. Nil when there is no photo; the card then shows the plan.
+    def card_photo(media)
+      photos = Array(media['photos'])
+      Array(media['elevations']).first ||
+        photos.find { |p| p['room'] == 'exterior' }&.dig('url') ||
+        photos.find { |p| p['room'] == 'kitchen' }&.dig('url') ||
+        photos.dig(0, 'url')
     end
 
     # [starting price, the home's own part of it], or nil when unpriced.
