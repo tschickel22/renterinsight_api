@@ -134,6 +134,23 @@ class CloudflareSaasService
     []
   end
 
+  # Drops every stored copy of these hostnames' pages, in every location.
+  #
+  # The tenant Worker keeps each page for five minutes, and a dealer who
+  # published and looked at once saw the old page and thought it had not worked
+  # (Best Buy Homes, 2026-12-18). The Worker's own cache.delete only reaches the
+  # data center it runs in, so this goes through the zone.
+  #
+  # Needs Zone > Cache Purge on CLOUDFLARE_API_TOKEN. Without it Cloudflare
+  # answers 401 "Authentication error", though the token works everywhere else.
+  def purge_hosts(hostnames)
+    hosts = Array(hostnames).map { |h| h.to_s.strip.downcase }.reject(&:blank?).uniq
+    return false if hosts.empty?
+
+    handle_response(self.class.post("/zones/#{@zone_id}/purge_cache", headers: headers, body: { hosts: hosts }.to_json))
+    true
+  end
+
   def worker_script_name
     ENV['CLOUDFLARE_WORKER_SCRIPT'].presence ||
       Rails.application.credentials.dig(:cloudflare, :worker_script).presence
