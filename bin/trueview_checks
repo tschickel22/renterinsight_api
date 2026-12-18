@@ -43,15 +43,17 @@ case "${1:-}" in
 import json, os, subprocess, sys, urllib.request
 d = sys.argv[1]
 items = json.load(open(f"{d}/pending.json"))
-def get(url, path):
-    if url and not os.path.exists(path):
+def get(url, path, fresh=False):
+    # A drawing laid or cut again keeps its file name, so its copy is never reused: on
+    # 2026-12-17 sixteen corrected gable accents were shown to the session as they were before.
+    if url and (fresh or not os.path.exists(path)):
         urllib.request.urlretrieve(url, path)
     return path if url else None
 out = []
 for it in items:
     i = it["id"]
     photo = get(it["photo_url"], f"{d}/img/{i}-photo")
-    layer = get(it["layer_url"], f"{d}/img/{i}-layer")
+    layer = get(it["layer_url"], f"{d}/img/{i}-layer", fresh=True)
     sample = get(it.get("sample_url"), f"{d}/img/{i}-sample")
     sheet = f"{d}/sheets/{i}.jpg"
     sz = subprocess.check_output(["magick", "identify", "-format", "%wx%h", layer + "[0]"]).decode()

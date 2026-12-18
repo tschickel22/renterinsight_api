@@ -8,7 +8,7 @@ RSpec.describe Truebuild::Trueview::Tint do
   let(:photo) do
     img = (Vips::Image.black(200, 100, bands: 3) + [40, 40, 40]).cast(:uchar)
     img = img.draw_rect([150, 150, 150], 0, 0, 100, 50, fill: true)
-    img.draw_rect([75, 75, 75], 0, 50, 100, 50, fill: true).cast(:uchar)
+    img.draw_rect([105, 105, 105], 0, 50, 100, 50, fill: true).cast(:uchar) # under Tint::SUNLIT_MAX, as real walls that tint well are
   end
   let(:mask) { (Vips::Image.black(200, 100) + 0).draw_rect(255, 0, 0, 100, 100, fill: true).cast(:uchar) }
   let(:flat_sample) { ((Vips::Image.black(100, 100, bands: 3) + [120, 30, 30])).cast(:uchar) }
@@ -32,6 +32,17 @@ RSpec.describe Truebuild::Trueview::Tint do
       { bytes: bytes, mime: 'image/jpeg' }
     end
     allow(Truebuild::Trueview).to receive(:store) { |_r, _b, _m, **o| "https://b/#{o[:suffix]}" }
+  end
+
+  # Bryce's dark green front and the long wall half under its eave: sixteen
+  # siding tints ran out to plain white where the sun hit.
+  it "leaves a wall half in shade and half in full sun to the image model (Clayton Buckeye's Bryce)" do
+    wall = ->(sun) { (Vips::Image.black(200, 100, bands: 3) + [60, 60, 60]).cast(:uchar).draw_rect([sun] * 3, 0, 70, 200, 30, fill: true) }
+    all = (Vips::Image.black(200, 100) + 255).cast(:uchar)
+
+    expect(described_class.paint(wall.call(170).jpegsave_buffer, all, '#e7e3d7', sun_check: true)).to be_nil
+    expect(described_class.paint(wall.call(80).jpegsave_buffer, all, '#e7e3d7', sun_check: true)).to be_present
+    expect(described_class.paint(wall.call(170).jpegsave_buffer, all, '#e7e3d7')).to be_present # other surfaces are not measured
   end
 
   it 'lays the sample color inside the outline, keeping light and shade, and leaves the rest of the photo alone' do
