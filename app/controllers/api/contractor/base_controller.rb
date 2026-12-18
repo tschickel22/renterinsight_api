@@ -82,8 +82,8 @@ module Api
       def visible_project_ids
         @visible_project_ids ||= (
           my_task_assignments.distinct.pluck('project_phases.project_id') +
-          Project.where(assigned_vendor_id: all_contractor_ids).pluck(:id) +
-          ProjectPhase.where(assigned_vendor_id: all_contractor_ids).distinct.pluck(:project_id)
+          Project.with_any_vendor(all_contractor_ids).pluck(:id) +
+          ProjectPhase.with_any_vendor(all_contractor_ids).distinct.pluck(:project_id)
         ).uniq
       end
 

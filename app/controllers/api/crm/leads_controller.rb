@@ -764,8 +764,12 @@ module Api
             end
           end
 
+          co_buyers = co_buyers_param
+          return if performed?
+
           ActiveRecord::Base.transaction do
             result = converter.call(
+              co_buyers: co_buyers,
               account_name: params[:account_name],
               account_mode: account_mode,
               account_id: account_id,
@@ -827,6 +831,9 @@ module Api
             }, status: :ok
           end
           
+        rescue ArgumentError => e
+          # Something the rep can fix (a co-buyer on another account). Nothing was converted.
+          render json: { error: e.message }, status: :unprocessable_entity
         rescue => e
           Rails.logger.error "❌ [ConvertLead] Error: #{e.message}"
           Rails.logger.error e.backtrace.first(10).join("\n")
@@ -1133,6 +1140,32 @@ module Api
         end
         
         Rails.logger.info "✅ [LeadsController] Company scope set: #{@company.name} (ID: #{@company.id})"
+      end
+
+      # Everyone else buying, from the convert dialog; nil when it was not sent.
+      # A linked lead or contact must be one this person can open.
+      def co_buyers_param
+        return nil unless params[:co_buyers].is_a?(Array)
+
+        rows = params[:co_buyers].map { |row| row.permit(:lead_id, :contact_id, :first_name, :last_name, :email, :phone).to_h }
+        lead_ids = rows.filter_map { |row| row['lead_id'].presence&.to_i }
+        contact_ids = rows.filter_map { |row| row['contact_id'].presence&.to_i }
+        missing = (lead_ids - records_user_can_open(@company.leads, 'leads').where(id: lead_ids).pluck(:id)).any? ||
+                  (contact_ids - records_user_can_open(@company.contacts, 'contacts').where(id: contact_ids).pluck(:id)).any?
+        if missing
+          render json: { error: 'One of the co-buyers was not found. They may have been deleted or merged.' }, status: :not_found
+          return nil
+        end
+        rows
+      end
+
+      def records_user_can_open(scope, resource)
+        return scope if !current_user.uses_rbac? || current_user.effective_admin? || permission_service.can?(resource, 'read', 'all')
+
+        location_ids = permission_service.accessible_location_ids
+        return scope if location_ids.empty?
+
+        or_followed(scope, scope.where(location_id: [nil, *location_ids]))
       end
 
       def set_lead

@@ -1,6 +1,9 @@
 # frozen_string_literal: true
 
 class ProjectTemplate < ApplicationRecord
+  include VendorList
+  vendor_list :default_vendor_ids, lead: :default_vendor_id
+
   belongs_to :company
   belongs_to :location, optional: true
   belongs_to :created_by, class_name: 'User', optional: true
@@ -89,7 +92,7 @@ class ProjectTemplate < ApplicationRecord
       client_visible: true
     )
     assignments = ProjectTemplateAssignmentResolver.new(self, company)
-    project.assigned_vendor_id = assignments.vendor_id(:template)
+    project.assigned_vendor_ids = assignments.vendor_ids(:template)
     project.assigned_to_id = assignments.user_id(:template)
 
     # Denormalize customer info from deal
@@ -130,7 +133,7 @@ class ProjectTemplate < ApplicationRecord
         estimated_days: template_phase.estimated_days,
         icon: template_phase.icon,
         color: template_phase.color,
-        assigned_vendor_id: assignments.vendor_id(:phase, template_phase),
+        assigned_vendor_ids: assignments.vendor_ids(:phase, template_phase),
         assigned_to_id: assignments.user_id(:phase, template_phase)
       )
       # Copy tasks from template phase
@@ -152,7 +155,7 @@ class ProjectTemplate < ApplicationRecord
             status: 'pending',
             assigned_to_id: assignments.user_id(:task, template_phase, task)
           )
-          assignments.assign_contractor!(phase_task, assignments.vendor_id(:task, template_phase, task), assigned_by: created_by)
+          assignments.assign_contractors!(phase_task, assignments.vendor_ids(:task, template_phase, task), assigned_by: created_by)
         end
       end
 
@@ -169,7 +172,7 @@ class ProjectTemplate < ApplicationRecord
         settings = rich_task_settings(task_data, legacy_task_for(legacy_tasks, task_data, task_idx, task_title))
 
         task_user_id = assignments.user_id(:task, template_phase, task_data)
-        task_vendor_id = assignments.vendor_id(:task, template_phase, task_data)
+        task_vendor_ids = assignments.vendor_ids(:task, template_phase, task_data)
 
         # Create simple ProjectPhaseTask (shown in ProjectProgressTracker)
         phase_task = phase.project_phase_tasks.create!(
@@ -183,7 +186,7 @@ class ProjectTemplate < ApplicationRecord
           status: 'pending',
           assigned_to_id: task_user_id
         )
-        assignments.assign_contractor!(phase_task, task_vendor_id, assigned_by: created_by)
+        assignments.assign_contractors!(phase_task, task_vendor_ids, assigned_by: created_by)
 
         # Create rich ProjectTask (with checklists, task type, hours)
         rich_task = phase.tasks.create!(
@@ -272,8 +275,8 @@ class ProjectTemplate < ApplicationRecord
                                             assignable_id: ProjectPhaseTask.where(project_phase_id: phases.map(&:id)).select(:id))
                                      .distinct.pluck(:vendor_id)
     owners = []
-    owners << [project.assigned_vendor_id, nil] if project.assigned_vendor_id
-    phases.each { |ph| owners << [ph.assigned_vendor_id, ph] if ph.assigned_vendor_id }
+    project.assigned_vendor_ids.each { |id| owners << [id, nil] }
+    phases.each { |ph| ph.assigned_vendor_ids.each { |id| owners << [id, ph] } }
     owners.reject { |vid, _| with_tasks.include?(vid) }.uniq(&:first).each do |vendor_id, phase|
       vendor = project.company.vendors.active.find_by(id: vendor_id)
       ProjectNotificationService.notify_contractor_owner_assigned(vendor, project, phase: phase) if vendor

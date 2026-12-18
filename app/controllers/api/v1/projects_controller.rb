@@ -106,8 +106,9 @@ module Api
                      budget_amount actual_cost labor_cost materials_cost subcontractor_cost other_cost land_parcel_id
                      client_visible share_media_with_client client_access_token custom_field_values created_at updated_at
                      assigned_vendor_id assigned_to_id assignment_issues],
-            methods: [:current_phase_name, :progress_display, :home_display_name, :delivery_address_display],
+            methods: [:current_phase_name, :progress_display, :home_display_name, :delivery_address_display, :assigned_vendor_ids],
             include: {
+              assigned_vendors: { only: %i[id name contact_name trade_type] },
               assigned_vendor: { only: %i[id name contact_name trade_type] },
               assigned_to: { only: %i[id first_name last_name email] }
             }
@@ -121,8 +122,9 @@ module Api
                      notes client_notes icon color completed_by_id created_at updated_at
                      assigned_vendor_id assigned_to_id],
             methods: [:status_display, :overdue?, :duration_days, :task_progress_percent, :tasks_summary,
-                      :computed_estimated_days, :computed_start_date, :computed_completion_date],
+                      :computed_estimated_days, :computed_start_date, :computed_completion_date, :assigned_vendor_ids],
             include: {
+              assigned_vendors: { only: %i[id name contact_name trade_type] },
               assigned_vendor: { only: %i[id name contact_name trade_type] },
               assigned_to: { only: %i[id first_name last_name email] },
               project_phase_tasks: {
@@ -582,7 +584,7 @@ module Api
       end
 
       # POST /api/v1/projects/:id/assign_phase
-      # Body: { phase_id:, assigned_vendor_id?:, assigned_to_id?:, apply_to_tasks:, preview: }
+      # Body: { phase_id:, assigned_vendor_ids?: [lead first], assigned_to_id?:, apply_to_tasks:, preview: }
       # A key left out is left alone; null clears it. apply_to_tasks hands the
       # phase's unstarted tasks to the new owner (ProjectAssignmentService).
       # preview reports what applying would change and writes nothing.
@@ -597,11 +599,11 @@ module Api
 
         result = ProjectAssignmentService.new(@project, actor: current_user)
           .assign_phase(phase, changes, apply_to_tasks: truthy?(params[:apply_to_tasks]), preview: truthy?(params[:preview]))
-        render json: { result: result, phase: phase.reload.as_json(only: %i[id assigned_vendor_id assigned_to_id]) }
+        render json: { result: result, phase: phase.reload.as_json(only: %i[id assigned_vendor_id assigned_to_id], methods: [:assigned_vendor_ids]) }
       end
 
       # POST /api/v1/projects/:id/assign_project
-      # Body: { assigned_vendor_id?:, assigned_to_id?:, apply_to_phases:, preview: }
+      # Body: { assigned_vendor_ids?: [lead first], assigned_to_id?:, apply_to_phases:, preview: }
       def assign_project
         return unless authorize_action!('deals', 'update')
 
@@ -610,7 +612,7 @@ module Api
 
         result = ProjectAssignmentService.new(@project, actor: current_user)
           .assign_project(changes, apply_to_phases: truthy?(params[:apply_to_phases]), preview: truthy?(params[:preview]))
-        render json: { result: result, project: @project.reload.as_json(only: %i[id assigned_vendor_id assigned_to_id]) }
+        render json: { result: result, project: @project.reload.as_json(only: %i[id assigned_vendor_id assigned_to_id], methods: [:assigned_vendor_ids]) }
       end
 
       # DELETE /api/v1/projects/:id/assignment_issues
@@ -854,7 +856,14 @@ module Api
       # needs an active one; clearing (null) is always allowed.
       def assignment_changes
         changes = {}
-        if params.key?(:assigned_vendor_id)
+        if params.key?(:assigned_vendor_ids)
+          ids = VendorList.clean(params[:assigned_vendor_ids])
+          found = @company.vendors.active.where(id: ids).index_by(&:id)
+          if (ids - found.keys).any?
+            return render(json: { error: 'Vendor not found or not active' }, status: :unprocessable_entity)
+          end
+          changes[:vendors] = ids.map { |id| found[id] }
+        elsif params.key?(:assigned_vendor_id)
           if params[:assigned_vendor_id].present?
             vendor = @company.vendors.active.find_by(id: params[:assigned_vendor_id])
             return render(json: { error: 'Vendor not found or not active' }, status: :unprocessable_entity) unless vendor

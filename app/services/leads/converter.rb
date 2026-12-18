@@ -58,8 +58,13 @@ module Leads
     #   convert dialog shows them (from the lead, editable). Same rule: a key
     #   that is present wins. A second person typed only in the dialog is
     #   made too.
+    # co_buyers: everyone else buying, first one the deal's Co-Buyer. Replaces
+    #   co_buyer_details when given (an empty list means nobody). Each is
+    #   { contact_id: } for a contact already in the company, { lead_id:, ... }
+    #   for a spouse who came in as their own lead (that lead is converted into
+    #   the same account too), or just a name, email and phone.
     def call(account_name: nil, account_mode: nil, account_id: nil, create_contact_param: nil, deal_params: nil,
-             account_details: nil, buyer_details: nil, co_buyer_details: nil)
+             account_details: nil, buyer_details: nil, co_buyer_details: nil, co_buyers: nil)
       @buyer = person_values(buyer_details, first_name: @lead.first_name, last_name: @lead.last_name,
                                             email: @lead.email, phone: @lead.phone)
       @co_buyer = person_values(co_buyer_details, first_name: @lead.try(:co_applicant_first_name), last_name: @lead.try(:co_applicant_last_name),
@@ -176,10 +181,13 @@ module Leads
             Rails.logger.info "⏭️  [ConvertLead] Skipping contact creation (not requested)"
           end
 
+          # 2a. EVERYONE ELSE BUYING, as the convert dialog listed them
+          others = co_buyers.nil? ? [] : place_co_buyers(co_buyers, account: account, buyer: contact, location_id: location_id, owner_id: inherited_owner_id)
+
           # 2b. CREATE CO-APPLICANT CONTACT (co-borrower) — a second contact on
           # the same account. Only when the lead captured co-applicant identity.
-          co_applicant = nil
-          if @co_buyer[:first_name].present? || @co_buyer[:last_name].present?
+          co_applicant = others.first
+          if co_buyers.nil? && (@co_buyer[:first_name].present? || @co_buyer[:last_name].present?)
             Rails.logger.info "✅ [ConvertLead] Creating co-applicant contact"
 
             co_applicant = Contact.new(
@@ -250,6 +258,8 @@ module Leads
 
             if deal.save
               Rails.logger.info "✅ [ConvertLead] Deal created: #{deal.id}"
+              # The first is on the deal already (co_applicant_contact_id).
+              others.drop(1).each { |person| deal.place_person!(person.id, EntityBuyer::ROLE_CO_BUYER) }
               Deals::HomeLine.add(deal, company: @company)
             else
               deal_error = deal.errors.full_messages.join(', ')
@@ -306,6 +316,9 @@ module Leads
                  .update_all(contact_id: contact.id, account_id: account.id, updated_at: Time.current)
           end
 
+          # 5e. A co-buyer's own lead goes the same way as this one
+          @co_buyer_leads.to_a.each { |other, person| fold_in_lead!(other, person, account) }
+
           # 6. MARK LEAD AS CONVERTED
           @lead.update!(
             is_converted: true,
@@ -319,6 +332,74 @@ module Leads
     end
 
     private
+
+    # The contacts for everyone else buying, in order, on the account.
+    def place_co_buyers(list, account:, buyer:, location_id:, owner_id:)
+      @co_buyer_leads = []
+      people = list.map { |row| row.to_h.symbolize_keys }
+      people.filter_map do |row|
+        if row[:contact_id].present?
+          existing_co_buyer(row[:contact_id], account)
+        else
+          new_co_buyer(row, account: account, location_id: location_id, owner_id: owner_id)
+        end
+      end.uniq(&:id).reject { |person| person.id == buyer&.id }
+    end
+
+    def existing_co_buyer(contact_id, account)
+      person = @company.contacts.where(is_deleted: [false, nil]).find_by(id: contact_id)
+      raise ArgumentError, 'That contact was not found. They may have been deleted or merged.' unless person
+
+      # A person is on one account. Moving them would take them off the other
+      # account's deals, so the rep is told to join that account instead.
+      if person.account_id.present? && person.account_id != account.id
+        raise ArgumentError, "#{person_name(person)} is already on the account #{person.account&.name}. Convert into that account, or leave them off."
+      end
+      person.update!(account_id: account.id) if person.account_id.nil?
+      person
+    end
+
+    def new_co_buyer(row, account:, location_id:, owner_id:)
+      other = nil
+      if row[:lead_id].present?
+        other = @company.leads.where.not(id: @lead.id).find_by(id: row[:lead_id])
+        raise ArgumentError, "The co-buyer's lead was not found. It may have been deleted or merged." unless other
+        raise ArgumentError, "#{person_name(other)} has already been converted. Pick them as a contact instead." if other.is_converted
+      end
+      who = person_values(row, first_name: other&.first_name, last_name: other&.last_name, email: other&.email, phone: other&.phone)
+      return if who[:first_name].blank? && who[:last_name].blank?
+
+      home = other && other.street.present? ? other : @lead
+      person = Contact.new(
+        first_name: who[:first_name].presence || @company.resolved_labels['co_buyer'].presence || 'Co-Buyer',
+        last_name: who[:last_name], email: who[:email], phone: who[:phone],
+        account_id: account.id, company_id: @lead.company_id, location_id: location_id, owner_id: owner_id, is_primary: false,
+        notes: "Co-applicant converted from lead ##{(other || @lead).id}",
+        street: home.street, city: home.city, state: home.state, zip: home.zip, country: home.country
+      )
+      raise ArgumentError, "#{who.values_at(:first_name, :last_name).compact.join(' ')}: #{person.errors.full_messages.to_sentence}" unless person.save
+
+      @co_buyer_leads << [other, person] if other
+      person
+    end
+
+    # What this lead's conversion carries, for the co-buyer's own lead: history,
+    # tags, notes, follow-ups, consent, designs, agreements and followers. The
+    # account and deal keep the first lead's source, owner and custom fields.
+    def fold_in_lead!(other, person, account)
+      other.lead_activities.each { |la| LeadConversionCarry.copy_activity(la, account: account, lead: other) }
+      LeadConversionCarry.call(lead: other, account: account, reused_account: true)
+      MarketingConsentTransfer.call(from: other, to: person)
+      InquiryTextConsent.carry!(other, to: person)
+      Truebuild::ConversionCarry.call(lead: other, contact: person, account: account, deal: nil)
+      [account, person].each { |rec| rec.add_followers!(other.follower_ids_list, by: @user) }
+      other.agreements.where(contact_id: nil).update_all(contact_id: person.id, account_id: account.id, updated_at: Time.current)
+      other.update!(is_converted: true, converted_at: Time.current, converted_account_id: account.id)
+    end
+
+    def person_name(record)
+      [record.first_name, record.last_name].compact_blank.join(' ').presence || 'That person'
+    end
 
     ACCOUNT_DETAIL_KEYS = { email: :email, phone: :phone, street: :street, city: :city,
                             state: :state, zip: :zip, country: :country }.freeze

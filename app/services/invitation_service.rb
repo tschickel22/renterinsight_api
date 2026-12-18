@@ -26,7 +26,8 @@ class InvitationService
     message: nil,
     location_ids: [],
     location_role: nil,
-    skip_send: false  # NEW: Allow creating invitation without sending
+    skip_send: false,  # NEW: Allow creating invitation without sending
+    consent: {}        # { sms: true|false|nil, email: true|false|nil }: agreed to alerts
   )
     # Validate invitation type
     unless Invitation::INVITATION_TYPES.include?(invitation_type)
@@ -44,6 +45,9 @@ class InvitationService
     # Validate phone number is required for SMS delivery
     if delivery_method.in?(['sms', 'both']) && phone.blank?
       raise Error, "Phone number is required for SMS delivery"
+    end
+    if delivery_method.in?(['sms', 'both']) && consent[:sms] == false
+      raise Error, 'Tick that they agreed to texts before sending the invitation by text, or send it by email'
     end
 
     # Normalize email for dedupe checks below (Invitation also normalizes on save)
@@ -113,7 +117,11 @@ class InvitationService
     # work and named on the onboarding checklist before they first sign in.
     # Accepting turns the same record active (create_tenant / create_company_user).
     if invitation_type.in?(%w[company_user tenant])
-      create_invited_user_placeholder(invitation, recipient_name)
+      placeholder = create_invited_user_placeholder(invitation, recipient_name)
+      if placeholder && consent.compact.any?
+        placeholder.record_contact_consent(sms: consent[:sms], email: consent[:email], by: @invited_by)
+        placeholder.save!
+      end
     end
     
     # Send the invitation (unless skip_send is true)

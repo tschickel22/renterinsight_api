@@ -11,9 +11,10 @@ module Api
 
         file = params[:file]
 
-        # Validate file size (max 10MB)
-        if file.size > 10.megabytes
-          return render json: { error: 'File too large. Maximum size is 10MB' }, status: :unprocessable_entity
+        # The same limits as the dealer's own project photos: videos up to 250MB.
+        max_size = ProjectMedia.max_size_for(file.content_type)
+        if file.size > max_size
+          return render json: { error: "File too large. Maximum size is #{max_size / 1.megabyte}MB" }, status: :unprocessable_entity
         end
 
         # One login can work for several dealers, so company_id may pick one,

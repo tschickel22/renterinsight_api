@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.0].define(version: 2026_12_18_173000) do
+ActiveRecord::Schema[8.0].define(version: 2026_12_18_223100) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
   enable_extension "vector"
@@ -6462,6 +6462,7 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_18_173000) do
     t.bigint "assigned_vendor_id"
     t.bigint "assigned_to_id"
     t.boolean "share_media_with_client"
+    t.bigint "additional_vendor_ids", default: [], null: false, array: true
     t.index ["assigned_to_id"], name: "index_project_phases_on_assigned_to_id"
     t.index ["assigned_vendor_id"], name: "index_project_phases_on_assigned_vendor_id"
     t.index ["company_id", "status"], name: "idx_project_phases_company_status"
@@ -6550,6 +6551,7 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_18_173000) do
     t.integer "estimated_days"
     t.bigint "default_vendor_id"
     t.bigint "default_assigned_to_id"
+    t.bigint "additional_vendor_ids", default: [], null: false, array: true
     t.index ["default_assigned_to_id"], name: "index_project_template_phase_tasks_on_default_assigned_to_id"
     t.index ["default_vendor_id"], name: "index_project_template_phase_tasks_on_default_vendor_id"
     t.index ["project_template_phase_id", "position"], name: "idx_template_phase_tasks_phase_position"
@@ -6573,6 +6575,7 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_18_173000) do
     t.jsonb "default_tasks", default: []
     t.bigint "default_vendor_id"
     t.bigint "default_assigned_to_id"
+    t.bigint "additional_vendor_ids", default: [], null: false, array: true
     t.index ["default_assigned_to_id"], name: "index_project_template_phases_on_default_assigned_to_id"
     t.index ["default_vendor_id"], name: "index_project_template_phases_on_default_vendor_id"
     t.index ["project_template_id", "position"], name: "idx_template_phases_template_position"
@@ -6594,6 +6597,7 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_18_173000) do
     t.datetime "updated_at", null: false
     t.bigint "default_vendor_id"
     t.bigint "default_assigned_to_id"
+    t.bigint "additional_vendor_ids", default: [], null: false, array: true
     t.index ["company_id", "is_active"], name: "idx_project_templates_company_active"
     t.index ["company_id", "is_default"], name: "idx_project_templates_company_default"
     t.index ["company_id", "template_type"], name: "idx_project_templates_company_type"
@@ -6649,6 +6653,7 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_18_173000) do
     t.bigint "assigned_to_id"
     t.jsonb "assignment_issues", default: [], null: false
     t.boolean "share_media_with_client", default: false, null: false
+    t.bigint "additional_vendor_ids", default: [], null: false, array: true
     t.index ["assigned_to_id"], name: "index_projects_on_assigned_to_id"
     t.index ["assigned_vendor_id"], name: "index_projects_on_assigned_vendor_id"
     t.index ["client_access_token"], name: "idx_projects_client_token", unique: true
@@ -8768,6 +8773,10 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_18_173000) do
     t.string "office_phone_ext"
     t.string "customer_phone", default: "mobile", null: false
     t.string "meeting_url"
+    t.boolean "sms_opt_in"
+    t.boolean "email_opt_in"
+    t.datetime "contact_consent_recorded_at"
+    t.bigint "contact_consent_recorded_by_id"
     t.index ["calendar_feed_token"], name: "index_users_on_calendar_feed_token", unique: true, where: "(calendar_feed_token IS NOT NULL)"
     t.index ["company_id"], name: "index_users_on_company_id"
     t.index ["custom_permissions"], name: "index_users_on_custom_permissions", using: :gin

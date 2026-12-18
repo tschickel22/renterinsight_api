@@ -245,7 +245,7 @@ module InboundEmail
 
     def send_sms_notification(user)
       return if notification_settings(user)['email_reply_sms'] == false
-      return if user.try(:phone).blank?
+      return if user.try(:phone).blank? || user.try(:text_alerts_allowed?) == false
       SmsService.new(company: company).send_sms(to: user.phone, body: sms_body)
     rescue => e
       Rails.logger.error "[ReplyNotifier] SMS notification failed: #{e.message}"

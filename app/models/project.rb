@@ -15,6 +15,8 @@ class Project < ApplicationRecord
   belongs_to :created_by, class_name: 'User', foreign_key: 'created_by_id', optional: true
   # Whole-project owners (E69); phases and tasks inherit them. See ProjectAssignmentService.
   belongs_to :assigned_vendor, class_name: 'Vendor', optional: true
+  include VendorList
+  vendor_list :assigned_vendor_ids, lead: :assigned_vendor_id
   belongs_to :assigned_to, class_name: 'User', optional: true
 
   has_many :project_phases, -> { order(:position) }, dependent: :destroy

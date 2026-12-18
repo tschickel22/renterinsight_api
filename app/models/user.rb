@@ -78,6 +78,27 @@ class User < ApplicationRecord
   scope :deactivated, -> { where(status: DEACTIVATED_STATUSES).or(where.not(deleted_at: nil)) }
   scope :platform_admins,  -> { where(role: %w[platform_admin super_admin]) }
   
+  # Alerts by text and by email. true: agreed. false: said no, or was added
+  # without a yes. nil: never asked, so alerts go out as before. Sign-in codes,
+  # invitations and password resets are not alerts and are never held back.
+  def text_alerts_allowed?
+    sms_opt_in != false
+  end
+
+  def email_alerts_allowed?
+    email_opt_in != false
+  end
+
+  # Records the answers given (nil leaves one as it was), who recorded them and when.
+  def record_contact_consent(sms: nil, email: nil, by: nil)
+    self.sms_opt_in = sms unless sms.nil?
+    self.email_opt_in = email unless email.nil?
+    return unless sms_opt_in_changed? || email_opt_in_changed?
+
+    self.contact_consent_recorded_at = Time.current
+    self.contact_consent_recorded_by_id = by&.id
+  end
+
   # Virtual attribute for full name (backward compatibility with 'name' field)
   # How the lead, contact, account and deal lists open after this person
   # signs in to a company: 'mine', 'all', or nil (each list as they left it).

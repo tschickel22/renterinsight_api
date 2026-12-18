@@ -71,7 +71,7 @@ module Api
         end
 
         my_task_ids = my_task_assignments.where("project_phases.project_id = ?", project.id).pluck(:assignable_id)
-        project_owner = all_contractor_ids.include?(project.assigned_vendor_id)
+        project_owner = (all_contractor_ids & project.assigned_vendor_ids).any?
 
         phases = project.project_phases.ordered.includes(project_phase_tasks: { contractor_assignments: :contractor })
 
@@ -141,7 +141,7 @@ module Api
       # so a phase with no tasks yet still appears to the contractor running it.
       def phase_json(phase, my_task_ids, project_owner)
         my_tasks = phase.project_phase_tasks.select { |t| my_task_ids.include?(t.id) }
-        phase_owner = all_contractor_ids.include?(phase.assigned_vendor_id)
+        phase_owner = (all_contractor_ids & phase.assigned_vendor_ids).any?
         return nil if my_tasks.empty? && !phase_owner && !project_owner
 
         {

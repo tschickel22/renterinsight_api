@@ -80,7 +80,11 @@ module Api
         delivery_method: params[:delivery_method] || params[:deliveryMethod] || 'email',
         message: params[:message],
         location_ids: received_location_ids,
-        location_role: received_location_role
+        location_role: received_location_role,
+        consent: {
+          sms: ActiveModel::Type::Boolean.new.cast(params[:sms_consent]),
+          email: ActiveModel::Type::Boolean.new.cast(params[:email_consent])
+        }
       )
       
       if result[:success]
