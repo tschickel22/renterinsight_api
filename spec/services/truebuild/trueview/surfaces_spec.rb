@@ -418,4 +418,12 @@ RSpec.describe Truebuild::Trueview::Surfaces do
     expect(described_class.by_hand?(mask)).to be(true)
     expect(described_class.by_hand?(TruebuildSurfaceMask.new(usage: { 'tries' => 2 }))).to be(false)
   end
+
+  it "asks for the shaded top of a gable accent and the whole cabinet box (Clayton Buckeye, 2026-12-17)" do
+    text = described_class::CATEGORIES.to_h { |key, _, words| [key, words] }
+
+    expect(text['gable cladding']).to include('shade of the roof overhang up to the soffit')
+    expect(text['cabinets']).to include('side panels of every cabinet', 'around and above a refrigerator', 'toe kick')
+    expect(text['countertop']).to include('the rim of each sink')
+  end
 end

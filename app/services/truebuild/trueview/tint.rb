@@ -52,6 +52,16 @@ module Truebuild
       # and tints well.
       SPREAD_MAX = 5.0
       GRAINED = ['cabinets', 'accent wall'].freeze
+      # An outside wall mostly in shade with a part in full sun: laid from its
+      # typical (shaded) brightness, the sunlit part runs out to plain white
+      # with a hard line where the shade starts. Its brighter pixels over its
+      # typical ones (90th percentile over the median). Clayton Buckeye
+      # (2026-12-17): the two photos whose 16 siding tints all washed out
+      # measured 3.05 (a long wall half under its eave) and 7.63 (Bryce's dark
+      # green front); the 235 tints that passed on its other photos measured
+      # 2.0 or less. Drawn by the image model, all 16 passed.
+      SUNLIT_MAX = 2.5
+      SUNLIT = ['siding', 'gable cladding'].freeze
 
       def enabled? = ActiveModel::Type::Boolean.new.cast(Setting.get('platform', nil, SETTING, false))
 
@@ -104,7 +114,7 @@ module Truebuild
       # come from the photo: each pixel keeps its brightness relative to the
       # surface's typical brightness, so the color sits where the photo was
       # lit as the sample, darker in shadow and lighter in the sun.
-      def paint(source_bytes, mask_image, hex, exposure: EXPOSURE, grain_check: false)
+      def paint(source_bytes, mask_image, hex, exposure: EXPOSURE, grain_check: false, sun_check: false)
         photo = Surfaces.rgb(Vips::Image.new_from_buffer(source_bytes, ''))
         mask = Layer.fit(mask_image.bands > 1 ? mask_image.extract_band(0) : mask_image, photo.width, photo.height) > 127
         linear = photo.colourspace(:scrgb)
@@ -113,6 +123,7 @@ module Truebuild
         typical = median(inside, mask)
         return nil unless typical&.positive?
         return nil if grain_check && grained?(inside, mask)
+        return nil if sun_check && half_sunlit?(inside, mask, typical)
 
         shade = (light * exposure / typical).cast(:float)
         shade = (shade < SHADE.min).ifthenelse(SHADE.min, shade)
@@ -137,7 +148,8 @@ module Truebuild
           accent = accent_area(render.source_url, bytes) or return false
           mask, blocked = without(accent, mask, blocked, bytes) if accent.is_a?(Vips::Image)
         end
-        tinted = paint(bytes, mask, hex, grain_check: GRAINED.include?(ctx[:mask].key)) or return false
+        tinted = paint(bytes, mask, hex, grain_check: GRAINED.include?(ctx[:mask].key),
+                                          sun_check: SUNLIT.include?(ctx[:mask].key)) or return false
         layer = Layer.build(bytes, tinted[:bytes], mask: mask, blocked: blocked)
         if SessionChecks.session?(render)
           SessionChecks.await!(render, kind: 'tint', layer: layer, image: tinted, usage: { 'tint_hex' => hex })
@@ -217,6 +229,12 @@ module Truebuild
         return false unless low && high
 
         high / [low, 0.001].max > SPREAD_MAX
+      end
+
+      # Part of the wall in sun far brighter than the rest (SUNLIT_MAX).
+      def half_sunlit?(inside, mask, typical)
+        high = percentile(inside, mask, 0.9)
+        !high.nil? && high / typical > SUNLIT_MAX
       end
 
       # The brightness below which q of the surface lies, from its histogram.

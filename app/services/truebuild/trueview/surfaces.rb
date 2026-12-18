@@ -63,10 +63,14 @@ module Truebuild
         # and was outlined, drawn and checked as the vanity cabinets (Epic,
         # 2026-12-17: every countertop came back unchanged and one painted
         # the cabinets instead). 111 drawings on production carried it.
+        # Clayton Buckeye (2026-12-17): 7 of its kitchens' outlines stopped
+        # short of the crown, a side panel or the refrigerator surround, so a
+        # clean white drawing was cut with the old oak or green showing there.
         ['cabinets', /\A(?!.*counter).*(?:cabinet|vanit|lav|hw )/i,
          'the cabinet doors, drawer fronts and cabinet boxes: every upper and lower cabinet, including the one above the ' \
          'range hood or microwave and any that rise to the ceiling, the crown molding and trim fitted on top of the ' \
-         'cabinets (finished to match them), an island base (unless it is a different finish from the other cabinets, ' \
+         'cabinets (finished to match them), the side panels of every cabinet out to their edges, the panels and cabinets ' \
+         'around and above a refrigerator, the toe kick, an island base (unless it is a different finish from the other cabinets, ' \
          'a two tone kitchen, where it keeps its own finish) and any vanity, down to the underside of the countertop, and ' \
          'in a bath the panel along the front of the tub where it is finished like the vanity. Not ' \
          'the crown molding where the walls meet the ceiling away from the cabinets. Not the countertop or its front edge (the band of countertop material facing the camera above ' \
@@ -79,7 +83,8 @@ module Truebuild
          'the kitchen appliances: refrigerator, range or cooktop, range hood or over the range microwave, and dishwasher. Not cabinets or countertops'],
         ['countertop', /counter/i,
          'the countertops: the top surface and its front edge facing the camera (the band of the same material above the ' \
-         'cabinet doors), an island top, and any short backsplash lip of the same material. Not the sink or the cabinets'],
+         'cabinet doors), an island top, and any short backsplash lip of the same material, right up to ' \
+         'the rim of each sink on all sides. Not the sink or the cabinets'],
         ['backsplash', /backsplash/i,
          'the backsplash: the tile, brick or panel on the wall above the countertops, everywhere it runs (beside a window, ' \
          'behind the range up to the hood). Not the range, microwave, hood, outlets, window, cabinets or anything on the counter'],
@@ -134,12 +139,14 @@ module Truebuild
         # Sequence (2026-12-17) the accent covered 0.116 and 0.057 of the photo
         # where the accent bays are 0.050 and 0.016, passed its check at 4, and
         # cut out of the siding left it nearly nothing. Joshua's did the same.
+        # On six more of its photos the outline stopped where the eave's shadow
+        # starts, and the top of the accent kept its old color.
         ['gable cladding', /gable/i,
          'wall cladding of the main house that differs from its main siding in pattern or color: shakes, scallops, board ' \
          'and batten or vertical siding, wherever it is: in the triangular gable under the roof peak, above the porch, or ' \
          'as panels around and above windows. Whole panels of it, not just the trim boards around them. Where every wall ' \
          'has the same pattern, it is only the sections in the contrasting color (a bay, an entry section), each from ' \
-         'the roof down to the skirting; the color on most of the walls is the main siding and stays out. Never every ' \
+         'the roof down to the skirting, with the part in the shade of the roof overhang up to the soffit; the color on most of the walls is the main siding and stays out. Never every ' \
          'wall of the front. Not the main siding, trim, roof, windows, doors or vents']
       ].freeze
 
