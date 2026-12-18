@@ -43,6 +43,7 @@ module Truebuild
       # changed, and Destin White cabinets drawn in the wrong white passed.
       def judge(original_bytes, layer_bytes, surface:, value:, pulls: nil, sample: nil, hex: nil, first: nil, laid: false, photo_url: nil)
         photo, composite = composed(original_bytes, layer_bytes)
+        laid &&= laid_color(layer_bytes) || true
         # first: the verdict a batch already gave (ClaudeCheckBatch); the
         # follow-up looks below still run here.
         verdict = first ? first.slice('score', 'note', 'ok', 'cost_usd', 'by') : first_verdict(Catalog::PriceBooks::ClaudeClient.call(
@@ -339,7 +340,8 @@ module Truebuild
           tool: SECOND, max_tokens: 500, temperature: 0,
           content: [{ type: 'text', text: 'The photo as built:' }, image(photo, cache: true), *sample_content(sample, value, hex),
                     { type: 'text', text: "The same photo after the #{surface} was changed to #{value}. Inspect it closely, " \
-                                          "region by region, for defects before judging.#{scope(surface, value, pulls, photo_url: photo_url)}" },
+                                          "region by region, for defects before judging.#{scope(surface, value, pulls, photo_url: photo_url)}" \
+                                          "#{match_rule(sample, hex, laid: laid) if laid}" },
                     image(composite)]
         )
         input = result[:input]
@@ -372,9 +374,18 @@ module Truebuild
       # and every check, the session's too, called them brown or mauve: grey
       # beside green looks warm. Turned down, they were drawn by the image
       # model, which then really did draw them brown, three times.
+      #
+      # laid may be the color as measured on the layer (laid_color), which is
+      # then told too. Cavco Phoenix run 79 (2026-12-18): the rule alone did not
+      # hold, for the API or for the session. 16 tints were turned down for
+      # their hue: Reclaimed Wood on a white house under desert light was called
+      # sage green and measured #adaaa0 against the sample's #bab6ab, Stockhorse
+      # beside gray trim was called bright orange and measured #7c6450 against
+      # #816854. Drawn by the image model instead, at a price, some came back as
+      # planks and logs.
       def match_rule(sample, hex, laid: false)
         return '' unless sample
-        return LAID_RULE if laid
+        return "#{LAID_RULE}#{measured_rule(laid, hex)}" if laid
 
         " The new finish must match the sample's color#{" (#{hex})" if hex} and pattern under the room's lighting. " \
           'A clearly different color or shade (cream or gray where the sample is bright white, dark wood where it is ' \
@@ -397,6 +408,28 @@ module Truebuild
 
       # cache: marks the block as the end of the part every check of this
       # photo shares (prompt caching; ignored below the 1,024 token minimum).
+      def measured_rule(laid, hex)
+        return unless laid.is_a?(String) && hex
+
+        " Measured on this picture, the new color averages #{laid} and the sample is #{hex}. If it looks green, orange, blue or " \
+          'pink to you, that is the colors around it, never a reason to score it down.'
+      end
+
+      # The average color of a layer where it covers fully, as hex; nil when
+      # nothing is covered or it cannot be read.
+      def laid_color(layer_bytes)
+        layer = Vips::Image.new_from_buffer(layer_bytes, '')
+        return nil unless layer.bands == 4
+
+        solid = layer.extract_band(3) > 250
+        share = solid.avg / 255.0
+        return nil unless share.positive?
+
+        format('#%02x%02x%02x', *(0..2).map { |b| (solid.ifthenelse(layer.extract_band(b), 0).avg / share).round.clamp(0, 255) })
+      rescue Vips::Error
+        nil
+      end
+
       def image(img, cache: false)
         block = { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: Base64.strict_encode64(jpeg(img)) } }
         cache ? block.merge(cache_control: { type: 'ephemeral' }) : block

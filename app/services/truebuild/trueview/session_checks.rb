@@ -46,9 +46,10 @@ module Truebuild
       # 'style' (a paint color laid on a wall style, judged on the styled picture: shown or hidden, WallStyles)
       # or 'recut' (an earlier drawing cut to a new outline: passed or hidden, never drawn again).
       def await!(render, kind:, layer:, image: nil, usage: {})
+        color = LayerCheck.laid_color(layer[:bytes]) if LAID.include?(kind)
         attrs = { status: 'running', layer_url: Trueview.store(render, layer[:bytes], layer[:mime], suffix: "#{kind}-layer"),
                   mask_coverage: layer[:coverage],
-                  usage: render.usage.except('batch_drawn').merge(usage).merge('awaiting_check' => { 'kind' => kind, 'at' => Time.current.iso8601 }) }
+                  usage: render.usage.except('batch_drawn').merge(usage).merge('awaiting_check' => { 'kind' => kind, 'at' => Time.current.iso8601, 'laid_color' => color }.compact) }
         attrs[:image_url] = Trueview.store(render, image[:bytes], image[:mime], suffix: kind) if image
         render.update!(attrs)
       end
@@ -88,9 +89,18 @@ module Truebuild
           swatch = CatalogSwatch.find_by(id: Array(r.usage['swatch_ids']).first)
           { id: r.id, run_id: r.usage['factory_run_id'], kind: r.usage.dig('awaiting_check', 'kind'), photo_url: r.usage['check_photo'] || r.source_url, layer_url: r.layer_url,
             surface: surface, value: value, sample_url: swatch&.image_url, hex: swatch&.hex,
-            rubric: rubric(surface, value, swatch, Trueview.pulls_of(r.selection), laid: %w[tint style].include?(r.usage.dig('awaiting_check', 'kind')),
+            rubric: rubric(surface, value, swatch, Trueview.pulls_of(r.selection), laid: laid_as(r),
                                                                          photo_url: r.source_url) }
         end
+      end
+
+      # Whose color came from the sample by arithmetic: the color as measured
+      # (LayerCheck.laid_color), true when it was not, false for a drawing.
+      LAID = %w[tint style].freeze
+
+      def laid_as(render)
+        asked = render.usage['awaiting_check'].to_h
+        LAID.include?(asked['kind']) && (asked['laid_color'] || true)
       end
 
       def rubric(surface, value, swatch, pulls = nil, laid: false, photo_url: nil)
