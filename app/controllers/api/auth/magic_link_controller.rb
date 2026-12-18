@@ -111,6 +111,10 @@ module Api
         buyer_access = BuyerPortalAccess.find_by(email: email)
         return { type: 'BuyerPortalAccess', record: buyer_access } if buyer_access
 
+        # Vendors sign in from the same page (Carl Parker, Best Buy Homes, 2026-12-18)
+        vendor = Vendor.portal_account_for(email)
+        return { type: 'Vendor', record: vendor } if vendor
+
         nil
       end
 
@@ -140,6 +144,10 @@ module Api
           
           MagicLinkMailer.admin_magic_link(record, token).deliver_now
           Rails.logger.info("[MagicLinkController] Magic link sent to admin: #{record.email}")
+        elsif user_type == 'Vendor'
+          # Verified on the contractor sign-in page, not by verify_magic_link here
+          record.send_portal_sign_in_email!
+          Rails.logger.info("[MagicLinkController] Sign-in code sent to vendor #{record.id}")
         else
           # Client portal user
           record.generate_login_token

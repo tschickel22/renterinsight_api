@@ -3,7 +3,7 @@
 class PasswordResetToken < ApplicationRecord
   validates :token_digest, presence: true, uniqueness: true
   validates :identifier, presence: true
-  validates :user_type, presence: true, inclusion: { in: %w[client admin] }
+  validates :user_type, presence: true, inclusion: { in: %w[client admin contractor] }
   validates :delivery_method, presence: true, inclusion: { in: %w[email sms] }
   validates :expires_at, presence: true
 
