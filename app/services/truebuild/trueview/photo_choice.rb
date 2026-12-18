@@ -45,6 +45,15 @@ module Truebuild
         'multi' => 'https://renterinsight-website-assets-staging.s3.us-west-2.amazonaws.com/truebuild/sample_rooms/exterior-multi-v1.jpg'
       }.freeze
 
+      # Factories whose models borrow a kitchen or bath only from their own
+      # series, and show the sample house, never a sister's, for an exterior
+      # they have none of (ids). Cavco Phoenix (Tom, 2026-12-18): 68 of its 85
+      # models have only a floor plan, and its series run from Sierra Value to
+      # Desert Ridge, so a Desert Ridge kitchen would oversell a Sierra Value
+      # home. A series nobody photographed (20' Wide, Sierra Value) shows no
+      # kitchen or bath at all.
+      SAME_SERIES_FACTORIES_SETTING = 'trueview_same_series_sample_factories'
+
       # [[room, url], ...] in room order: the model's own photos, then a sister
       # home's for a kitchen or bath it has none of, and the sample house for
       # an exterior (samples). Drawings are found by photo, so a sister's
@@ -80,13 +89,15 @@ module Truebuild
         missing = SAMPLE_ROOMS - have
         need_exterior = have.exclude?('exterior')
         sisters = missing.any? || need_exterior ? sisters(factory_id).reject { |s| s[:id] == variant.id } : []
+        same_series = same_series_only?(factory_id)
+        sisters = sisters.select { |s| variant.series.present? && s[:series] == variant.series } if same_series
         out = missing.each_with_object({}) do |room, h|
           best = sisters.select { |s| s[:rooms][room] }.min_by { |s| sister_rank(variant, s) }
           h[room] = { url: best[:rooms][room], variant_id: best[:id], name: best[:name], number: best[:number] } if best
         end
         return out unless need_exterior
 
-        kin = variant.series.present? && sisters.select { |s| s[:series] == variant.series && s[:rooms]['exterior'] }.min_by { |s| sister_rank(variant, s) }
+        kin = !same_series && variant.series.present? && sisters.select { |s| s[:series] == variant.series && s[:rooms]['exterior'] }.min_by { |s| sister_rank(variant, s) }
         if kin
           out['exterior'] = { url: kin[:rooms]['exterior'], variant_id: kin[:id], name: kin[:name], number: kin[:number] }
         elsif (url = sample_exterior(variant, factory_id))
@@ -102,6 +113,10 @@ module Truebuild
         urls = SAMPLE_EXTERIORS.merge(Setting.get('platform', nil, SAMPLE_EXTERIORS_SETTING, {}).to_h)
         url = urls[single_wide?(variant.width_ft) ? 'single' : 'multi'].presence
         url && "#{url}?factory=#{factory_id}"
+      end
+
+      def same_series_only?(factory_id)
+        Array(Setting.get('platform', nil, SAME_SERIES_FACTORIES_SETTING, [])).map(&:to_i).include?(factory_id)
       end
 
       def sister_rank(variant, sister)

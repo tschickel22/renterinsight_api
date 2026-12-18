@@ -15,7 +15,16 @@ module Truebuild
   #
   # Rooms come from the photo's file name ("..._kitchen_002_web_...",
   # "..._kit_0319_...", "..._exterior_001_render_..."). The alt text is no
-  # help: it says "3 bedroom, 2 bathroom" on every photo.
+  # help: it says "3 bedroom, 2 bathroom" on every photo. The home's own name
+  # and series are taken out first: every Westin Porch photo is
+  # "..._westin_porch_...", and Phoenix's bedrooms and laundry were labelled
+  # exterior by that "porch" (28603B, 2026-12-18).
+  #
+  # config sharp_photos: true takes Cavco's 1280 wide copy of each picture
+  # where there is one. The index lists photos at 480 to 768 wide, which blur
+  # behind TrueView's drawings. Per source, because drawings are found by
+  # photo address: turned on for a plant already drawn, they would all be
+  # orphaned.
   module CavcoModelMedia
     module_function
 
@@ -38,7 +47,9 @@ module Truebuild
         factory_id = source.config.to_h['factory_id']
         next unless factory_id && Factory.where(id: factory_id, manufacturer_id: manufacturer.id).exists?
 
-        docs = floorplans(source)
+        adapter = Catalog::AdapterRegistry.for(source)
+        docs = floorplans(adapter)
+        sharpen = adapter.method(:sharper_picture) if source.config.to_h['sharp_photos'] == true
         next if docs.empty?
 
         variants = CatalogPlanVariant.joins(:catalog_plan).where(catalog_plans: { factory_id: factory_id })
@@ -47,7 +58,7 @@ module Truebuild
           doc = match(v, docs, variants)
           next result[:unmatched] << v.model_number unless doc
 
-          media = media_for(doc)
+          media = media_for(doc, sharpen: sharpen)
           next result[:unmatched] << v.model_number if media['photos'].empty? && media['floor_plans'].empty?
 
           v.update_columns(media: v.media_from_feed(media),
@@ -58,8 +69,7 @@ module Truebuild
       result
     end
 
-    def floorplans(source)
-      adapter = Catalog::AdapterRegistry.for(source)
+    def floorplans(adapter)
       adapter.discover.filter_map { |key| adapter.fetch(key) }
     end
 
@@ -107,21 +117,28 @@ module Truebuild
       text.to_s.downcase.scan(/[a-z]+/).reject { |w| w.size < 3 || GENERIC.include?(w) }.to_set
     end
 
-    def media_for(doc)
-      photos = decode(doc['photos']).filter_map { |p| p['url'].presence }.uniq
+    # sharpen: turns a picture's address into that of its largest copy.
+    def media_for(doc, sharpen: nil)
+      pictures = ->(key) { decode(doc[key]).filter_map { |p| p['url'].presence }.map { |u| sharpen ? sharpen.call(u) : u }.uniq }
+      photos = pictures.call('photos')
       {
         'source' => 'cavco', 'cavco_id' => doc['id'], 'name' => [doc['name'], doc['model_number']].compact.join(' '),
         'series' => doc['series'],
-        'photos' => photos.map { |url| { 'url' => url, 'room' => room_for(url) }.compact },
-        'floor_plans' => decode(doc['line_drawings']).filter_map { |p| p['url'].presence }.uniq,
+        'photos' => photos.map { |url| { 'url' => url, 'room' => room_for(url, [doc['name'], doc['series']]) }.compact },
+        'floor_plans' => pictures.call('line_drawings'),
         'matterport_url' => doc['3d_tour'].to_s.match?(Catalog::Adapters::CavcoRetailerAdapter::TOUR_RE) ? doc['3d_tour'] : nil,
         'video_url' => doc['video_tour'].presence,
         'fetched_at' => Time.current.iso8601
       }.compact
     end
 
-    def room_for(url)
+    # names: the home's name and series, which say nothing about the room.
+    def room_for(url, names = [])
       name = url.to_s.split('/').last.to_s.downcase.sub(/\.[a-z]+\z/, '').tr('-', '_')
+      names.each do |n|
+        own = n.to_s.downcase.gsub(/[^a-z0-9]+/, '_').gsub(/\A_|_\z/, '')
+        name = name.sub(/(\A|_)#{Regexp.escape(own)}(?=_|\z)/, '\\1') if own.present?
+      end
       ROOMS.find { |_, pattern| name.match?(pattern) }&.first
     end
 

@@ -123,6 +123,9 @@ module Catalog
           'delisted, or its assignments cleared.'
       end
 
+      # The largest copy Cavco keeps of a picture (sharper_drawing), for CavcoModelMedia.
+      def sharper_picture(url) = sharper_drawing(url)
+
       private
 
       def client

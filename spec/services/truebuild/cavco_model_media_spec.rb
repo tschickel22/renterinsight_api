@@ -79,6 +79,27 @@ RSpec.describe Truebuild::CavcoModelMedia do
     expect(wedge.reload.external_ids['cavco_floorplan_id']).to eq('d8')
   end
 
+  it "Westin Porch 28603B: the series name in every file name is not a porch photo" do
+    rooms = %w[exterior_community bedroom_002 livingroom_001 kitchen_003].map do |f|
+      described_class.room_for("https://cdn2.cavco.com/x/26_110wp28603b_westin_porch_#{f}_web_1.jpg", ['Westin Porch', 'Westin Porch'])
+    end
+    expect(rooms).to eq(%w[exterior bedroom living kitchen])
+    expect(described_class.room_for('https://cdn2.cavco.com/x/26_home_porch_001.jpg', ['Westin Porch'])).to eq('exterior')
+  end
+
+  it "takes Cavco's larger copy of each picture only for a source that asks for it" do
+    ashley = variant('Elite', 'Ashley', '28603A')
+    adapter = Catalog::AdapterRegistry.for(source)
+    allow(adapter).to receive(:sharper_picture) { |u| u.sub('.jpg', '_1280_8.jpg') }
+    described_class.refresh!(mfr)
+    expect(ashley.reload.media['photos'].map { |p| p['url'] }).to all(satisfy { |u| !u.include?('1280') })
+    source.update!(config: source.config.merge('sharp_photos' => true))
+    allow(Catalog::AdapterRegistry).to receive(:for).with(source).and_return(adapter)
+    described_class.refresh!(mfr)
+    expect(ashley.reload.media['photos'].map { |p| p['url'] } + ashley.media['floor_plans']).to all(end_with('_1280_8.jpg'))
+    expect(ashley.media['photos'].first['room']).to eq('kitchen')
+  end
+
   it 'keeps what an admin chose for TrueView' do
     ashley = variant('Elite', 'Ashley', '28603A')
     ashley.update_columns(media: { 'trueview_photos' => { 'kitchen' => ['x'] } })

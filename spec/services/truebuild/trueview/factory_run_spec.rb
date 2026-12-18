@@ -61,6 +61,17 @@ RSpec.describe Truebuild::Trueview::FactoryRun do
     expect(estimate[:totals]).to include(models: 3, drawings: 3, outlines: 2, cost_usd: 0.24)
   end
 
+  # 68 of Cavco Phoenix's 85 models have only a floor plan (2026-12-18).
+  it 'Cavco Phoenix: queues the sample house for a model with no photos of its own, as the estimate counts it' do
+    Setting.set('platform', nil, Truebuild::Trueview::PhotoChoice::SAMPLE_EXTERIOR_FACTORIES_SETTING, [topeka.id])
+    Setting.set('platform', nil, Truebuild::Trueview::PhotoChoice::SAME_SERIES_FACTORIES_SETTING, [topeka.id])
+    expect(described_class.estimate([no_photos])[:totals]).to include(drawings: 3)
+    run = described_class.start!([no_photos], budget_usd: 5, scope: { manufacturer_id: mfr.id })
+    TruebuildFactoryRunJob.perform_now(run.id)
+    expect(run.renders.pluck(:source_url).uniq).to eq(["#{Truebuild::Trueview::PhotoChoice::SAMPLE_EXTERIORS['multi']}?factory=#{topeka.id}"])
+    expect(run.renders.count).to eq(3)
+  end
+
   it 'queues each drawing once across factories, behind buyers, outside the daily limit for buyers' do
     ActiveJob::Base.queue_adapter.enqueued_jobs.clear # jobs other specs left in the shared test queue
     ENV['TRUEVIEW_DAILY_LIMIT'] = '0'

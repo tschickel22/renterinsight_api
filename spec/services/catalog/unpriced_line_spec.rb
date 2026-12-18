@@ -122,6 +122,34 @@ RSpec.describe Catalog::UnpricedLine do
     expect(CatalogSwatch.for_finish(manufacturer_id: mfr.id, factory_id: result[:factory].id, surface: 'Gable Accent', value: 'Oatmeal').hex).to eq('#e7e3d7')
   end
 
+  it 'loads the Cavco Phoenix spec as checked in: 85 models with their photos chosen, every finish, and only what can be drawn is drawn' do
+    s3 = instance_double(S3UploadService, bucket_name: 'assets', region: 'us-west-2', s3_client: double(put_object: true))
+    allow(S3UploadService).to receive(:new).and_return(s3)
+    result = described_class.load!(JSON.parse(File.read(Rails.root.join('db/catalog_specs/cavco_phoenix_line.json'))))
+    expect(result).to include(models: 85, options: 121)
+    factory = result[:factory]
+    liberty = CatalogPlanVariant.find_by(model_number: '28604A', series: 'Liberty')
+    expect(liberty).to have_attributes(width_ft: 28, beds: 4, unpriced?: true)
+    expect(CatalogPlanVariant.find_by(model_number: '16441A').baths).to eq(1.5)
+
+    choices = Truebuild::Trueview::Buyer.new(nil, liberty).finish_choices(Truebuild::BuyerCatalog.finish_groups(liberty))
+    drawn = ->(room) { choices.select { |c| Truebuild::Trueview::Buyer.shows_in?(c[:surface], room) }.group_by { |c| c[:surface] }.transform_values(&:size) }
+    # Hardware, solid surface, wall tile, metal panels, trim and wall style are listed, never drawn.
+    expect(drawn.call('kitchen')).to eq('Cabinets' => 6, 'Countertops' => 15, 'Flooring' => 7)
+    expect(drawn.call('bath')).to eq('Cabinets' => 6, 'Countertops' => 15, 'Flooring' => 7)
+    expect(drawn.call('exterior')).to eq('Siding' => 20, 'Gable Accent' => 20, 'Shingles' => 5)
+    # Each finish finds its own sample, though "White" and "White Picket Fence" share a word.
+    choices.reject { |c| c[:surface] =~ /Style|Height|Door/ }.each do |c|
+      swatch = CatalogSwatch.for_finish(manufacturer_id: factory.manufacturer_id, factory_id: factory.id, surface: c[:surface], value: c[:value])
+      expect([swatch&.set_name, swatch&.name]).to eq([c[:surface], c[:value]])
+    end
+
+    # A photo is chosen for every room a model has one of; no room is left for the paid picker.
+    variants = CatalogPlanVariant.joins(:catalog_plan).where(catalog_plans: { factory_id: factory.id }).to_a
+    expect(variants.select { |v| Truebuild::Trueview::PhotoChoice.needs_pick?(v) }).to be_empty
+    expect(variants.count { |v| Truebuild::Trueview::PhotoChoice.own_photos(v).any? }).to eq(17)
+  end
+
   it 'loads models and finishes with no prices, offers them to a dealer without pricing, and links feed homes by name' do
     result = described_class.load!(spec)
     described_class.load!(spec) # again: updates, adds nothing
