@@ -42,6 +42,7 @@ module Truebuild
       end
 
       # kind: 'batch' (a drawing Google returned), 'tint' (a color laid on), 'recolor' (the photo's finish recolored)
+      # 'style' (a paint color laid on a wall style, judged on the styled picture: shown or hidden, WallStyles)
       # or 'recut' (an earlier drawing cut to a new outline: passed or hidden, never drawn again).
       def await!(render, kind:, layer:, image: nil, usage: {})
         attrs = { status: 'running', layer_url: Trueview.store(render, layer[:bytes], layer[:mime], suffix: "#{kind}-layer"),
@@ -84,9 +85,9 @@ module Truebuild
           surface = r.selection.first&.dig('surface')
           value = r.selection.first&.dig('value')
           swatch = CatalogSwatch.find_by(id: Array(r.usage['swatch_ids']).first)
-          { id: r.id, run_id: r.usage['factory_run_id'], kind: r.usage.dig('awaiting_check', 'kind'), photo_url: r.source_url, layer_url: r.layer_url,
+          { id: r.id, run_id: r.usage['factory_run_id'], kind: r.usage.dig('awaiting_check', 'kind'), photo_url: r.usage['check_photo'] || r.source_url, layer_url: r.layer_url,
             surface: surface, value: value, sample_url: swatch&.image_url, hex: swatch&.hex,
-            rubric: rubric(surface, value, swatch, Trueview.pulls_of(r.selection), laid: r.usage.dig('awaiting_check', 'kind') == 'tint',
+            rubric: rubric(surface, value, swatch, Trueview.pulls_of(r.selection), laid: %w[tint style].include?(r.usage.dig('awaiting_check', 'kind')),
                                                                          photo_url: r.source_url) }
         end
       end
@@ -130,7 +131,7 @@ module Truebuild
         kind = render.usage.dig('awaiting_check', 'kind')
         usage = render.usage.except('awaiting_check')
         if %w[tint recolor].include?(kind) then laid_verdict(render, check, usage, kind)
-        elsif kind == 'recut' then recut_verdict(render, check, usage)
+        elsif %w[recut style].include?(kind) then recut_verdict(render, check, usage)
         else drawing_verdict(render, check, usage)
         end
         run = TruebuildFactoryRun.find_by(id: render.usage['factory_run_id'])
@@ -201,12 +202,12 @@ module Truebuild
         return render unless render.status == 'running' && render.usage['awaiting_check'] && render.layer_url.present?
 
         kind = render.usage.dig('awaiting_check', 'kind')
-        source = Trueview.fetch_source(render.source_url)
+        source = Trueview.fetch_source(render.usage['check_photo'] || render.source_url)
         layer = Trueview.fetch_source(render.layer_url)
         verdict = LayerCheck.judge(source[:bytes], layer[:bytes], surface: render.selection.first&.dig('surface'),
                                                                  value: render.selection.first&.dig('value'),
                                                                  pulls: Trueview.pulls_of(render.selection),
-                                                                 laid: %w[tint recolor].include?(kind), **Batch.check_with(render))
+                                                                 laid: %w[tint recolor style].include?(kind), **Batch.check_with(render))
         render.update_columns(cost_usd: (render.cost_usd.to_f + verdict['cost_usd'].to_f).round(4))
         apply!(render, { 'score' => verdict['score'], 'note' => verdict['note'], 'by' => 'api' })
       end

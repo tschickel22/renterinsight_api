@@ -13,10 +13,33 @@ module Truebuild
 
       APPLIANCES = /refrigerator|\brefer\b|fridge|appliance/i
 
+      # A wall style is a name on an order form; what it looks like comes from
+      # the factory's own design center pictures of each (Cavco Phoenix,
+      # exteriors 1A to 2D, 2026-12-18).
+      WALL_STYLE = /wall style/i
+      LAP = 'horizontal lap siding (overlapping boards about 7 inches tall, a thin shadow line under each)'
+      GROOVED = 'smooth panel siding with thin vertical grooves about 8 inches apart, running the full height'
+      WALL_STYLES = [
+        [/batten.*lap/i, "board and batten (flat panels with raised vertical battens about 16 inches apart) on the upper walls and #{LAP} on " \
+                         'the lower third, with a narrow flat horizontal trim board between them at about window sill height'],
+        [/hardboard.*lap/i, "#{GROOVED.sub(', running the full height', '')} on the upper walls and #{LAP} on the lower third, with a narrow flat " \
+                            'horizontal trim board between them at about window sill height'],
+        [/lap/i, "#{LAP} on every wall from top to bottom, with no vertical grooves or battens left"],
+        [/hardboard/i, "#{GROOVED}, with no horizontal lap boards left"]
+      ].freeze
+      METAL = 'a standing seam metal roof: smooth metal panels with thin raised ribs about 12 inches apart running straight from ' \
+              'the ridge down to the eave, no shingle courses'
+
+      def wall_style(surface, value)
+        surface.to_s.match?(WALL_STYLE) ? WALL_STYLES.find { |re, _| value.to_s.match?(re) }&.last : nil
+      end
+
       # => "a stainless steel side-by-side refrigerator (two tall doors) with an
       # ice and water dispenser on the door", or nil when the name says nothing
       # about looks or the surface is not an appliance.
       def describe(surface, value)
+        return METAL if Surfaces.metal_roof?(surface)
+        return wall_style(surface, value) if surface.to_s.match?(WALL_STYLE)
         return nil unless surface.to_s.match?(APPLIANCES)
 
         text = value.to_s
@@ -38,6 +61,7 @@ module Truebuild
       # on two factories were held back and the larger model fixed 5 of 63
       # on a redraw: it keeps the doors of the photo's own refrigerator.
       def checked(surface, value)
+        return describe(surface, value) if Surfaces.metal_roof?(surface) || surface.to_s.match?(WALL_STYLE)
         return nil unless surface.to_s.match?(APPLIANCES)
 
         look = finish(value.to_s) or return nil

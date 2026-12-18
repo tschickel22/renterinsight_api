@@ -140,6 +140,11 @@ module Truebuild
          'shakes or scallops), leave that out: it is an accent. Leave out only the accent itself: lap siding in the ' \
          'main color below, above or beside it, on the same wall section, is main siding and goes in. Not trim, ' \
          'windows, doors, roof, skirting, porch or neighboring houses'],
+        # Not outlined itself: the siding's and the accent's outlines joined (WallStyles).
+        ['wall style', /wall style/i,
+         "the main house's exterior walls, every section of them: the main siding and any accent band, bay or gable in another " \
+         'color. Only the pattern of the walls changes (grooved panels, lap boards, battens); each section keeps its own color. ' \
+         'Not trim, windows, doors, roof, skirting or porch'],
         ['shutters', /shutter/i, 'the window shutters on the main house'],
         ['shingles', /shingle|roof/i,
          "only the sloped roof planes of the main house that are covered in asphalt shingles, above the gutters and eaves. " \
@@ -180,10 +185,20 @@ module Truebuild
         surface.to_s.match?(HARDWARE)
       end
 
+      # A metal roof is drawn inside the shingles' outline (the same roof),
+      # but asked for and checked as metal: the shingles' words say asphalt.
+      METAL_ROOF = /metal roof/i
+      METAL_ROOF_TEXT = 'the sloped roof planes of the main house, above the gutters and eaves, now in standing seam metal ' \
+                        'panels: no shingle courses may be left. The gable wall under the roof peak, trim, fascia and gutters ' \
+                        'are not roof'
+
+      def metal_roof?(surface) = surface.to_s.match?(METAL_ROOF)
+
       # What a finish's surface covers in a photo, in words. photo_url: the
       # photo it is drawn on, so a line's own words for the surface are used.
       def describe(surface, photo_url = nil)
         return HARDWARE_TEXT if surface.to_s.match?(HARDWARE)
+        return METAL_ROOF_TEXT if metal_roof?(surface)
 
         key = category(surface) or return nil
         description(key, photo_url)
@@ -219,6 +234,8 @@ module Truebuild
       # change-based cut).
       def mask_for(source_url, source_bytes, surface)
         key = category(surface) or return nil
+        return WallStyles.mask_for(source_url, source_bytes) if key == WallStyles::KEY
+
         found = TruebuildSurfaceMask.find_by(source_url: source_url, surface: key, version: VERSION)
         return found if found && !retry_due?(found)
         return found if found && found.status == 'failed' && !claim(found)
@@ -502,7 +519,9 @@ module Truebuild
 
       # Surfaces that share pixels: an appliance package changes the
       # refrigerator too.
-      SHARED = { 'refrigerator' => ['appliances'], 'appliances' => ['refrigerator'] }.freeze
+      # A wall style is the walls, body and accent both (WallStyles).
+      SHARED = { 'refrigerator' => ['appliances'], 'appliances' => ['refrigerator'],
+                 'wall style' => ['siding', 'gable cladding'] }.freeze
 
       # Where two surfaces meet, the edge belongs to the one earlier here,
       # whichever was outlined first. First come had Aspire 082's cabinets

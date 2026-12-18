@@ -26,7 +26,7 @@ module Truebuild
         # Batten Siding" it was outlined as the main siding, and on run 46
         # (2026-12-13) every one of its 30 colors painted the lap siding; set
         # as "Gable Board and Batten" it is outlined as the gable cladding.
-        'exterior' => /siding|shutter|shingle|corner post|shake|gable/i
+        'exterior' => /siding|shutter|shingle|corner post|shake|gable|wall style|metal roof/i
       }.freeze
       # A set named for the other room is not drawn here. Clayton Lewistown's
       # Gem decor (2026-12-12) picks the kitchen cabinets, countertops and
@@ -123,6 +123,11 @@ module Truebuild
         by_photo = Hash.new { |h, k| h[k] = {} }
         rows.each do |r|
           options = r.selection.map { |f| ids[[f['surface'].to_s.downcase, f['value'].to_s.downcase]].uniq }
+          # A paint color laid on a wall style (WallStyles), color first.
+          if WallStyles.style_of(r.selection)
+            options.first.product(options.last).each { |c, s| by_photo[r.source_url]["#{c}+#{s}"] = r.layer_url }
+            next
+          end
           cabs, pulls = options.partition { |list| list.any? { |id| surfaces[id] == 'cabinets' } }
           next unless cabs.size == 1 && pulls.size == 1 && pulls.first.any? { |id| surfaces[id] == 'hardware' }
 

@@ -51,6 +51,7 @@ module Truebuild
         groups = rows.group_by { |r| [r.source_url, Surfaces.category(r.selection.first&.dig('surface'))] }
         found = groups.filter_map do |(photo, key), rs|
           held = rs.select { |r| r.status == 'rejected' }
+          next if key == WallStyles::KEY # its outline is joined from two others, never painted
           next if key.nil? || held.size < MIN_HELD || held.size < rs.size * MIN_SHARE
 
           mask = TruebuildSurfaceMask.find_by(source_url: photo, surface: key, version: Surfaces::VERSION)
