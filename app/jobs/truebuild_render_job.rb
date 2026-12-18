@@ -9,8 +9,11 @@ class TruebuildRenderJob < ApplicationJob
   # Under way at once, they wait together: at one at a time the 242 drawings
   # of Clayton's Epic took about four hours (2026-12-17). Each waiting
   # drawing holds its photo and the model's answer as bytes, a few MB.
+  # Four at once (2026-12-17 23:08) had Render kill the whole jobs container
+  # three times in 20 minutes: one drawing alone swings it between about 700
+  # and 1,950 MB, and four together left no room. So two.
   # TRUEVIEW_DRAW_IN_FLIGHT overrides.
-  DRAW_CONCURRENCY = Integer(ENV.fetch('TRUEVIEW_DRAW_IN_FLIGHT') { ENV['SOLID_QUEUE_IN_PUMA'].present? ? 1 : 4 })
+  DRAW_CONCURRENCY = Integer(ENV.fetch('TRUEVIEW_DRAW_IN_FLIGHT') { ENV['SOLID_QUEUE_IN_PUMA'].present? ? 1 : 2 })
 
   # Others wait their turn (blocked, not dropped). The semaphore lapses after
   # duration in case a worker dies holding it; a drawing takes about a minute.
