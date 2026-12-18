@@ -63,6 +63,12 @@ module Truebuild
         # and was outlined, drawn and checked as the vanity cabinets (Epic,
         # 2026-12-17: every countertop came back unchanged and one painted
         # the cabinets instead). 111 drawings on production carried it.
+        # Two tone pieces (Clayton Epic, 2026-12-17): outlines kept sweeping in
+        # whatever stood near the cabinets in another finish. Voyage and DeSoto
+        # took their green island and green back lowers with the wood uppers,
+        # DeSoto the wood post beside its pantry, and baths the wood mirror
+        # frames and a white tub front. Each was named in a turned down
+        # outline's note or a drawing that painted it, so each is named here.
         # Clayton Buckeye (2026-12-17): 7 of its kitchens' outlines stopped
         # short of the crown, a side panel or the refrigerator surround, so a
         # clean white drawing was cut with the old oak or green showing there.
@@ -72,7 +78,10 @@ module Truebuild
          'cabinets (finished to match them), the side panels of every cabinet out to their edges, the panels and cabinets ' \
          'around and above a refrigerator, the toe kick, an island base (unless it is a different finish from the other cabinets, ' \
          'a two tone kitchen, where it keeps its own finish) and any vanity, down to the underside of the countertop, and ' \
-         'in a bath the panel along the front of the tub where it is finished like the vanity. Not ' \
+         'in a bath the panel along the front of the tub where it is finished like the vanity. In a two tone kitchen ' \
+         'take only the cabinets in the main finish: lower cabinets or an island painted another color (green, navy, ' \
+         'black) keep their own finish and stay out. Not open shelves, mirror frames, wood posts, beams or door and ' \
+         'window trim, even in the same wood, and not a tub front that is white or fiberglass. Not ' \
          'the crown molding where the walls meet the ceiling away from the cabinets. Not the countertop or its front edge (the band of countertop material facing the camera above ' \
          'the doors), appliances, sinks, stools, chairs or the floor'],
         # A refrigerator option on a photo with no refrigerator is skipped
