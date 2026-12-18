@@ -241,8 +241,7 @@ module Websites
       company = @website.try(:company)
       return nil if company.nil?
 
-      company.vehicles
-             .where(is_deleted: [false, nil], status: HomeUrl::SERVABLE_STATUSES)
+      HomeUrl.servable_homes(company)
              .order(updated_at: :desc)
              .limit(20)
              .each do |vehicle|

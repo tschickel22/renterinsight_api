@@ -262,11 +262,7 @@ module Websites
     # advertise a home the site would refuse to show.
     def servable_homes
       @servable_homes ||= begin
-        company.nil? ? [] : company.vehicles
-                                   .where(is_deleted: [false, nil], status: HomeUrl::SERVABLE_STATUSES)
-                                   .order(updated_at: :desc)
-                                   .limit(MAX_LISTED)
-                                   .to_a
+        HomeUrl.servable_homes(company).order(updated_at: :desc).limit(MAX_LISTED).to_a
       end
     rescue StandardError
       @servable_homes = []

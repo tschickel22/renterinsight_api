@@ -30,7 +30,19 @@ module Websites
     # the id stays visible in a browser's address bar.
     MAX_WORDS_LENGTH = 60
 
+    # Industries that sell no homes. Our own marketing site listed 165 test
+    # homes from a catalog import in its sitemap, and crawlers read every one
+    # of them several times a day (2026-12-18).
+    INDUSTRIES_WITHOUT_HOMES = %w[saas].freeze
+
     module_function
+
+    # The homes that have a page on this company's sites.
+    def servable_homes(company)
+      return Vehicle.none if company.nil? || INDUSTRIES_WITHOUT_HOMES.include?(company.industry.to_s)
+
+      company.vehicles.where(is_deleted: [false, nil], status: SERVABLE_STATUSES)
+    end
 
     def path_for(vehicle)
       return nil if vehicle&.id.blank?

@@ -193,10 +193,7 @@ module Public
     end
 
     def servable_homes
-      return [] if @website.company.nil?
-
-      @website.company.vehicles
-              .where(is_deleted: [false, nil], status: Websites::HomeUrl::SERVABLE_STATUSES)
+      Websites::HomeUrl.servable_homes(@website.company)
               .order(updated_at: :desc)
               .limit(SITEMAP_HOME_LIMIT)
     rescue StandardError => e
@@ -651,9 +648,7 @@ module Public
       id = Websites::HomeUrl.vehicle_id_from(normalized_path) || params[:vehicle].presence
       return nil if id.blank?
 
-      @website.company.vehicles
-              .where(is_deleted: [false, nil], status: Websites::HomeUrl::SERVABLE_STATUSES)
-              .find_by(id: id)
+      Websites::HomeUrl.servable_homes(@website.company).find_by(id: id)
     rescue StandardError
       nil
     end
