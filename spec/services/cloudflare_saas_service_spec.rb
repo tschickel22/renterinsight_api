@@ -25,6 +25,25 @@ RSpec.describe CloudflareSaasService do
     expect(described_class.base_uri).to eq('https://api.cloudflare.com/client/v4')
   end
 
+  describe '#purge_hosts' do
+    before { configure! }
+
+    it 'clears whole hostnames in our zone' do
+      ok = double(success?: true, body: { success: true }.to_json)
+      expect(described_class).to receive(:post)
+        .with('/zones/zone123/purge_cache', hash_including(body: { hosts: ['a.test'] }.to_json)).and_return(ok)
+
+      expect(described_class.new.purge_hosts(['A.test', '', 'a.test'])).to be(true)
+    end
+
+    it 'raises when the token may not clear pages' do
+      refused = double(success?: false, body: { success: false, errors: [{ message: 'Authentication error' }] }.to_json)
+      allow(described_class).to receive(:post).and_return(refused)
+
+      expect { described_class.new.purge_hosts(['a.test']) }.to raise_error(CloudflareSaasService::CloudflareError)
+    end
+  end
+
   describe '.configured?' do
     it 'is false when nothing is set' do
       %w[CLOUDFLARE_ZONE_ID CLOUDFLARE_API_TOKEN CLOUDFLARE_CUSTOM_HOSTNAME_FALLBACK_ORIGIN]

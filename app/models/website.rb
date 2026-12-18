@@ -72,6 +72,11 @@ class Website < ApplicationRecord
     nil
   end
 
+  # Every hostname visitors may reach this site on.
+  def served_hosts
+    [platform_host, *company_domains.select(&:web_enabled?).map(&:hostname)].compact_blank.uniq
+  end
+
   # Enums - Rails 8 syntax (only status for Phase 1, others can be added later with prefixes)
   enum :status, { draft: 0, published: 1, unpublished: 2 }, default: :draft
 
@@ -178,6 +183,8 @@ class Website < ApplicationRecord
   # after_commit, not after_save: enqueueing inside the transaction races the
   # worker, which can read the row before the commit lands.
   after_commit :sync_subdomain_worker_route, on: %i[create update]
+  # Publish stamps published_at every time, so publishing again clears it too.
+  after_commit :clear_stored_pages, on: :update, if: -> { saved_change_to_published_at? || saved_change_to_status? }
   
   # Scopes
   scope :active, -> { where(is_deleted: [false, nil]) }
@@ -264,6 +271,13 @@ class Website < ApplicationRecord
   rescue StandardError => e
     # Never let route bookkeeping fail a save the user asked for.
     Rails.logger.warn("[Website] could not enqueue subdomain route sync for #{id}: #{e.message}")
+  end
+
+  # Never allowed to break a publish: the stored pages run out by themselves.
+  def clear_stored_pages
+    WebsiteCachePurgeJob.perform_later(id)
+  rescue StandardError => e
+    Rails.logger.warn("[Website] could not enqueue clearing stored pages for #{id}: #{e.message}")
   end
 
   # The host the PREVIOUS subdomain served on, so a rename unbinds the old one.
