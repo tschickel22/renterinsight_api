@@ -42,6 +42,19 @@ RSpec.describe Truebuild::Trueview::SessionChecks do
     expect(tinted).to include('Do not judge its hue')
   end
 
+  # 16 tints turned down for a hue the pixels did not have (2026-12-18).
+  it 'Cavco Phoenix run 79: says what color a tint measured, so greige beside pink light is not called green' do
+    greige = Vips::Image.black(20, 10).new_from_image([ 173, 170, 160, 255 ]).cast(:uchar)
+    part = greige.draw_rect([ 0, 0, 0, 0 ], 0, 0, 10, 10, fill: true).copy(interpretation: :srgb).pngsave_buffer
+    swatch = CatalogSwatch.new(hex: '#bab6ab', image_url: 'https://b/s.jpg')
+    allow(CatalogSwatch).to receive(:find_by).and_return(swatch)
+    r = row('Reclaimed Wood')
+    described_class.await!(r, kind: 'tint', layer: { bytes: part, mime: 'image/png', coverage: 0.5 })
+    expect(described_class.pending(run).sole[:rubric]).to include('averages #adaaa0 and the sample is #bab6ab', 'Do not judge its hue')
+    drawn = row('Reclaimed Wood').tap { |x| described_class.await!(x, kind: 'batch', layer: { bytes: part, mime: 'image/png', coverage: 0.5 }) }
+    expect(described_class.pending(run).find { |i| i[:id] == drawn.id }[:rubric]).not_to include('averages')
+  end
+
   it 'passes, draws again, or holds back as the API verdict would' do
     passed = row.tap { |r| described_class.await!(r, kind: 'batch', layer: layer) }
     again = row.tap { |r| described_class.await!(r, kind: 'batch', layer: layer) }
