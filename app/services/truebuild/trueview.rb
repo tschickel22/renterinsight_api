@@ -312,6 +312,11 @@ module Truebuild
       value = render.selection.first&.dig('value')
       layer = Layer.build(source[:bytes], drawn[:bytes], mask: mask_image(mask), blocked: blocked_image(mask, source[:bytes]))
       pulls = pulls_of(render.selection)
+      # On a run whose checks a Claude Code session gives, a recut waits for
+      # the session too. Clayton Epic's run 71 (2026-12-17) sent all 9 of its
+      # recuts to the API while the session checked every other drawing.
+      return SessionChecks.await!(render, kind: 'recut', layer: layer) if redraw && SessionChecks.recut?(render)
+
       verdict = LayerCheck.judge(source[:bytes], layer[:bytes], surface: surface, value: value, pulls: pulls, **check_with)
       spent = verdict['cost_usd'].to_f
       drawn, layer, verdict, touched = Touchup.settle(source[:bytes], drawn, layer, verdict, mask, check_with, surface: surface, value: value, pulls: pulls,

@@ -50,6 +50,27 @@ RSpec.describe 'TrueView session checks on a run drawn right away' do
     expect(checks.pending(run).map { |x| x[:id] }).to eq([r.id])
   end
 
+  it "Clayton's Epic run 71: a recut waits for the session instead of the API, and a failed one is hidden, not drawn again" do
+    r = row('recut_from' => 1)
+    r.update_columns(status: 'queued', image_url: 'https://b/old.png')
+    allow(Truebuild::Trueview).to receive(:fetch_source).and_return({ bytes: 'd', mime: 'image/png' })
+    allow(Truebuild::Trueview).to receive(:reframed_by).and_return(0)
+    allow(Truebuild::Trueview).to receive(:source_aspect).and_return(1.5)
+    allow(Truebuild::Trueview::Layer).to receive(:build).and_return(layer)
+    expect(Truebuild::Trueview::LayerCheck).not_to receive(:judge)
+    Truebuild::Trueview.recut!(r, { bytes: 's', mime: 'image/jpeg' })
+    expect(r.reload.usage.dig('awaiting_check', 'kind')).to eq('recut')
+
+    expect { checks.apply!(r, 'score' => 2, 'note' => 'Painted the mirror frame.') }.not_to have_enqueued_job(TruebuildRenderJob)
+    expect(r.reload).to have_attributes(status: 'rejected', error: 'Hidden: Painted the mirror frame.')
+    expect(r.usage['check']).to include('by' => 'session', 'score' => 2)
+  end
+
+  it "a recut of a finished run's drawing is still checked by the API: nothing would hand it over if no session came" do
+    run.update!(status: 'finished')
+    expect(checks.recut?(row('recut_from' => 1))).to be(false)
+  end
+
   it 'a drawing waiting on a verdict is not taken for lost and drawn again (paid twice)' do
     r = row.tap { |x| checks.await!(x, kind: 'drawing', layer: layer, image: { bytes: 'i', mime: 'image/png' }) }
     r.update_columns(updated_at: 2.hours.ago)
