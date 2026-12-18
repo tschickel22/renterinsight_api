@@ -51,6 +51,32 @@ RSpec.describe Truebuild::Trueview::OutlineReview do
     expect(never.reload.status).to eq('superseded') # never drawn: given back for a factory run to draw
   end
 
+  # Clayton's Epic Voyage kitchen (2026-12-17): the outliner found only
+  # patches of the cabinets three times, so they were outlined by hand.
+  it "Clayton's Epic Voyage kitchen: cabinets the outliner never found are outlined by hand, the fridge left out" do
+    drawn = skipped('Eastern White')
+    result = described_class.apply!(mask, 'action' => 'draw', 'by' => 'session',
+                                          'parts' => [[[0.5, 0], [1, 0], [1, 1], [0.5, 1]]],
+                                          'holes' => [[[0.5, 0], [0.75, 0], [0.75, 1], [0.5, 1]]])
+    expect(result).to start_with('outlined by hand (0.25)')
+    expect(mask.reload).to have_attributes(mask_url: 'https://b/hand.png', error: nil)
+    expect(mask.usage).to include('hand_made', 'hand_fixed', 'auto_mask_url' => 'https://b/auto.png')
+    expect(mask.usage.dig('review', 'action')).to eq('draw')
+    expect(Truebuild::Trueview::Surfaces.by_hand?(mask)).to be(true)
+    expect(drawn.reload.status).to eq('queued')
+  end
+
+  it 'fills a slanted polygon by its edges, not its box, and refuses an empty hand outline' do
+    image = described_class.fill_polygons(100, 50, [[[0, 0], [1, 0], [0, 1]]], 255)
+    expect(image.avg / 255.0).to be_within(0.02).of(0.5)
+    expect(image.getpoint(90, 45).first).to eq(0)
+    expect(image.getpoint(5, 5).first).to eq(255)
+
+    expect { described_class.apply!(mask, 'action' => 'draw', 'parts' => []) }.to raise_error(ArgumentError, /parts/)
+    expect { described_class.apply!(mask, 'action' => 'draw', 'parts' => [[[0, 0], [1, 0], [1, 1]]], 'cuts' => [[0, 0, 1, 1]]) }
+      .to raise_error(ArgumentError, /cover part/)
+  end
+
   # Northern Mobile Homes (2026-12-16): 111 outlines accepted or redone in
   # review, and 713 drawings behind them stayed "Not in this photo", because
   # a factory run never offers a skipped drawing again.

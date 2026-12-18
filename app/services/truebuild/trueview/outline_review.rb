@@ -14,13 +14,16 @@ module Truebuild
     #           share of the photo's width or height)
     #   retry   outline once more, told this note (paid)
     #   none    nothing worth drawing (a sliver of vanity through a door)
+    #   draw    outlined by hand: 'parts' are polygons, each a list of
+    #           [x, y] points as shares of the photo, and 'cuts' (boxes, as
+    #           above) or polygons in 'holes' are taken back out of them
     # apply! records it; an accepted or cut outline then has its drawings cut
     # again (free) where there were any, and is left alone by the automatic
     # redo (Surfaces.by_hand?).
     module OutlineReview
       module_function
 
-      ACTIONS = %w[accept cut retry none].freeze
+      ACTIONS = %w[accept cut retry none draw].freeze
 
       def waiting
         TruebuildSurfaceMask.where(version: Surfaces::VERSION, status: 'done', coverage: 0).order(:id).select do |m|
@@ -57,19 +60,23 @@ module Truebuild
 
           "outlined again: passed; #{release_skipped(fresh)} drawings waiting for a factory run"
         else
-          image = outline(mask)
-          image = cut(image, Array(verdict['cuts'])) if action == 'cut'
+          made = %w[cut draw].include?(action)
+          image = action == 'draw' ? drawn(mask, verdict) : outline(mask)
+          image = cut(image, Array(verdict['cuts'])) if made
+          raise ArgumentError, 'a hand outline must cover part of the photo' if action == 'draw' && image.avg.zero?
+
           coverage = (image.avg / 255.0).round(4)
           url = mask.mask_url
-          if action == 'cut'
+          if made
             url = Trueview.store_bytes(image.pngsave_buffer(compression: 9), 'image/png',
                                        Surfaces.mask_key(mask.source_url, mask.surface).sub(/\.png\z/, "-hand-#{mask.id}.png"))
           end
+          tags = made ? { 'hand_made' => review['at'], 'hand_fixed' => review['at'] } : { 'hand_accepted' => review['at'] }
           mask.update!(mask_url: url, coverage: coverage, error: nil,
-                       usage: mask.usage.merge('review' => review, (action == 'cut' ? 'hand_made' : 'hand_accepted') => review['at'],
-                                               'auto_mask_url' => mask.mask_url))
+                       usage: mask.usage.merge('review' => review, 'auto_mask_url' => mask.mask_url).merge(tags))
           recut = cut_again(mask)
-          "#{action == 'cut' ? 'cut and accepted' : 'accepted'} (#{coverage}); #{recut} drawings cut again, " \
+          done = { 'cut' => 'cut and accepted', 'draw' => 'outlined by hand' }.fetch(action, 'accepted')
+          "#{done} (#{coverage}); #{recut} drawings cut again, " \
             "#{release_skipped(mask)} waiting for a factory run"
         end
       end
@@ -95,6 +102,53 @@ module Truebuild
         img = img.extract_band(0) if img.bands > 1
         img = img.resize(photo.width.to_f / img.width, vscale: photo.height.to_f / img.height, kernel: :nearest) if img.width != photo.width
         (img > 127).ifthenelse(255, 0).cast(:uchar)
+      end
+
+      # An outline drawn by hand, the photo's size: the outliner never found
+      # the whole of these, and retries only moved its patches about (Clayton
+      # Epic, 2026-12-17: Voyage's and DeSoto's kitchen cabinets, DeSoto's
+      # vanity, Crockett's siding and Lewis's stone panel behind the hood,
+      # each turned down three times). Accept and cut can only keep or take
+      # away from what the outliner made; these were outlined from nothing.
+      def drawn(mask, verdict)
+        photo = Vips::Image.new_from_buffer(Trueview.fetch_source(mask.source_url)[:bytes], '')
+        parts = Array(verdict['parts'])
+        raise ArgumentError, 'draw needs parts: polygons of [x, y] shares' if parts.empty?
+
+        image = fill_polygons(photo.width, photo.height, parts, 255)
+        holes = Array(verdict['holes'])
+        holes.empty? ? image : fill_polygons(photo.width, photo.height, holes, 0, image)
+      end
+
+      # Each polygon filled row by row (even-odd), its points shares of the
+      # width and height.
+      def fill_polygons(width, height, polygons, ink, base = nil)
+        base ||= Vips::Image.black(width, height).cast(:uchar)
+        base.mutate do |img|
+          polygons.each do |poly|
+            pts = poly.map { |x, y| [x.to_f * width, y.to_f * height] }
+            next if pts.size < 3
+
+            ys = pts.map(&:last)
+            (ys.min.floor.clamp(0, height - 1)..ys.max.ceil.clamp(0, height - 1)).each do |row|
+              yc = row + 0.5
+              xs = []
+              pts.each_with_index do |(x0, y0), i|
+                x1, y1 = pts[(i + 1) % pts.size]
+                next if (y0 <= yc) == (y1 <= yc)
+
+                xs << x0 + ((yc - y0) * (x1 - x0) / (y1 - y0))
+              end
+              xs.sort.each_slice(2) do |a, b|
+                next unless b
+
+                left = a.round.clamp(0, width)
+                right = b.round.clamp(0, width)
+                img.draw_rect!(ink, left, row, right - left, 1, fill: true) if right > left
+              end
+            end
+          end
+        end
       end
 
       def cut(image, boxes)

@@ -323,6 +323,13 @@ RSpec.describe Truebuild::Trueview::Surfaces do
     end
 
 
+    it "Clayton's Epic Voyage and DeSoto kitchens: two tone lowers, posts, shelves and mirror frames stay out of the cabinets" do
+      words = described_class.describe('Kitchen Cabinets')
+      expect(words).to include('take only the cabinets in the main finish', 'lower cabinets or an island painted another color')
+      expect(words).to include('Not open shelves, mirror frames, wood posts', 'not a tub front that is white or fiberglass')
+      expect(words).to include('two tone kitchen, where it keeps its own finish')
+    end
+
     it 'checks pulls as hardware, with the doors keeping their finish' do
       expect(described_class.describe('Cabinet pulls')).to include('pulls and knobs')
       expect(described_class.describe('Cabinets')).to include('cabinet doors, drawer fronts')
