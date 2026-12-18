@@ -36,11 +36,17 @@ articles:
          - **Existing Account**: when the household already has an account, type part of its name, email or phone and pick it from the list.
       3. For a new account, check the **Account details**: email, phone and address, filled in from the lead. Change anything that should be different on the account. The lead itself is not changed. An existing account keeps its own details, and any that are empty are filled in from the lead.
       4. Leave **Create a Contact from this lead** ticked to add the person to the account.
-      5. Check the **Buyers**. The lead's person is the **Buyer** and the lead's second person (if there is one) is the **Co-Buyer**. Fix a name, email or phone here, add a Co-Buyer with **Add a co-buyer**, or click **Remove** if there is none.
+      5. Check the **Buyers**. The lead's person is the **Buyer** and the lead's second person (if there is one) is the **Co-Buyer**. Fix a name, email or phone here, add people with **Add a co-buyer** (see below), or click **Remove** if there is none.
       6. Tick **Create a Deal now** to start the sale in the same step, then set the deal name, stage and expected close date.
       7. Click **Convert to Account** (or **Convert and Join Account** for an existing one). You land on the account.
 
       The Buyer and Co-Buyer become contacts on the account. With a deal, they are also the deal's Buyer and Co-Buyer, so their names go on the Deal Sheet and agreements. See [People on a deal](deal-people).
+
+      ### Adding a spouse or other co-buyers
+      Click **Add a co-buyer**. The search opens on the lead's last name and looks through your open leads and your contacts, so a spouse who filled in their own form is easy to find. Pick them, or click **Type in someone new**.
+      - **They have their own lead**: it is converted at the same time, onto the same account, with its notes, activities and tags.
+      - **They are already a contact on an account**: this lead joins that account.
+      - Add as many people as are buying. The first is the deal's Co-Buyer and the rest are Co-Buyers after them.
 
       ### When the account name is already in use
       Two different families can share a name, so {{brand}} asks before it joins anything. If an account you can see already has that name, the window lists it with its city and number of contacts, and you choose:
@@ -194,6 +200,13 @@ articles:
       4. Click **Create Account and Deal** (or **Create Account**).
 
       The contact becomes the account's primary contact, and the deal opens on the **Deals** tab with them as the Buyer. If an account already has that name, you are asked to open it or to create a new account with the same name.
+
+      ### Adding a contact to an account you already have
+      1. On the contact's page, click **Add Account**, then **Existing Account**.
+      2. Type part of the account's name, email or phone and pick it.
+      3. Click **Add to Account**.
+
+      When you edit a contact, the **Account** box searches all your accounts the same way.
 
       ### On a deal
       A contact's role on a deal (Buyer, Co-Buyer, Co-Signer or Guarantor) belongs to that deal, so the same person can co-sign one deal and buy on the next. Set it on the deal's **Buyers** card. See [People on a deal](deal-people).

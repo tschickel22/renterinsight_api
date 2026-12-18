@@ -513,11 +513,19 @@ articles:
       - A sign-in lasts 7 days.
       - If the same email is on an active vendor at more than one company, one sign-in shows the work from all of them.
 
-      ## Texts need recorded consent
+      ## Text and email consent
 
-      Contractors get notices by email. They are texted only once consent is on file under **Text Message Notifications** on the vendor. Recording it needs a phone number and an answer to **How did this contractor agree to receive texts?** The note, the time and who recorded it are kept.
+      - **Add Vendor** asks for both. You can also record them later on the vendor, on the **Text and Email Consent** card.
+      - **Texts** go out only once consent is on file. Recording it needs a phone number and how they agreed. The note, the time and who recorded it are kept.
+      - **Emails** about their work go out unless you click **Turn off emails** on that card. Sign-in codes they ask for are still sent. A vendor contact ticked to get project emails is emailed instead of the vendor's own address.
+
+      ## Seeing what a vendor is working on
+
+      The vendor's **Assignments** tab lists their projects, with how many of their tasks are done. Expand a project to see the tasks. Click a project or a task to open it. Service tickets are listed on their own.
 
       ## When you give them work
+
+      A project, a phase, or a template can name several contractors. The first is the lead, and each of them gets every task that has not started. A task you gave to someone else stays with them.
 
       Project task assignments wait 10 minutes, so several made at once arrive in one email. A service ticket assignment is sent right away.
 

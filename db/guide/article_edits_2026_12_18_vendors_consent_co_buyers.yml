@@ -1,0 +1,124 @@
+# Help text for several vendors on a project, consent on users and vendors,
+# co-buyers found by search, adding a contact to an existing account, and videos
+# (2026-12-18). Applied by migration 20261218235000 to the live articles and to
+# the source files in db/guide. Each edit is an exact replacement. It is skipped
+# when its old text is gone or its new text is already there.
+
+- slug: managing-leads
+  old: |-
+    - Convert the lead to a contact or deal
+  new: |-
+    - Convert the lead into an account, with a deal if you want one. A spouse who came in as their own lead can be added in the same step. See [Converting a Lead to a Customer](lead-conversion)
+
+- slug: lead-conversion
+  old: |-
+    Fix a name, email or phone here, add a Co-Buyer with **Add a co-buyer**, or click **Remove** if there is none.
+  new: |-
+    Fix a name, email or phone here, add people with **Add a co-buyer** (see below), or click **Remove** if there is none.
+
+- slug: lead-conversion
+  old: |-
+    ### When the account name is already in use
+  new: |-
+    ### Adding a spouse or other co-buyers
+    Click **Add a co-buyer**. The search opens on the lead's last name and looks through your open leads and your contacts, so a spouse who filled in their own form is easy to find. Pick them, or click **Type in someone new**.
+    - **They have their own lead**: it is converted at the same time, onto the same account, with its notes, activities and tags.
+    - **They are already a contact on an account**: this lead joins that account.
+    - Add as many people as are buying. The first is the deal's Co-Buyer and the rest are Co-Buyers after them.
+
+    ### When the account name is already in use
+
+- slug: deal-people
+  old: |-
+    The convert window shows who they will be and lets you fix their names first.
+  new: |-
+    The convert window shows who they will be and lets you fix their names first. You can add more Co-Buyers there too, including a spouse who has their own lead. See [Converting a Lead to a Customer](lead-conversion).
+
+- slug: managing-contacts
+  old: |-
+    ### On a deal
+  new: |-
+    ### Adding a contact to an account you already have
+    1. On the contact's page, click **Add Account**, then **Existing Account**.
+    2. Type part of the account's name, email or phone and pick it.
+    3. Click **Add to Account**.
+
+    When you edit a contact, the **Account** box searches all your accounts the same way.
+
+    ### On a deal
+
+- slug: how-it-works-contacts
+  old: |-
+    **Add Account** on the contact's page makes an account from the contact and links them to it:
+  new: |-
+    **Add Account** on the contact's page puts them on an account you already have (**Existing Account**, found by search), or makes a new one from the contact and links them to it:
+
+- slug: how-it-works-users-invitations
+  old: |-
+    - An invitation link works for 7 days.
+  new: |-
+    - **Text and email consent** on **Add User** records whether they agreed to alerts by text and by email. A box left unticked holds back those alerts. Invitations, sign-in codes and password resets always go out. An invitation can only be sent by text once the text box is ticked.
+    - Change either answer later in **Edit User**. For someone who was never asked, alerts go out as usual until an answer is recorded. **Add Several** does not ask, so record it there afterwards.
+    - An invitation link works for 7 days.
+
+- slug: project-templates-setup
+  old: |-
+    - **Default contractor** and **Default employee** on the template cover the whole project.
+    - The same two fields on a phase, or on a task, override the template for that phase or task.
+  new: |-
+    - **Default contractors** and **Default employee** on the template cover the whole project. Pick as many contractors as work on it; the first one is the lead.
+    - The same two fields on a phase, or on a task, override the template for that phase or task.
+
+- slug: project-templates-setup
+  old: |-
+    If a default contractor or employee is no longer active, that item is left unassigned and the project shows a banner listing what still needs an owner.
+  new: |-
+    With several contractors, each of them gets the task. If a default contractor or employee is no longer active, the item is not given to them and the project shows a banner listing it. Any other contractors on it still get the work.
+
+- slug: projects-overview
+  old: |-
+    5. **Documents**: files and photos, by phase.
+  new: |-
+    5. **Documents**: files, photos and videos, by phase. Videos can be up to 250 MB and other files up to 25 MB.
+
+- slug: projects-overview
+  old: |-
+    They work from the Contractor Portal, where they see their tasks, bid on work and send invoices.
+  new: |-
+    They work from the Contractor Portal, where they see their tasks, bid on work and send invoices. A project or a phase can have several. Each gets the tasks that have not started, and the first one you pick is the lead.
+
+- slug: contractor-portal-for-contractors
+  old: |-
+    how many work days it takes (Monday to Friday) and notes, and see the finish date.
+  new: |-
+    how many work days it takes (Monday to Friday, 3 unless your dates say otherwise) and notes, and see the finish date.
+
+- slug: contractor-portal-for-contractors
+  old: |-
+    They then update the status, add notes and photos, and click **Submit for Review** when the work is done.
+  new: |-
+    They then update the status, add notes, photos and videos (videos up to 250 MB), and click **Submit for Review** when the work is done.
+
+- slug: how-it-works-contractors
+  old: |-
+    ## Texts need recorded consent
+
+    Contractors get notices by email. They are texted only once consent is on file under **Text Message Notifications** on the vendor. Recording it needs a phone number and an answer to **How did this contractor agree to receive texts?** The note, the time and who recorded it are kept.
+  new: |-
+    ## Text and email consent
+
+    - **Add Vendor** asks for both. You can also record them later on the vendor, on the **Text and Email Consent** card.
+    - **Texts** go out only once consent is on file. Recording it needs a phone number and how they agreed. The note, the time and who recorded it are kept.
+    - **Emails** about their work go out unless you click **Turn off emails** on that card. Sign-in codes they ask for are still sent. A vendor contact ticked to get project emails is emailed instead of the vendor's own address.
+
+    ## Seeing what a vendor is working on
+
+    The vendor's **Assignments** tab lists their projects, with how many of their tasks are done. Expand a project to see the tasks. Click a project or a task to open it. Service tickets are listed on their own.
+
+- slug: how-it-works-contractors
+  old: |-
+    ## When you give them work
+  new: |-
+    ## When you give them work
+
+    A project, a phase, or a template can name several contractors. The first is the lead, and each of them gets every task that has not started. A task you gave to someone else stays with them.

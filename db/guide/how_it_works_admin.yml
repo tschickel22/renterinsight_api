@@ -102,6 +102,8 @@ articles:
       ## Inviting
 
       - **Add User** sends an invitation. The person shows as Invited until they accept and set a password.
+      - **Text and email consent** on **Add User** records whether they agreed to alerts by text and by email. A box left unticked holds back those alerts. Invitations, sign-in codes and password resets always go out. An invitation can only be sent by text once the text box is ticked.
+      - Change either answer later in **Edit User**. For someone who was never asked, alerts go out as usual until an answer is recorded. **Add Several** does not ask, so record it there afterwards.
       - An invitation link works for 7 days. **Resend Invite** sends a fresh one.
       - **Send Invitations to All Pending** emails the standard invitation to everyone who has never signed in.
       - A deleted person's email cannot be invited again. Turn on **Include deleted users** in the filters and restore them instead.
