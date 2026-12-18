@@ -230,6 +230,8 @@ module Truebuild
         spec = MODELS.fetch(MODEL)
         queued = 0
         missing.each do |p, old, held|
+          next if MetalRoofs.laid?(p, plan) # laid on the lightest color's drawing once it passes
+
           old = nil if held
           # Drawn already under an older cut: cut it again, free, and the
           # daily limit is not spent on it.

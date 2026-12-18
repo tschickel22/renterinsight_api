@@ -137,6 +137,7 @@ module Truebuild
     def perform!(render)
       render.update!(status: 'running', error: nil)
       return WallStyles.lay!(render) if render.usage['style_from'] # a paint color on a wall style: arithmetic only
+      return MetalRoofs.lay!(render) if render.usage['roof_from']  # a color on the photo's metal roof: the same
 
       ctx = prepare(render) or return
       spec, source, mask, samples, check_with, prompt = ctx.values_at(:spec, :source, :mask, :samples, :check_with, :prompt)

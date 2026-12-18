@@ -160,12 +160,16 @@ module Truebuild
         # cut out of the siding left it nearly nothing. Joshua's did the same.
         # On six more of its photos the outline stopped where the eave's shadow
         # starts, and the top of the accent kept its old color.
+        # Cavco Phoenix's sample house (2026-12-18): the gable was cut off level
+        # 8 to 17 of 768 pixels above its trim board and passed at 5, so all 19
+        # colors left a white strip. Outlined by hand (mask 5384).
         ['gable cladding', /gable/i,
          'wall cladding of the main house that differs from its main siding in pattern or color: shakes, scallops, board ' \
          'and batten or vertical siding, wherever it is: in the triangular gable under the roof peak, above the porch, or ' \
          'as panels around and above windows. Whole panels of it, not just the trim boards around them. Where every wall ' \
          'has the same pattern, it is only the sections in the contrasting color (a bay, an entry section), each from ' \
-         'the roof down to the skirting, with the part in the shade of the roof overhang up to the soffit; the color on most of the walls is the main siding and stays out. Never every ' \
+         'the roof down to the skirting, with the part in the shade of the roof overhang up to the soffit; a gable runs all the way ' \
+         'down to the trim board or porch roof it sits on, out into both lower corners; the color on most of the walls is the main siding and stays out. Never every ' \
          'wall of the front. Not the main siding, trim, roof, windows, doors or vents']
       ].freeze
 
