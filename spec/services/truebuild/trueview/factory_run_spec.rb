@@ -249,6 +249,17 @@ RSpec.describe Truebuild::Trueview::FactoryRun do
       expect(described_class.progress(run.reload)[:phase]).to eq('finished')
     end
 
+    # The accent instructions were fixed while run 79 drew, and its redraws
+    # still carried the old ones, copied from the drawing they replaced.
+    it "Cavco Phoenix run 79: a redraw is told today's wording, not the old drawing's" do
+      held('Clay', 'Patchy.')
+      old = run.renders.find_by(status: 'rejected')
+      wording = old.prompt
+      old.update!(prompt: 'An accent wall is ONE wall only.')
+      described_class.repair!(run.reload)
+      expect(run.renders.find_by(status: 'queued').prompt).to eq(wording)
+    end
+
     # Lewistown run 46 (2026-12-13): "Board and Batten Siding" was renamed
     # "Gable Board and Batten" mid-run, and repair round 1 redrew three held
     # drawings of the old name.

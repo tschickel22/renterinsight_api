@@ -45,6 +45,21 @@ RSpec.describe Truebuild::Trueview::Tint do
     expect(described_class.paint(wall.call(170).jpegsave_buffer, all, '#e7e3d7')).to be_present # other surfaces are not measured
   end
 
+  # Cavco Phoenix run 79 (2026-12-18): a shaded porch and a sunny end wall,
+  # 2.78 apart. Refused a tint, 8 of its 20 accents were drawn wrong and hidden.
+  it "lays every color on a wall part in sun, the sunny part as bright as the sample (Liberty 28604A's accent)" do
+    wall = (Vips::Image.black(200, 100, bands: 3) + [100, 100, 100]).cast(:uchar).draw_rect([163] * 3, 0, 70, 200, 30, fill: true)
+    all = (Vips::Image.black(200, 100) + 255).cast(:uchar)
+
+    ['#f0efeb', '#47423c'].each do |hex|
+      out = Vips::Image.new_from_buffer(described_class.paint(wall.jpegsave_buffer, all, hex, sun_check: true)[:bytes], '')
+      sunny = out.crop(10, 80, 100, 10).avg
+      shaded = out.crop(10, 10, 100, 40).avg
+      expect(sunny).to be < 254.5 # never run out to plain white
+      expect(shaded).to be < sunny - 15
+    end
+  end
+
   it 'lays the sample color inside the outline, keeping light and shade, and leaves the rest of the photo alone' do
     out = Vips::Image.new_from_buffer(described_class.paint(photo.jpegsave_buffer, mask, '#8c3a2e')[:bytes], '')
     means = ->(x, y, w, h) { region = out.crop(x, y, w, h); (0..2).map { |i| region.extract_band(i).avg } }

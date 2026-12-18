@@ -61,10 +61,18 @@ module Truebuild
                   'grooves the wall has in the photo, the same width and direction, and change only their color. The ' \
                   "finish's name is only the name of a color, never a material: do not draw wood grain, planks, logs, " \
                   'stone or metal because of it.'
+    # Run 79 again: flat drawer fronts and false fronts gained pulls on three
+    # baths (Westin Porch 24482A drew its two drawers as one door with a knob),
+    # and small doors above a refrigerator became an open shelf. No pull in the
+    # photo means none in the drawing, and every door and drawer stays itself.
+    KEEP_PULLS = 'Keep every knob, pull, handle and hinge exactly as it is, the same number in the same places: never add ' \
+                 'hardware (a bath door drawn with a pull on each side). A drawer front, a panel under a sink or a filler ' \
+                 'panel with no pull in the photo stays plain, with none. Keep every door and drawer, the same number, size ' \
+                 'and edges: never merge two into one, turn a drawer into a door, or open a closed door into a shelf.'
     SURFACE_SCOPE = [
       [/gable/i, "Gable accent means every section of the main house's outside walls that now has the second cladding or color: gables, porch bump outs, bays, end walls and the band along the bottom of the walls. All of them take the new finish, and every wall in the main siding keeps its current color. Trim, shutters, doors, windows, skirting and roof stay exactly as they are. #{PLAIN_PAINT}"],
       [/accent/i, 'An accent wall is ONE wall only: the single largest wall section facing the camera. Every other wall keeps its current color.'],
-      [/cabinet|vanit|hw /i, 'Cabinets means every cabinet door, drawer front and cabinet box in the photo, including the island base, upper and lower cabinets, and the crown molding fitted on top of the cabinets, which matches them (not the crown molding where the walls meet the ceiling elsewhere); in a bath, the panel along the front of the tub where it matches the vanity. An island base in the same finish as the other cabinets (the same dark wood, say) changes with them: its front, its ends and its flat back all take the new finish. Only in a two tone kitchen, where the island base is clearly a different color from the other cabinets, keep the island exactly as it is. An open shelf with no doors (often above the refrigerator) stays open, and a flat panel (the back of an island or peninsula) stays flat: give them the new finish but never add doors, drawers or a cabinet box. Countertops, walls and appliances stay exactly as they are. Keep every knob, pull, handle and hinge exactly as it is, the same number in the same places: never add hardware (a bath door drawn with a pull on each side).'],
+      [/cabinet|vanit|hw /i, "Cabinets means every cabinet door, drawer front and cabinet box in the photo, including the island base, upper and lower cabinets, and the crown molding fitted on top of the cabinets, which matches them (not the crown molding where the walls meet the ceiling elsewhere); in a bath, the panel along the front of the tub where it matches the vanity. An island base in the same finish as the other cabinets (the same dark wood, say) changes with them: its front, its ends and its flat back all take the new finish. Only in a two tone kitchen, where the island base is clearly a different color from the other cabinets, keep the island exactly as it is. An open shelf with no doors (often above the refrigerator) stays open, and a flat panel (the back of an island or peninsula) stays flat: give them the new finish but never add doors, drawers or a cabinet box. Countertops, walls and appliances stay exactly as they are. #{KEEP_PULLS}"],
       # These homes use a matching 4 inch laminate lip along the wall; left
       # alone it kept the old counter's pattern under a new counter.
       [/appliance/i, 'Appliances means the refrigerator, range, range hood or microwave and dishwasher: give them the finish and style the package names (stainless, black stainless, black, French door refrigerator), keeping their positions and sizes. Cabinets and countertops stay exactly as they are.'],
@@ -74,7 +82,7 @@ module Truebuild
       [/siding/i, 'Siding means only the exterior wall cladding. Trim, shutters, doors, windows, skirting and roof stay exactly as they are. ' + PLAIN_PAINT],
       [/shutter/i, 'Shutters means only the shutters beside the windows.'],
       [/metal roof/i, 'Metal roof means the whole sloped roof of the main house: replace every shingle with metal panels in the sample\'s color, following each roof plane\'s slope. The roof keeps its shape, edges and vents. Walls, gables, trim, fascia and gutters stay exactly as they are.'],
-      [/wall style/i, 'Wall style means the pattern of the exterior walls only, on every wall section of the main house. Every wall section keeps the exact color it has now: a section in an accent color stays in that color, and no section is repainted. Trim, shutters, doors, windows, skirting, porch and roof stay exactly as they are.'],
+      [/wall style/i, 'Wall style means the pattern of the exterior walls only, on every wall section of the main house. Every wall section keeps the exact color it has now: a section in an accent color stays in that color, and no section is repainted. On a two tone wall the line where the two colors meet stays at the same height, even where the new pattern changes at another height: the color below it and the color above it do not move. Trim, shutters, doors, windows, skirting, porch and roof stay exactly as they are.'],
       [/shingle|roof/i, 'Shingles means only the roof surface.']
     ].freeze
 
@@ -126,9 +134,7 @@ module Truebuild
     end
 
     # A cabinet color drawn with new pulls (Combos): the pulls are replaced,
-    # not kept. Drawn apart, the pulls never lined up with another color's.
-    KEEP_PULLS = 'Keep every knob, pull, handle and hinge exactly as it is, the same number in the same places: never add ' \
-                 'hardware (a bath door drawn with a pull on each side).'
+    # not kept (KEEP_PULLS). Drawn apart, the pulls never lined up with another color's.
     SWAP_PULLS = 'Replace every knob, pull and handle on every cabinet door and drawer with the listed cabinet pulls, the ' \
                  'same number in the same places, fully drawn: never add or remove hardware.'
 
