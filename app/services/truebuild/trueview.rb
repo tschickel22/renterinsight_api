@@ -59,6 +59,8 @@ module Truebuild
       [/floor|carpet/i, 'Flooring means only the visible floor, never the floor of a shower (its pan or base) or a tub. Draw nothing new on it: no toilet, fixture or object that is not in the photo.'],
       [/siding/i, 'Siding means only the exterior wall cladding. Trim, shutters, doors, windows, skirting and roof stay exactly as they are.'],
       [/shutter/i, 'Shutters means only the shutters beside the windows.'],
+      [/metal roof/i, 'Metal roof means the whole sloped roof of the main house: replace every shingle with metal panels in the sample\'s color, following each roof plane\'s slope. The roof keeps its shape, edges and vents. Walls, gables, trim, fascia and gutters stay exactly as they are.'],
+      [/wall style/i, 'Wall style means the pattern of the exterior walls only, on every wall section of the main house. Every wall section keeps the exact color it has now: a section in an accent color stays in that color, and no section is repainted. Trim, shutters, doors, windows, skirting, porch and roof stay exactly as they are.'],
       [/shingle|roof/i, 'Shingles means only the roof surface.']
     ].freeze
 
@@ -82,7 +84,7 @@ module Truebuild
         swatch = swatches[i]
         if swatch
           shown += 1
-          "- #{f['surface']}: #{f['value']}, exactly as in sample image #{shown + 1} (color #{swatch.hex})"
+          "- #{f['surface']}: #{f['value']}, exactly as in sample image #{shown + 1} (color #{swatch.hex})#{", as #{OptionLook::METAL}" if Surfaces.metal_roof?(f['surface'])}"
         else
           hex = ColorSwatches.hex(f['value'])
           look = OptionLook.describe(f['surface'], f['value'])
@@ -134,6 +136,8 @@ module Truebuild
 
     def perform!(render)
       render.update!(status: 'running', error: nil)
+      return WallStyles.lay!(render) if render.usage['style_from'] # a paint color on a wall style: arithmetic only
+
       ctx = prepare(render) or return
       spec, source, mask, samples, check_with, prompt = ctx.values_at(:spec, :source, :mask, :samples, :check_with, :prompt)
       started = Process.clock_gettime(Process::CLOCK_MONOTONIC)

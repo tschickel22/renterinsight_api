@@ -49,6 +49,7 @@ module Truebuild
           totals: { models: models.size, with_photos: models.count { |m| m[:photos].positive? },
                     drawings: drawings, recuts: models.sum { |m| m[:recuts].to_i }, shared: models.sum { |m| m[:shared] },
                     already_drawn: models.sum { |m| m[:already_drawn] }, outlines: outlines, tints: models.sum { |m| m[:tints].to_i },
+                    on_styles: models.sum { |m| m[:on_styles].to_i },
                     cost_usd: models.sum { |m| m[:cost_usd] }.round(2) },
           rates: rates }
       end
@@ -156,6 +157,8 @@ module Truebuild
         return if redos_pending?(run)
         # The singles are drawn: now each cabinet color with each pull (Combos), in this run.
         return if Combos.queue_for_run!(run).positive?
+        # Then each paint color on each wall style, nothing to pay for (WallStyles).
+        return if WallStyles.queue_for_run!(run).positive?
 
         run.with_lock do
           round = run.progress['repair_rounds'].to_i
@@ -407,22 +410,28 @@ module Truebuild
         ids = fresh.map { |p| [p[:photo], p[:key], p[:prompt]] }
         shared = ids.count { |id| seen.include?(id) }
         # Plain colors laid on the photo (Tint): only their check is paid.
-        tints = Tint.enabled? ? fresh.count { |p| !seen.include?([p[:photo], p[:key], p[:prompt]]) && Tint.hex_for(p[:selection], Array(p[:swatch_ids]).first) } : 0
+        unseen = fresh.reject { |p| seen.include?([p[:photo], p[:key], p[:prompt]]) }
+        tints = Tint.enabled? ? unseen.count { |p| Tint.hex_for(p[:selection], Array(p[:swatch_ids]).first) } : 0
         seen.merge(ids)
         surfaces = plan.filter_map { |p| (c = Surfaces.category(p[:selection].first['surface'])) && [p[:photo], c] }.uniq
+                       .reject { |_, c| c == WallStyles::KEY } # joined from two others, not painted
         have = unpicked ? Set.new : TruebuildSurfaceMask.where(source_url: photos.map(&:last), version: Surfaces::VERSION).pluck(:source_url, :surface).to_set
         new_outlines = surfaces.reject { |s| have.include?(s) || outlined.include?(s) }
         outlined.merge(new_outlines)
         drawings = ids.size - shared
+        # Paint colors laid on wall styles once those are drawn (WallStyles): only their probes are checked.
+        restyled = unseen.select { |p| WallStyles.style?(p[:selection].first['surface']) }
+        styled_plan = plan.select { |p| restyled.any? { |s| s[:photo] == p[:photo] } }
+        on_styles = WallStyles.pairs_in(styled_plan)
         # Drawings, not options: a color chip and the paid upgrade of the same
         # color are one drawing, and counting options called 26 never-drawn
         # Aspire models "Partly drawn" (four such pairs each).
         all_drawings = plan.map { |p| [p[:photo], p[:key]] }.uniq.size
         open_drawings = unpicked ? all_drawings : missing.map { |p, _| [p[:photo], p[:key]] }.uniq.size
         { photos: photos.size, drawings: drawings, recuts: recut_ids.size, shared: shared, already_drawn: all_drawings - open_drawings,
-          outlines: new_outlines.size, tints: tints,
+          outlines: new_outlines.size, tints: tints, on_styles: on_styles,
           cost_usd: ((drawings - tints) * rates[:layer] + tints * Tint::CHECK_COST + new_outlines.size * rates[:outline] +
-                     recut_ids.size * RECUT_COST).round(2) }
+                     recut_ids.size * RECUT_COST + WallStyles.probes_in(styled_plan) * Tint::CHECK_COST).round(2) }
       end
 
       # Average cost per drawing and per outline so far, by measurement once

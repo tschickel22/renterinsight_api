@@ -203,7 +203,9 @@ module Truebuild
       def scope(surface, value = nil, pulls = nil, photo_url: nil)
         described = Surfaces.describe(surface, photo_url)
         text = described ? " The #{surface} here means #{described}; anything else keeping its finish is correct." : ''
-        if (look = OptionLook.checked(surface, value))
+        if (look = OptionLook.wall_style(surface, value) || (OptionLook::METAL if Surfaces.metal_roof?(surface)))
+          text += " It must now be #{look}. The old pattern left on any part of it is clearly wrong: score 2."
+        elsif (look = OptionLook.checked(surface, value))
           text += " The option is #{value}: it must show #{look}. A different finish is clearly wrong: score 2."
         end
         text += fridge_layout(OptionLook.style(value.to_s)) if OptionLook.fridge?(surface, value) && surface.to_s.match?(OptionLook::APPLIANCES)

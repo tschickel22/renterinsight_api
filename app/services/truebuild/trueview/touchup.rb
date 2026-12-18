@@ -37,6 +37,8 @@ module Truebuild
         # Filling and color matching work on the whole outline: the cabinets,
         # not their pulls, and would paint over new pulls drawn with them.
         return as_was if Surfaces.hardware?(surface) || pulls
+        # Nor a wall style or a metal roof: painted in, the old pattern would stay under the new color.
+        return as_was if WallStyles.style?(surface) || Surfaces.metal_roof?(surface)
 
         outline = Trueview.mask_image(mask)
         original = Surfaces.rgb(Vips::Image.new_from_buffer(source_bytes, ''))

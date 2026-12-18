@@ -137,7 +137,7 @@ RSpec.describe Catalog::UnpricedLine do
     # Hardware, solid surface, wall tile, metal panels, trim and wall style are listed, never drawn.
     expect(drawn.call('kitchen')).to eq('Cabinets' => 6, 'Countertops' => 15, 'Flooring' => 7)
     expect(drawn.call('bath')).to eq('Cabinets' => 6, 'Countertops' => 15, 'Flooring' => 7)
-    expect(drawn.call('exterior')).to eq('Siding' => 20, 'Gable Accent' => 20, 'Shingles' => 5)
+    expect(drawn.call('exterior')).to eq('Siding' => 20, 'Gable Accent' => 20, 'Shingles' => 5, 'Metal Roof' => 4, 'Wall Style' => 4)
     # Each finish finds its own sample, though "White" and "White Picket Fence" share a word.
     choices.reject { |c| c[:surface] =~ /Style|Height|Door/ }.each do |c|
       swatch = CatalogSwatch.for_finish(manufacturer_id: factory.manufacturer_id, factory_id: factory.id, surface: c[:surface], value: c[:value])
