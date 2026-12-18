@@ -215,7 +215,9 @@ module Api
       private
 
       def set_contractor
-        @contractor = @company.contractors.not_deleted.find(params[:id])
+        # The vendor page records consent for every vendor, whatever its type.
+        scope = action_name == 'sms_consent' ? @company.vendors : @company.contractors
+        @contractor = scope.not_deleted.find(params[:id])
       rescue ActiveRecord::RecordNotFound
         render json: { error: 'Contractor not found' }, status: :not_found
       end

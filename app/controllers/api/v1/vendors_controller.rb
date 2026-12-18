@@ -2,7 +2,7 @@
 
 class Api::V1::VendorsController < ApplicationController
   before_action :set_company_scope
-  before_action :set_vendor, only: [:show, :update, :destroy]
+  before_action :set_vendor, only: [:show, :update, :destroy, :email_consent]
 
   def index
     return unless authorize_action!('vendors', 'read')
@@ -68,7 +68,25 @@ class Api::V1::VendorsController < ApplicationController
     vendor = @company.vendors.build(vendor_params)
     vendor.created_by = current_user if vendor.respond_to?(:created_by=)
 
-    if vendor.save
+    # Consent ticked on the Add Vendor form (Tom, 2026-12-18). Checked before
+    # saving, so a missing answer never leaves a half-added vendor behind.
+    texts = truthy?(params[:sms_consent])
+    if texts && vendor.phone.blank?
+      return render json: { error: 'Add a phone number before recording text consent' }, status: :unprocessable_entity
+    end
+    if texts && params[:sms_consent_note].blank?
+      return render json: { error: 'Say how they agreed to texts' }, status: :unprocessable_entity
+    end
+
+    saved = Vendor.transaction do
+      next false unless vendor.save
+
+      vendor.record_sms_consent!(opted_in: true, source: 'dealer_recorded', user: current_user, note: params[:sms_consent_note]) if texts
+      vendor.record_email_consent!(opted_in: true, user: current_user) if truthy?(params[:email_consent])
+      true
+    end
+
+    if saved
       render json: vendor_detail_json(vendor), status: :created
     else
       render json: { errors: vendor.errors }, status: :unprocessable_entity
@@ -84,6 +102,14 @@ class Api::V1::VendorsController < ApplicationController
     else
       render json: { errors: @vendor.errors }, status: :unprocessable_entity
     end
+  end
+
+  # POST /api/v1/vendors/:id/email-consent  { opted_in: true|false }
+  def email_consent
+    return unless authorize_action!('vendors', 'update')
+
+    @vendor.record_email_consent!(opted_in: truthy?(params[:opted_in]), user: current_user)
+    render json: vendor_detail_json(@vendor)
   end
 
   def destroy
@@ -171,6 +197,7 @@ class Api::V1::VendorsController < ApplicationController
       isVendor: vendor.respond_to?(:is_vendor) ? vendor.is_vendor : nil,
       customFieldValues: vendor.custom_field_values,
       smsConsent: vendor.sms_consent_json,
+      emailConsent: vendor.email_consent_json,
       createdAt: vendor.created_at,
       updatedAt: vendor.updated_at
     }

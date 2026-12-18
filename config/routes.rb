@@ -1030,6 +1030,7 @@ Rails.application.routes.draw do
 
       # ==================== VENDORS (unified contractors + suppliers) ====================
       resources :vendors do
+        member { post :email_consent, path: 'email-consent' }
         resources :contacts, controller: 'vendor_contacts', only: [:index, :create, :update, :destroy] do
           member { post :sms_consent, path: 'sms-consent' }
         end
