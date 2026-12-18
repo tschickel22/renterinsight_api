@@ -32,7 +32,17 @@ module Truebuild
         TruebuildFactoryRun.where(id: id).where("progress->>'checks' = 'session'").exists?
       end
 
-      # kind: 'batch' (a drawing Google returned) or 'tint' (a color laid on).
+      # A recut waits for the session only while its run is drawing: the run's
+      # tick is what hands a forgotten verdict to the API (fallback!), so a
+      # recut of a finished run's drawing (an outline accepted later) is
+      # checked by the API as before.
+      def recut?(render)
+        render.purpose == 'layer' && session?(render) &&
+          TruebuildFactoryRun.where(id: render.usage['factory_run_id'], status: 'running').exists?
+      end
+
+      # kind: 'batch' (a drawing Google returned), 'tint' (a color laid on)
+      # or 'recut' (an earlier drawing cut to a new outline: passed or hidden, never drawn again).
       def await!(render, kind:, layer:, image: nil, usage: {})
         attrs = { status: 'running', layer_url: Trueview.store(render, layer[:bytes], layer[:mime], suffix: "#{kind}-layer"),
                   mask_coverage: layer[:coverage],
@@ -95,7 +105,11 @@ module Truebuild
         check = { 'score' => score, 'note' => verdict['note'].to_s.strip.presence, 'ok' => score >= LayerCheck::MIN_SCORE, 'by' => verdict['by'].presence || 'session' }
         kind = render.usage.dig('awaiting_check', 'kind')
         usage = render.usage.except('awaiting_check')
-        kind == 'tint' ? tint_verdict(render, check, usage) : drawing_verdict(render, check, usage)
+        case kind
+        when 'tint' then tint_verdict(render, check, usage)
+        when 'recut' then recut_verdict(render, check, usage)
+        else drawing_verdict(render, check, usage)
+        end
         run = TruebuildFactoryRun.find_by(id: render.usage['factory_run_id'])
         FactoryRun.drawing_finished!(run) if run
         render
@@ -111,6 +125,13 @@ module Truebuild
                          usage: usage.merge('tint_failed' => true, 'tint_note' => check['note']).compact)
           draw_now(render)
         end
+      end
+
+      # As Trueview.recut! does with the API's verdict: shown or hidden.
+      def recut_verdict(render, check, usage)
+        render.update!(status: check['ok'] ? 'done' : 'rejected', latency_ms: 0,
+                       error: (check['ok'] ? nil : "Hidden: #{check['note'] || 'failed its check'}"),
+                       usage: usage.merge('mask_version' => Layer::VERSION, 'check' => check, 'outlined' => true))
       end
 
       def drawing_verdict(render, check, usage)
