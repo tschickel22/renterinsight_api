@@ -589,11 +589,7 @@ class Api::V1::LandingPagesController < ApplicationController
       # published page does not have, captioned with the page's internal title.
       site_header: page.website&.site_header,
       site_footer: page.website&.site_footer,
-      inventory_embed_config: {
-        token: @company.public_inventory_token,
-        company_id: @company.id,
-        enabled: @company.public_inventory_enabled || false
-      }
+      inventory_embed_config: Websites::PublicPayload.inventory_embed_config(@company)
     )
   end
 

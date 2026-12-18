@@ -20,6 +20,21 @@ module Websites
       @website = website
     end
 
+    # What an inventory block needs, for the published site and every preview of
+    # it. The previews each built their own without the card, so Best Buy Homes
+    # (2026-12-18) chose "In stock first" and their preview still opened newest
+    # first while a published site would have obeyed.
+    def self.inventory_embed_config(company)
+      return {} if company.nil?
+
+      {
+        token: company.public_inventory_token,
+        company_id: company.id,
+        enabled: company.public_inventory_enabled || false,
+        card: InventoryCardSettings.for(company)
+      }
+    end
+
     def to_h
       payload = @website.as_json(
         include: {
@@ -133,15 +148,7 @@ module Websites
     end
 
     def inventory_embed_config
-      company = @website.company
-      return {} if company.nil?
-
-      {
-        token: company.public_inventory_token,
-        company_id: company.id,
-        enabled: company.public_inventory_enabled || false,
-        card: InventoryCardSettings.for(company)
-      }
+      self.class.inventory_embed_config(@website.company)
     end
   end
 end
