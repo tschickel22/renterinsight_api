@@ -433,6 +433,7 @@ module Truebuild
 
           mask = without_others(magenta(Vips::Image.new_from_buffer(result[:bytes], ''), image.width, image.height),
                                 source_url, key)
+          mask = onto_edges(mask, image) if ONTO_EDGES.include?(key)
           mask = main_parts(mask, image) if MAIN_PARTS_ONLY.include?(key)
           mask = without_lap(mask, image) if key == 'gable cladding'
           mask = without_others(grow_same_color(mask, image), source_url, key) if GROW_SAME.include?(key)
@@ -440,6 +441,10 @@ module Truebuild
           mask = without_others(fill_same_holes(mask, image), source_url, key) if FILL_SAME_HOLES.include?(key)
           verdict = (mask.avg / 255.0).positive? ? check(image, mask, key, description, accent: accent, accent_unshown: accent_unshown) : { 'present' => false, 'fit' => 0 }
           spent += verdict['cost_usd'].to_f
+          if CUT_AND_LOOK_AGAIN.include?(key)
+            mask, verdict, again_usd = settle_spill(mask, image, source_url, source_bytes, key, description, verdict)
+            spent += again_usd
+          end
           attempts << verdict
           break if !verdict['present'] || verdict['fit'].to_i >= MIN_FIT
         end
@@ -732,6 +737,90 @@ module Truebuild
           same_floor?(floor, labels == i, main_color) ? 255 : 0
         end
         labels.maplut(Vips::Image.new_from_array([keep]).cast(:uchar))
+      end
+
+      # A clear spill onto a surface that outranks this one is harmless only if
+      # that surface is really cut out. Clayton Buckeye's green kitchen (mask
+      # 5020, photo de469b9d, 2026-12-17): the floor outline took in the whole
+      # island, the check said so ("covers the island countertop and the
+      # island itself instead of the floor"), and it passed at 4 because
+      # countertops outrank floors. The countertop was outlined 18 seconds
+      # later and the cabinets' outline was not there to cut the island's
+      # front, so a floor color turned the island yellow green. Of production's
+      # 358 floor outlines, 18 were passed over a clear spill onto cabinets or
+      # countertops; six still lay on cabinet fronts or a counter after the
+      # cuts made later (3026, 4382, 4680 and others).
+      # So the named surface is outlined now, with the cabinets and countertop
+      # (an island is both), cut out, and the check looks again. If the spill
+      # is still there, or there was nothing to cut, the outline is turned down.
+      CUT_AND_LOOK_AGAIN = ['flooring'].freeze
+      ISLAND = %w[countertop cabinets].freeze
+
+      # => [mask, verdict, what the second look cost]
+      def settle_spill(mask, image, source_url, source_bytes, key, description, verdict)
+        return [mask, verdict, 0.0] unless verdict['present'] && verdict['fit'].to_i >= MIN_FIT && spills_above?(key, verdict)
+
+        (ISLAND | [verdict['spills_onto']]).each { |other| mask_for(source_url, source_bytes, other) }
+        cut = without_others(mask, source_url, key)
+        cut = main_parts(cut, image) if MAIN_PARTS_ONLY.include?(key)
+        turned_down = { 'fit' => MIN_FIT - 1 }
+        return [mask, verdict.merge(turned_down), 0.0] if cut.avg.zero? || (cut.avg - mask.avg).abs < 0.001
+
+        again = check(image, cut, key, description)
+        again = again.merge(turned_down) if again['fit'].to_i >= MIN_FIT && spills_above?(key, again)
+        [cut, again.merge('cut_from' => verdict['spills_onto']), again['cost_usd'].to_f]
+      end
+
+      def spills_above?(key, verdict)
+        verdict['spill_size'] == 'clear' && outranks?(verdict['spills_onto'].to_s, key) && PRECEDENCE.include?(verdict['spills_onto'])
+      end
+
+      # A roof outline of the right shape in the wrong place is moved onto the
+      # roof. Clayton Buckeye's 5062 (photo d316c810, 2026-12-17) sat 8 pixels
+      # high on a 1400 pixel photo: it took in the trees above the ridge, left
+      # a strip of old roof above the fascia, and passed at 4. Measured as the
+      # photo's edge strength along the outline's own edge, at 1000 pixels
+      # wide, where it is and at every offset up to 12 pixels: 5062 read 2.7
+      # in place and 7.6 moved 6 down and 2 left. Of production's 58 roof
+      # outlines one other was like it (737: 2.5, and 7.9 moved 3 up). The
+      # rest read 5.4 or more in place and gained at most 1.52 times.
+      ONTO_EDGES = ['shingles'].freeze
+      EDGE_WIDTH = 1000
+      EDGE_REACH = 12   # pixels at EDGE_WIDTH
+      EDGE_CAP = 12     # one very strong edge (white fascia on dark trees) does not outvote the rest
+      OFF_EDGE = 4.0    # in place, below which an outline is not on the photo's edges
+      EDGE_GAIN = 2.0   # times stronger an offset has to read to be believed
+
+      def onto_edges(mask, image)
+        on = (mask > 127).ifthenelse(255, 0).cast(:uchar).copy_memory
+        return mask if on.avg.zero?
+
+        scale = EDGE_WIDTH.to_f / on.width
+        small = Layer.fit(image, EDGE_WIDTH, (on.height * scale).round).copy_memory
+        w = small.width
+        h = small.height
+        return mask if h <= EDGE_REACH * 4
+
+        ring = on.resize(scale, vscale: h.to_f / on.height, kernel: :nearest)
+        ring = (ring - ring.morph(Vips::Image.new_from_array([[255] * 3] * 3), :erode)).cast(:uchar)
+        m = EDGE_REACH
+        ring = ring.crop(m, m, w - (m * 2), h - (m * 2)).copy_memory
+        return mask if ring.avg.zero?
+
+        lab = small.colourspace(:lab).gaussblur(0.8)
+        across = lab.conv(Vips::Image.new_from_array([[-1, 0, 1]]))
+        down = lab.conv(Vips::Image.new_from_array([[-1], [0], [1]]))
+        edges = ((across * across) + (down * down)).bandmean**0.5
+        edges = (edges > EDGE_CAP).ifthenelse(EDGE_CAP, edges).copy_memory
+        strength = ->(dx, dy) { ring.ifthenelse(edges.crop(m + dx, m + dy, ring.width, ring.height), 0).avg / (ring.avg / 255.0) }
+        here = strength.call(0, 0)
+        return mask if here >= OFF_EDGE
+
+        offsets = (-m..m).to_a.product((-m..m).to_a)
+        best, dx, dy = offsets.map { |x, y| [strength.call(x, y), x, y] }.max_by(&:first)
+        return mask if best < here * EDGE_GAIN
+
+        on.embed((dx / scale).round, (dy / scale).round, on.width, on.height).copy_memory
       end
 
       # Holes inside a wall outline that show the same wall are filled. The

@@ -84,7 +84,7 @@ module Truebuild
           surface = r.selection.first&.dig('surface')
           value = r.selection.first&.dig('value')
           swatch = CatalogSwatch.find_by(id: Array(r.usage['swatch_ids']).first)
-          { id: r.id, kind: r.usage.dig('awaiting_check', 'kind'), photo_url: r.source_url, layer_url: r.layer_url,
+          { id: r.id, run_id: r.usage['factory_run_id'], kind: r.usage.dig('awaiting_check', 'kind'), photo_url: r.source_url, layer_url: r.layer_url,
             surface: surface, value: value, sample_url: swatch&.image_url, hex: swatch&.hex,
             rubric: rubric(surface, value, swatch, Trueview.pulls_of(r.selection), laid: r.usage.dig('awaiting_check', 'kind') == 'tint',
                                                                          photo_url: r.source_url) }
@@ -95,6 +95,30 @@ module Truebuild
         "The photo with the #{surface} changed to #{value}. Is all of the visible #{surface} in the new finish, evenly, " \
           "with nothing else changed or added?#{LayerCheck.scope(surface, value, pulls, photo_url: photo_url)}#{LayerCheck.match_rule(swatch, swatch&.hex, laid: laid)} " \
           "Score #{LayerCheck::TOOL[:input_schema][:properties][:score][:description]}. Passes at #{LayerCheck::MIN_SCORE} or more."
+      end
+
+      # A session's verdicts: { id => { score, note } } with the run they are
+      # for under 'run'. Another run's drawings, and any judged since the list
+      # was made, are left alone and counted. Two sessions working one shared
+      # list on 2026-12-17 had Cavco's pass two Clayton Buckeye drawings that
+      # Buckeye's had failed (a doubled fascia, a sage green siding).
+      # => { 'done' => 3, 'other_run' => 1, ... }
+      def apply_all!(verdicts)
+        verdicts = verdicts.to_h.stringify_keys
+        run_id = verdicts.delete('run').to_i
+        raise ArgumentError, 'Say which run the verdicts are for' unless run_id.positive?
+
+        verdicts.each_with_object(Hash.new(0)) do |(id, verdict), tally|
+          row = TruebuildRender.find_by(id: id)
+          left = if row.nil? then 'missing'
+                 elsif row.usage['factory_run_id'].to_i != run_id then 'other_run'
+                 elsif row.status != 'running' || row.usage['awaiting_check'].blank? then 'already_judged'
+                 end
+          next tally[left] += 1 if left
+
+          apply!(row, verdict)
+          tally[row.reload.status] += 1
+        end
       end
 
       # verdict: { 'score' => 1..5, 'note' => '...' }. => the row.

@@ -2,9 +2,11 @@
 # TrueView drawings checked by this Claude Code session instead of the API
 # (Truebuild::Trueview::SessionChecks). Production, as every TrueView run is.
 #
-#   bin/trueview_checks list [limit]   # lists what waits, builds a check sheet per drawing
-#   bin/trueview_checks apply FILE     # applies verdicts: { "id": { "score": 1-5, "note": "..." } }
+#   bin/trueview_checks runs              # the runs with drawings waiting, and how many
+#   bin/trueview_checks list RUN [limit]  # lists what waits in that run, a check sheet per drawing
+#   bin/trueview_checks apply RUN FILE    # applies verdicts: { "id": { "score": 1-5, "note": "..." } }
 #
+# Always name your own run: another run's drawings belong to the session that started it.
 # Each step runs as a Render one-off job on the jobs worker's image (its own
 # instance: a Rails process over SSH on the worker took it past its memory on
 # 2026-12-17), and reads production's database read-only through render psql.
@@ -14,6 +16,12 @@ set -euo pipefail
 WORKER=srv-db98ronf3r2c73aik8l0
 DB=dpg-d3t4igili9vc73dodm00-a
 DIR=${TRUEVIEW_CHECKS_DIR:-${TMPDIR:-/tmp}/trueview_checks}
+case "${1:-}" in
+  list|apply)
+    [[ "${2:-}" =~ ^[0-9]+$ ]] || { echo "Name the run: bin/trueview_checks $1 RUN ... (bin/trueview_checks runs shows them)" >&2; exit 1; }
+    RUN=$2
+    DIR=$DIR/run-$RUN ;;
+esac
 mkdir -p "$DIR/sheets" "$DIR/img"
 
 job() { # runs a spaceless start command, waits, prints its status
@@ -35,10 +43,16 @@ print(base64.b64decode(rows[i + 1]).decode())'
 }
 
 case "${1:-}" in
+  runs)
+    render psql "$DB" -o text --command "select r.usage->>'factory_run_id' as run, m.name as manufacturer, count(*) as waiting, min(r.updated_at) as oldest
+      from truebuild_renders r left join truebuild_factory_runs f on f.id = (r.usage->>'factory_run_id')::bigint left join manufacturers m on m.id = f.manufacturer_id
+      where r.status='running' and r.usage ? 'awaiting_check' and r.usage->'awaiting_check'->>'via' is distinct from 'claude_batch' group by 1, 2 order by 1"
+    ;;
   list)
-    limit=${2:-40}
-    [ "$(job "bin/rails truebuild:session_checks:pending[,$limit]")" = succeeded ] || { echo "pending job failed" >&2; exit 1; }
-    psql_value "select translate(encode(convert_to(value,'UTF8'),'base64'),E'\n','') from settings where scope_type='platform' and key='session_checks:pending'" > "$DIR/pending.json"
+    limit=${3:-40}
+    [ "$(job "bin/rails truebuild:session_checks:pending[$RUN,$limit]")" = succeeded ] || { echo "pending job failed" >&2; exit 1; }
+    # The shared key is what the server wrote before lists were kept per run.
+    psql_value "select translate(encode(convert_to(value,'UTF8'),'base64'),E'\n','') from settings where scope_type='platform' and key in ('session_checks:pending:$RUN','session_checks:pending') order by updated_at desc limit 1" > "$DIR/pending.json"
     python3 -I - "$DIR" <<'PY'
 import json, os, subprocess, sys, urllib.request
 d = sys.argv[1]
@@ -70,21 +84,26 @@ print(f"{len(out)} to check; sheets and rubrics in {d}/items.json")
 PY
     ;;
   apply)
-    file=${2:?verdicts file}
-    python3 -I - "$file" <<'PY' > "$DIR/packs.txt"
+    file=${3:?verdicts file}
+    ids=$(python3 -I -c "import json,sys; print(','.join(str(int(k)) for k in json.load(open(sys.argv[1]))))" "$file")
+    mine="usage->>'factory_run_id' = '$RUN' and status = 'running' and usage ? 'awaiting_check'"
+    echo "Left alone (another run's, or judged since the list was made):"
+    render psql "$DB" -o text --command "select id, usage->>'factory_run_id' as run, status, usage->'check'->>'by' as judged_by, usage->'check'->>'score' as score from truebuild_renders where id in ($ids) and ($mine) is not true order by id"
+    render psql "$DB" -o text --command "select id from truebuild_renders where id in ($ids) and $mine" > "$DIR/mine.txt"
+    python3 -I - "$file" "$RUN" "$DIR/mine.txt" <<'PY' > "$DIR/packs.txt"
 import base64, json, sys, zlib
 v = json.load(open(sys.argv[1]))
-ids = list(v)
+mine = {l.strip() for l in open(sys.argv[3])}
+ids = [k for k in v if str(int(k)) in mine]
 for n in range(0, len(ids), 15):   # keeps each start command short
-    part = {k: v[k] for k in ids[n:n + 15]}
+    part = {"run": int(sys.argv[2]), **{k: v[k] for k in ids[n:n + 15]}}
     print(base64.b64encode(zlib.compress(json.dumps(part).encode())).decode())
 PY
     while read -r pack; do
       echo "apply: $(job "bin/rails truebuild:session_checks:apply_packed[$pack]")"
     done < "$DIR/packs.txt"
-    ids=$(python3 -I -c "import json,sys; print(','.join(str(int(k)) for k in json.load(open(sys.argv[1]))))" "$file")
     render psql "$DB" -o text --command "select status, count(*) from truebuild_renders where id in ($ids) group by 1"
     ;;
   *)
-    sed -n 2,11p "$0"; exit 1 ;;
+    sed -n 2,14p "$0"; exit 1 ;;
 esac
