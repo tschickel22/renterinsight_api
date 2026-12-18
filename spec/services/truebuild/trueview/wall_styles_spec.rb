@@ -119,6 +119,29 @@ RSpec.describe Truebuild::Trueview::WallStyles do
     expect(described_class.queue_for_run!(run)).to eq(0)
   end
 
+  it 'steps in from a color that failed and lays what is between the two that passed (Phoenix: Sealskin over cream walls)' do
+    mask!('siding', body_mask)
+    mask!('gable cladding', accent_mask)
+    single('Wall Style', 'Full Lap', layer: tv::Layer.build(files[photo], gray(110).pngsave_buffer, mask: box(0, 0, 180, 100))[:bytes])
+    { 'Black' => '#202020', 'Slate' => '#505050', 'Clay' => '#808080', 'Sand' => '#b0b0b0', 'White' => '#f0f0f0' }.each { |n, h| single('Siding', n, hex: h) }
+    single('Gable Accent', 'Ink', hex: '#101010')
+    single('Gable Accent', 'Stone', hex: '#909090')
+    allow(tv::FactoryRun).to receive(:drawing_finished!)
+    judge = lambda do |name, score|
+      row = run.renders.where('jsonb_array_length(selection) = 2').detect { |r| r.selection.first['value'] == name }
+      tv.perform!(row) if row.status == 'queued'
+      tv::SessionChecks.apply!(row.reload, { 'score' => score, 'note' => 'a pale ragged rim' })
+    end
+
+    expect(described_class.queue_for_run!(run)).to eq(2)
+    judge.call('Black', 3)
+    judge.call('White', 5)
+    expect(described_class.queue_for_run!(run)).to eq(1) # Slate, in Black's place
+    judge.call('Slate', 4)
+    expect(described_class.queue_for_run!(run)).to eq(3)
+    expect(run.renders.where(status: 'queued').map { |r| r.selection.first['value'] }).to contain_exactly('Clay', 'Sand', 'Stone') # not Ink
+  end
+
   it "asks for a metal roof and each wall style by its look, and never tints or touches one up" do
     expect(tv::Surfaces.category('Metal Roof')).to eq('shingles') # the same roof, one outline
     expect(tv::Buyer.shows_in?('Metal Roof', 'exterior') && tv::Buyer.shows_in?('Wall Style', 'exterior')).to be(true)
