@@ -129,11 +129,18 @@ module Truebuild
          "the narrow vertical trim boards at the outside corners of the main house's walls. Not porch posts, columns or downspouts"],
         # Outlined so a siding color leaves it as it was (cut out of the
         # siding, PRECEDENCE), and drawn for a gable option ("Gable accent").
+        # Clayton Buckeye's fronts are one vertical siding in two colors, and
+        # "vertical siding, wherever it is" took every wall: on Bryce and
+        # Sequence (2026-12-17) the accent covered 0.116 and 0.057 of the photo
+        # where the accent bays are 0.050 and 0.016, passed its check at 4, and
+        # cut out of the siding left it nearly nothing. Joshua's did the same.
         ['gable cladding', /gable/i,
          'wall cladding of the main house that differs from its main siding in pattern or color: shakes, scallops, board ' \
          'and batten or vertical siding, wherever it is: in the triangular gable under the roof peak, above the porch, or ' \
-         'as panels around and above windows. Whole panels of it, not just the trim boards around them. Not the main lap ' \
-         'siding, trim, roof, windows, doors or vents']
+         'as panels around and above windows. Whole panels of it, not just the trim boards around them. Where every wall ' \
+         'has the same pattern, it is only the sections in the contrasting color (a bay, an entry section), each from ' \
+         'the roof down to the skirting; the color on most of the walls is the main siding and stays out. Never every ' \
+         'wall of the front. Not the main siding, trim, roof, windows, doors or vents']
       ].freeze
 
       def category(surface)
@@ -253,7 +260,15 @@ module Truebuild
         kept = mask.attributes.except('id', 'created_at', 'updated_at')
         old_png = mask.present? ? Trueview.fetch_source(mask.mask_url)[:bytes] : nil
         mask.destroy!
-        fresh = find!(mask.source_url, source[:bytes], mask.surface, correction: note)
+        begin
+          fresh = find!(mask.source_url, source[:bytes], mask.surface, correction: note)
+        rescue StandardError
+          # A dropped connection or no credits: the old outline goes back
+          # before the error is passed on. Bryce's siding (Clayton Buckeye,
+          # 2026-12-17) lost its outline to one ECONNRESET.
+          TruebuildSurfaceMask.create!(kept) unless TruebuildSurfaceMask.exists?(source_url: mask.source_url, surface: mask.surface, version: VERSION)
+          raise
+        end
         # A working outline is replaced only by one that passes its check.
         # Run 38 (2026-12-06) redid seven kitchens' cabinet outlines, all
         # seven new ones were turned down, and every cabinet drawing there
@@ -415,7 +430,12 @@ module Truebuild
         # A wrong outline would paint the wrong thing in every color: no
         # layer for that surface is better. An absent surface is no layer too.
         coverage = verdict['present'] && verdict['fit'].to_i >= MIN_FIT ? (mask.avg / 255.0).round(4) : 0
-        url = Trueview.store_bytes(mask.pngsave_buffer(compression: 9), 'image/png', mask_key(source_url, record_as || key))
+        # A file of its own each time: two jobs outlining one photo at once
+        # shared a file, and the one whose record was refused as a duplicate
+        # still wrote over the other's. Sequence's accent (2026-12-17) was
+        # recorded and checked at 0.026 of the photo; its file held 0.057.
+        url = Trueview.store_bytes(mask.pngsave_buffer(compression: 9), 'image/png',
+                                   mask_key(source_url, record_as || key).sub(/\.png\z/, "-#{SecureRandom.hex(4)}.png"))
         TruebuildSurfaceMask.create!(source_url: source_url, surface: record_as || key, version: VERSION, mask_url: url, coverage: coverage,
                                      model: result[:model], error: verdict['note'].presence,
                                      usage: { 'cost_usd' => spent.round(4), 'attempts' => attempts.map { |a| a.except('cost_usd') },
