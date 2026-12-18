@@ -370,10 +370,12 @@ module Truebuild
       ((img.width.to_f / img.height) / aspect - 1).abs
     end
 
-    # A model's drawing cut to its surface, the counter it drew too low under
-    # new cabinets covered first (CounterLip). Colors laid on the photo itself
-    # (Tint, Recolor, WallStyles) have nothing drawn low and go to Layer.
+    # A model's drawing cut to its surface: laid back on the photo first
+    # (LineUp), then the counter it drew too low under new cabinets covered
+    # (CounterLip). Colors laid on the photo itself (Tint, Recolor, WallStyles)
+    # have nothing drawn low and go to Layer.
     def cut(source_bytes, drawn_bytes, mask)
+      drawn_bytes = LineUp.fix(drawn_bytes, source_bytes)
       Layer.build(source_bytes, CounterLip.cover(drawn_bytes, source_bytes, mask), mask: mask_image(mask),
                                                                                   blocked: blocked_image(mask, source_bytes))
     end
