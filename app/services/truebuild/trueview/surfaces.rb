@@ -252,7 +252,11 @@ module Truebuild
           return found unless claim(found)
 
           found.destroy!
-          fresh = find!(source_url, source_bytes, key, correction: found.error, tries: found.usage['tries'].to_i + 1)
+          # The old outline is gone and its count with it, so this one cannot
+          # stop halfway and wait for a session (OutlineChecks): the API checks it.
+          fresh = OutlineChecks.straight_through do
+            find!(source_url, source_bytes, key, correction: found.error, tries: found.usage['tries'].to_i + 1)
+          end
           redraw_skipped(source_url, key) if fresh.present?
           return fresh
         end
@@ -444,7 +448,6 @@ module Truebuild
       def find!(source_url, source_bytes, key, correction: nil, tries: 0, painter: nil, record_as: nil)
         description = description(key, source_url)
         image = rgb(Vips::Image.new_from_buffer(source_bytes, ''))
-        aspect = image.width.to_f / image.height
         accent_mask = key == 'siding' && !painter ? mask_for(source_url, source_bytes, 'gable cladding') : nil
         accent = accent_image(accent_mask)
         accent_unshown = accent.nil? && !accent_mask.nil? && rejected?(accent_mask)
@@ -455,42 +458,24 @@ module Truebuild
         # Traced as data first (Segment), the image model only when that fails its check.
         segmented = painter.nil? && Segment.enabled?
         order = ([SEGMENT] * Segment::ATTEMPTS) + order if segmented
-        segment_tries = 0
+        segment_tries = step = 0
+        keeping = record_as ? ->(_, &paint) { paint.call } : ->(n, &paint) { OutlineChecks.trace(source_url, key, n, &paint) }
         order.each do |painter_key|
+          step += 1
+          segment_tries += 1 if painter_key == SEGMENT
           note = attempts.last&.dig('note') || correction
-          if painter_key == SEGMENT
-            segment_tries += 1
-            traced = begin
-              Segment.outline(source_bytes, image.width, image.height, key, description, note: note)
-            rescue Trueview::Error, Timeout::Error, Net::ReadTimeout, Net::OpenTimeout => e
-              attempts << { 'present' => true, 'fit' => 0, 'note' => nil, 'by' => SEGMENT, 'error' => e.message.first(200) }
-              next
-            end
-            spent += traced[:cost_usd]
-            # Nothing traced is not proof the surface is absent: the image model is asked next.
-            next attempts << { 'present' => true, 'fit' => 0, 'note' => nil, 'by' => SEGMENT, 'empty' => true } unless traced[:mask].avg.positive?
+          # Kept while a Claude Code session checks it, and read back then (OutlineChecks).
+          tried = keeping.call(step) { trace_once(painter_key, source_url, source_bytes, image, key, description, note) }
+          spent += tried[:cost_usd].to_f
+          next attempts << tried[:attempt] if tried[:attempt]
 
-            result = { model: traced[:model] }
-            mask = without_others(traced[:mask], source_url, key)
-          else
-            spec = MODELS.fetch(painter_key)
-            result = Providers::Gemini.edit(spec, { bytes: source_bytes, mime: 'image/jpeg' }, paint_prompt(description, note), aspect: aspect)
-            spent += Trueview.cost(spec, result[:usage])
-            raise Trueview::Error, 'The model changed the framing while outlining' if Trueview.reframed_by(result, aspect) > Trueview::FRAMING_TOLERANCE
-
-            mask = without_others(magenta(Vips::Image.new_from_buffer(result[:bytes], ''), image.width, image.height),
-                                  source_url, key)
-          end
-          mask = onto_edges(mask, image) if ONTO_EDGES.include?(key)
-          mask = main_parts(mask, image) if MAIN_PARTS_ONLY.include?(key)
-          mask = without_lap(mask, image) if key == 'gable cladding'
-          mask = without_others(grow_same_color(mask, image), source_url, key) if GROW_SAME.include?(key)
-          # Filled, then cut again: a hole that is a higher surface (the gable band) stays theirs.
-          mask = without_others(fill_same_holes(mask, image), source_url, key) if FILL_SAME_HOLES.include?(key)
-          verdict = (mask.avg / 255.0).positive? ? check(image, mask, key, description, accent: accent, accent_unshown: accent_unshown) : { 'present' => false, 'fit' => 0 }
+          result = { model: tried[:model] }
+          mask = tried[:mask]
+          asked = [source_url, key, step] unless record_as
+          verdict = (mask.avg / 255.0).positive? ? check(image, mask, key, description, accent: accent, accent_unshown: accent_unshown, asked: asked) : { 'present' => false, 'fit' => 0 }
           spent += verdict['cost_usd'].to_f
           if CUT_AND_LOOK_AGAIN.include?(key)
-            mask, verdict, again_usd = settle_spill(mask, image, source_url, source_bytes, key, description, verdict)
+            mask, verdict, again_usd = settle_spill(mask, image, source_url, source_bytes, key, description, verdict, asked: asked)
             spent += again_usd
           end
           attempts << verdict.merge('by' => painter_key)
@@ -513,12 +498,51 @@ module Truebuild
                                               'digest' => (digest(key, description) unless correction), 'tries' => (tries if tries.positive?),
                                               'segment_tries' => (segment_tries if segmented),
                                               'outliner' => (attempts.last&.dig('by') if segmented) }.compact)
+                            .tap { OutlineChecks.settled!(source_url, key) unless record_as }
       rescue Credits::Out
         raise # no outline stored: outlined once credits are back
       rescue Catalog::PriceBooks::ClaudeClient::OutOfCredits => e
         Credits.claude_out!(e)
       rescue Trueview::Error, Vips::Error, Catalog::PriceBooks::ClaudeClient::Error => e
+        OutlineChecks.settled!(source_url, key) unless record_as
         TruebuildSurfaceMask.create!(source_url: source_url, surface: record_as || key, version: VERSION, status: 'failed', error: e.message.first(500))
+      end
+
+      # One try at an outline, painted and cleaned up, not checked yet:
+      # { mask:, model:, cost_usd: }, or { attempt:, cost_usd: } when a
+      # segmentation gave nothing to check (the next painter is asked).
+      def trace_once(painter_key, source_url, source_bytes, image, key, description, note)
+        aspect = image.width.to_f / image.height
+        if painter_key == SEGMENT
+          traced = begin
+            Segment.outline(source_bytes, image.width, image.height, key, description, note: note)
+          rescue Trueview::Error, Timeout::Error, Net::ReadTimeout, Net::OpenTimeout => e
+            return { attempt: { 'present' => true, 'fit' => 0, 'note' => nil, 'by' => SEGMENT, 'error' => e.message.first(200) }, cost_usd: 0.0 }
+          end
+          cost = traced[:cost_usd]
+          # Nothing traced is not proof the surface is absent: the image model is asked next.
+          unless traced[:mask].avg.positive?
+            return { attempt: { 'present' => true, 'fit' => 0, 'note' => nil, 'by' => SEGMENT, 'empty' => true }, cost_usd: cost }
+          end
+
+          model = traced[:model]
+          mask = without_others(traced[:mask], source_url, key)
+        else
+          spec = MODELS.fetch(painter_key)
+          result = Providers::Gemini.edit(spec, { bytes: source_bytes, mime: 'image/jpeg' }, paint_prompt(description, note), aspect: aspect)
+          cost = Trueview.cost(spec, result[:usage])
+          raise Trueview::Error, 'The model changed the framing while outlining' if Trueview.reframed_by(result, aspect) > Trueview::FRAMING_TOLERANCE
+
+          model = result[:model]
+          mask = without_others(magenta(Vips::Image.new_from_buffer(result[:bytes], ''), image.width, image.height), source_url, key)
+        end
+        mask = onto_edges(mask, image) if ONTO_EDGES.include?(key)
+        mask = main_parts(mask, image) if MAIN_PARTS_ONLY.include?(key)
+        mask = without_lap(mask, image) if key == 'gable cladding'
+        mask = without_others(grow_same_color(mask, image), source_url, key) if GROW_SAME.include?(key)
+        # Filled, then cut again: a hole that is a higher surface (the gable band) stays theirs.
+        mask = without_others(fill_same_holes(mask, image), source_url, key) if FILL_SAME_HOLES.include?(key)
+        { mask: mask, model: model, cost_usd: cost }
       end
 
       # Surfaces that share pixels: an appliance package changes the
@@ -655,10 +679,7 @@ module Truebuild
           system: 'You look at photos of manufactured homes for a home configurator. Answer only from what is visible.',
           tool: PRESENCE_TOOL, max_tokens: 200, temperature: 0,
           content: [{ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: look(image) } },
-                    { type: 'text', text: "A buyer is choosing a new finish for the #{key} (#{description}). Can you see at least " \
-                                          "part of the #{key} in this photo, so it could be shown in a new finish? It does not " \
-                                          'need to be complete or look special already: an accent wall is any large plain wall, ' \
-                                          'appliances are any of them that are visible. Answer no only if none of it is visible.' }]
+                    { type: 'text', text: presence_question(key, description) }]
         )
         result[:input].slice('present', 'note')
                       .merge('cost_usd' => Catalog::PriceBooks::ClaudeClient.cost_usd(result[:input_tokens], result[:output_tokens]).round(4))
@@ -707,33 +728,77 @@ module Truebuild
                        'batten, vertical panels, shakes, or a section in a contrasting color), not outlined here. ' \
                        'Leaving the accent out of the magenta is right. Count as missed only siding in the main color.'
 
-      def check(image, mask, key, description, accent: nil, accent_unshown: false)
-        seen = presence(image, key, description)
-        return seen.merge('fit' => 0) unless seen['present']
+      # asked: [photo, surface, try] when a run's session may answer instead
+      # of the API (OutlineChecks), with stage 'again' for a second look.
+      def check(image, mask, key, description, accent: nil, accent_unshown: false, asked: nil, stage: 'first')
+        sheet = outline_sheet(image, mask, accent)
+        question = outline_question(key, description, accent, accent_unshown)
+        return check_by_api(image, sheet, key, description, question) unless asked
 
+        OutlineChecks.check(*asked, stage, question: session_question(key, description, question), sheet: sheet,
+                                           judged: ->(answer) { judged(key, answer) }) do
+          check_by_api(image, sheet, key, description, question)
+        end
+      end
+
+      # What a check's answer comes to, whoever gave it.
+      def judged(key, answer)
+        return answer.slice('present', 'note').merge('fit' => 0) if answer['present'] == false
+
+        verdict = answer.slice('fit', 'note', 'spills_onto', 'spill_size', 'misses', 'miss_size', 'walls')
+        verdict['fit'] = strict_fit(key, verdict)
+        verdict.merge('present' => true)
+      end
+
+      def outline_sheet(image, mask, accent)
         tinted = (mask > 127).ifthenelse((image * 0.4 + [153, 0, 153]).cast(:uchar), image).cast(:uchar)
         if accent
           held = (Layer.fit(accent, image.width, image.height) > 127) & (mask <= 127)
           tinted = held.ifthenelse((image * 0.4 + [0, 153, 153]).cast(:uchar), tinted).cast(:uchar)
         end
-        tinted = tinted.copy(interpretation: :srgb)
+        tinted.copy(interpretation: :srgb)
+      end
+
+      def outline_question(key, description, accent, accent_unshown)
+        "The same photo with an outline filled in magenta. It should be #{key}: #{description}. " \
+          'The surface is in the photo; judge only the outline (answer present: true). Look ' \
+          'closely where light colors meet (white doors under a white counter edge, a pale wall ' \
+          'beside a white tub surround) and at the top of the cabinets (one above the microwave ' \
+          'or hood, ones reaching the ceiling, crown molding fitted on top of them): that is ' \
+          "where outlines go wrong.#{fine_overlap(key)}#{slight_miss(key)}#{bath_fixtures(key)}" \
+          "#{ACCENT_SHOWN if accent}#{ACCENT_UNSHOWN if accent_unshown && accent.nil?}"
+      end
+
+      def presence_question(key, description)
+        "A buyer is choosing a new finish for the #{key} (#{description}). Can you see at least " \
+          "part of the #{key} in this photo, so it could be shown in a new finish? It does not " \
+          'need to be complete or look special already: an accent wall is any large plain wall, ' \
+          'appliances are any of them that are visible. Answer no only if none of it is visible.'
+      end
+
+      # Both of the API's questions and the fields it fills in, for a session.
+      def session_question(key, description, question)
+        fields = CHECK_TOOL[:input_schema][:properties].except(:present).map do |name, field|
+          "#{name}#{" (#{field[:enum].join(', ')})" if field[:enum]}: #{field[:description]}"
+        end
+        "First, from the untouched photo alone (present): #{presence_question(key, description)} If yes, judge the outline. " \
+          "#{question} Answer with #{fields.join(' ')}"
+      end
+
+      def check_by_api(image, sheet, key, description, question)
+        seen = presence(image, key, description)
+        return seen.merge('fit' => 0) unless seen['present']
+
         result = Catalog::PriceBooks::ClaudeClient.call(
           system: 'You check outlines of home surfaces for a home configurator. A finish will be painted inside the ' \
                   'outline, so what matters is whether it would paint the right thing.',
           tool: CHECK_TOOL, max_tokens: 400, temperature: 0,
           content: [{ type: 'text', text: 'Photo:' }, { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: look(image) } },
-                    { type: 'text', text: "The same photo with an outline filled in magenta. It should be #{key}: #{description}. " \
-                                          'The surface is in the photo; judge only the outline (answer present: true). Look ' \
-                                          'closely where light colors meet (white doors under a white counter edge, a pale wall ' \
-                                          'beside a white tub surround) and at the top of the cabinets (one above the microwave ' \
-                                          'or hood, ones reaching the ceiling, crown molding fitted on top of them): that is ' \
-                                          "where outlines go wrong.#{fine_overlap(key)}#{slight_miss(key)}#{bath_fixtures(key)}#{ACCENT_SHOWN if accent}#{ACCENT_UNSHOWN if accent_unshown && accent.nil?}" },
-                    { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: look(tinted) } }]
+                    { type: 'text', text: question },
+                    { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: look(sheet) } }]
         )
         cost = Catalog::PriceBooks::ClaudeClient.cost_usd(result[:input_tokens], result[:output_tokens])
-        verdict = result[:input].slice('fit', 'note', 'spills_onto', 'spill_size', 'misses', 'miss_size', 'walls')
-        verdict['fit'] = strict_fit(key, verdict)
-        verdict.merge('present' => true, 'cost_usd' => (cost + seen['cost_usd'].to_f).round(4))
+        judged(key, result[:input].except('present')).merge('cost_usd' => (cost + seen['cost_usd'].to_f).round(4))
       end
 
       # What counts as a slight miss, for a surface allowed one (SLIGHT_MISS_OK).
@@ -825,7 +890,7 @@ module Truebuild
       ISLAND = %w[countertop cabinets].freeze
 
       # => [mask, verdict, what the second look cost]
-      def settle_spill(mask, image, source_url, source_bytes, key, description, verdict)
+      def settle_spill(mask, image, source_url, source_bytes, key, description, verdict, asked: nil)
         return [mask, verdict, 0.0] unless verdict['present'] && verdict['fit'].to_i >= MIN_FIT && spills_above?(key, verdict)
 
         (ISLAND | [verdict['spills_onto']]).each { |other| mask_for(source_url, source_bytes, other) }
@@ -834,7 +899,7 @@ module Truebuild
         turned_down = { 'fit' => MIN_FIT - 1 }
         return [mask, verdict.merge(turned_down), 0.0] if cut.avg.zero? || (cut.avg - mask.avg).abs < 0.001
 
-        again = check(image, cut, key, description)
+        again = check(image, cut, key, description, asked: asked, stage: 'again')
         again = again.merge(turned_down) if again['fit'].to_i >= MIN_FIT && spills_above?(key, again)
         [cut, again.merge('cut_from' => verdict['spills_onto']), again['cost_usd'].to_f]
       end

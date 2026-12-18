@@ -256,6 +256,8 @@ RSpec.describe 'Api::Admin::TrueviewLab', type: :request do
 
       image = (Vips::Image.black(300, 200, bands: 3) + 120).cast(:uchar)
       allow(Truebuild::Trueview).to receive(:fetch_source).and_return(bytes: image.jpegsave_buffer, mime: 'image/jpeg')
+      # The layer's finish is one the model still offers (a retired one is not cut again).
+      allow(Truebuild::Trueview::Surfaces).to receive(:offered_keys).and_return(nil)
       allow(Truebuild::Trueview::Surfaces).to receive(:find!) do |*_, correction:|
         expect(correction).to eq('Leave the stools out.')
         TruebuildSurfaceMask.create!(source_url: kitchen_photo, surface: 'cabinets', version: Truebuild::Trueview::Surfaces::VERSION,

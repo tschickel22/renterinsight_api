@@ -11,7 +11,18 @@ namespace :truebuild do
       run = TruebuildFactoryRun.find(args[:run_id].presence || abort('Say which run: truebuild:session_checks:pending[RUN,LIMIT]'))
       list = Truebuild::Trueview::SessionChecks.pending(run, limit: (args[:limit] || 200).to_i)
       Setting.set('platform', nil, "session_checks:pending:#{run.id}", list)
-      puts "SESSION_CHECKS run=#{run.id} pending=#{list.size} waiting=#{Truebuild::Trueview::SessionChecks.waiting(run).count}"
+      # A session is here: this run's outlines may wait for it (OutlineChecks).
+      Truebuild::Trueview::OutlineChecks.attend!(run)
+      outlines = Truebuild::Trueview::OutlineChecks.pending(run)
+      Setting.set('platform', nil, "outline_checks:pending:#{run.id}", outlines)
+      puts "SESSION_CHECKS run=#{run.id} pending=#{list.size} waiting=#{Truebuild::Trueview::SessionChecks.waiting(run).count} outlines=#{outlines.size}"
+    end
+
+    desc "A session is watching this run for MINUTES: its outlines wait for it, not the API"
+    task :here, %i[run_id minutes] => :environment do |_, args|
+      run = TruebuildFactoryRun.find(args[:run_id])
+      Truebuild::Trueview::OutlineChecks.attend!(run, minutes: args[:minutes].presence || 60)
+      puts "SESSION_CHECKS run=#{run.id} watched until #{Truebuild::Trueview::OutlineChecks.attended_until(run)}"
     end
 
     # Verdicts passed in the command itself (deflated JSON, Base64), for a
@@ -21,6 +32,8 @@ namespace :truebuild do
     task :apply_packed, %i[packed] => :environment do |_, args|
       verdicts = JSON.parse(Zlib::Inflate.inflate(Base64.decode64(args[:packed].to_s)).force_encoding('UTF-8'))
       tally = Truebuild::Trueview::SessionChecks.apply_all!(verdicts)
+      run = TruebuildFactoryRun.find_by(id: verdicts['run'])
+      Truebuild::Trueview::OutlineChecks.attend!(run) if run
       puts "SESSION_CHECKS #{tally.to_json}"
     end
 

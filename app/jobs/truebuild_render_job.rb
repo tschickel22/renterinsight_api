@@ -66,7 +66,7 @@ class TruebuildRenderJob < ApplicationJob
     # A drawing waiting on a Claude Code session's verdict (SessionChecks)
     # has no job either, by design: drawn again it would be paid twice.
     rows = scope.where(status: %w[queued running]).where(updated_at: ...GRACE.ago).where("usage->>'batch' IS NULL")
-                .where.not("usage ? 'awaiting_check'").to_a
+                .where.not("usage ? 'awaiting_check'").where.not("usage ? 'waiting_outline'").to_a
     live = live_render_ids
     return rows.select { |r| r.updated_at < stale_after.ago } if live.nil?
 

@@ -14,7 +14,8 @@ module Truebuild
     # photo, and hands back verdicts (apply!), which do what the API's verdict
     # would have: pass, draw again, or hold back for the run's end.
     #
-    # Outline checks and photo picks still go through the API (phase 2).
+    # Outline checks wait for the session too, while one is there
+    # (OutlineChecks). Photo picks still go through the API.
     #
     # A run drawing right away (not batched) does the same since 2026-12-17:
     # each drawing job draws once (draw_once!) and leaves the verdict to the
@@ -109,7 +110,8 @@ module Truebuild
         run_id = verdicts.delete('run').to_i
         raise ArgumentError, 'Say which run the verdicts are for' unless run_id.positive?
 
-        verdicts.each_with_object(Hash.new(0)) do |(id, verdict), tally|
+        outlines, verdicts = verdicts.partition { |id, _| id.start_with?('o') }.map(&:to_h)
+        verdicts.each_with_object(OutlineChecks.apply_all!(run_id, outlines)) do |(id, verdict), tally|
           row = TruebuildRender.find_by(id: id)
           left = if row.nil? then 'missing'
                  elsif row.usage['factory_run_id'].to_i != run_id then 'other_run'

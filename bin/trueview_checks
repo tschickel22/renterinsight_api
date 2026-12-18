@@ -4,7 +4,14 @@
 #
 #   bin/trueview_checks runs              # the runs with drawings waiting, and how many
 #   bin/trueview_checks list RUN [limit]  # lists what waits in that run, a check sheet per drawing
+#   bin/trueview_checks here RUN [MIN]    # you are watching this run (60 minutes): its outlines wait for you, not the API
 #   bin/trueview_checks apply RUN FILE    # applies verdicts: { "id": { "score": 1-5, "note": "..." } }
+#
+# An outline is listed as "o12", first, since it holds up every color of its surface. Its verdict has the
+# fields its question names: { "o12": { "present": true, "fit": 1-5, "spills_onto": "none", "spill_size": "none",
+# "misses": "none", "miss_size": "none", "note": "..." } } (all of them; only "present" and "note" when false).
+# Outlines wait only when the platform setting trueview_outline_check_mode is 'session'.
+# They wait 10 minutes, then the API checks them. Listing or applying counts as watching for 10 minutes.
 #
 # Always name your own run: another run's drawings belong to the session that started it.
 # Each step runs as a Render one-off job on the jobs worker's image (its own
@@ -17,7 +24,7 @@ WORKER=srv-db98ronf3r2c73aik8l0
 DB=dpg-d3t4igili9vc73dodm00-a
 DIR=${TRUEVIEW_CHECKS_DIR:-${TMPDIR:-/tmp}/trueview_checks}
 case "${1:-}" in
-  list|apply)
+  list|apply|here)
     [[ "${2:-}" =~ ^[0-9]+$ ]] || { echo "Name the run: bin/trueview_checks $1 RUN ... (bin/trueview_checks runs shows them)" >&2; exit 1; }
     RUN=$2
     DIR=$DIR/run-$RUN ;;
@@ -48,11 +55,17 @@ case "${1:-}" in
       from truebuild_renders r left join truebuild_factory_runs f on f.id = (r.usage->>'factory_run_id')::bigint left join manufacturers m on m.id = f.manufacturer_id
       where r.status='running' and r.usage ? 'awaiting_check' and r.usage->'awaiting_check'->>'via' is distinct from 'claude_batch' group by 1, 2 order by 1"
     ;;
+  here)
+    minutes=${3:-60}
+    [[ "$minutes" =~ ^[0-9]+$ ]] || { echo "Minutes, a number" >&2; exit 1; }
+    echo "here: $(job "bin/rails truebuild:session_checks:here[$RUN,$minutes]")"
+    ;;
   list)
     limit=${3:-40}
     [ "$(job "bin/rails truebuild:session_checks:pending[$RUN,$limit]")" = succeeded ] || { echo "pending job failed" >&2; exit 1; }
     # The shared key is what the server wrote before lists were kept per run.
     psql_value "select translate(encode(convert_to(value,'UTF8'),'base64'),E'\n','') from settings where scope_type='platform' and key in ('session_checks:pending:$RUN','session_checks:pending') order by updated_at desc limit 1" > "$DIR/pending.json"
+    psql_value "select translate(encode(convert_to(value,'UTF8'),'base64'),E'\n','') from settings where scope_type='platform' and key='outline_checks:pending:$RUN' order by updated_at desc limit 1" > "$DIR/outlines.json" 2>/dev/null || echo '[]' > "$DIR/outlines.json"
     python3 -I - "$DIR" <<'PY'
 import json, os, subprocess, sys, urllib.request
 d = sys.argv[1]
@@ -64,6 +77,15 @@ def get(url, path, fresh=False):
         urllib.request.urlretrieve(url, path)
     return path if url else None
 out = []
+# Outlines first. Sheet: the photo | the photo with the outline in magenta (an accent in cyan).
+for it in json.loads(open(f"{d}/outlines.json").read().strip() or "[]"):
+    i = it["id"]
+    photo = get(it["photo_url"], f"{d}/img/{i}-photo")
+    laid = get(it["sheet_url"], f"{d}/img/{i}-outline", fresh=True)
+    sheet = f"{d}/sheets/{i}.jpg"
+    sz = subprocess.check_output(["magick", "identify", "-format", "%wx%h", laid + "[0]"]).decode()
+    subprocess.check_call(["magick", "(", photo + "[0]", "-resize", sz + "!", ")", laid + "[0]", "+append", "-resize", "2400x", "-quality", "85", sheet])
+    out.append({"id": i, "sheet": sheet, "surface": it["surface"], "kind": "outline", "holds": it["holds"], "rubric": it["question"]})
 for it in items:
     i = it["id"]
     photo = get(it["photo_url"], f"{d}/img/{i}-photo")
@@ -85,7 +107,7 @@ PY
     ;;
   apply)
     file=${3:?verdicts file}
-    ids=$(python3 -I -c "import json,sys; print(','.join(str(int(k)) for k in json.load(open(sys.argv[1]))))" "$file")
+    ids=$(python3 -I -c "import json,sys; print(','.join([str(int(k)) for k in json.load(open(sys.argv[1])) if not k.startswith('o')] or ['0']))" "$file")
     mine="usage->>'factory_run_id' = '$RUN' and status = 'running' and usage ? 'awaiting_check'"
     echo "Left alone (another run's, or judged since the list was made):"
     render psql "$DB" -o text --command "select id, usage->>'factory_run_id' as run, status, usage->'check'->>'by' as judged_by, usage->'check'->>'score' as score from truebuild_renders where id in ($ids) and ($mine) is not true order by id"
@@ -94,7 +116,7 @@ PY
 import base64, json, sys, zlib
 v = json.load(open(sys.argv[1]))
 mine = {l.strip() for l in open(sys.argv[3])}
-ids = [k for k in v if str(int(k)) in mine]
+ids = [k for k in v if k.startswith('o')] + [k for k in v if not k.startswith('o') and str(int(k)) in mine]
 for n in range(0, len(ids), 15):   # keeps each start command short
     part = {"run": int(sys.argv[2]), **{k: v[k] for k in ids[n:n + 15]}}
     print(base64.b64encode(zlib.compress(json.dumps(part).encode())).decode())
@@ -103,7 +125,9 @@ PY
       echo "apply: $(job "bin/rails truebuild:session_checks:apply_packed[$pack]")"
     done < "$DIR/packs.txt"
     render psql "$DB" -o text --command "select status, count(*) from truebuild_renders where id in ($ids) group by 1"
+    outlines=$(python3 -I -c "import json,sys; print(','.join([str(int(k[1:])) for k in json.load(open(sys.argv[1])) if k.startswith('o')]))" "$file")
+    [ -z "$outlines" ] || render psql "$DB" -o text --command "select status as still_waiting, count(*) from truebuild_outline_checks where id in ($outlines) and status = 'waiting' group by 1"
     ;;
   *)
-    sed -n 2,14p "$0"; exit 1 ;;
+    sed -n 2,21p "$0"; exit 1 ;;
 esac

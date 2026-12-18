@@ -358,10 +358,12 @@ module Truebuild
         repair_queued = run.progress['repair_queued'].to_i
         at_google = run.batch? && run.renders.where(status: 'running').where("usage ? 'batch_name'").exists?
         awaiting = SessionChecks.waiting(run).count
+        outlines = OutlineChecks.waiting(run).count
+        held = outlines.positive? ? OutlineChecks.held(run).count : 0
         phase = if run.status != 'running' then run.status
                 elsif run.models_queued < run.variant_ids.size then 'queuing'
                 elsif at_google then 'waiting_on_google'
-                elsif awaiting.positive? && open == awaiting then 'waiting_on_claude_code'
+                elsif (awaiting + held).positive? && open == awaiting + held then 'waiting_on_claude_code'
                 elsif open.positive? then repair_queued.positive? ? 'repairing' : 'drawing'
                 elsif repair_queued > run.progress['repair_rounds'].to_i || redos_pending?(run) then 'repairing'
                 else 'finished'
@@ -380,7 +382,7 @@ module Truebuild
           drawings: { done: counts['done'].to_i, held_back: counts['rejected'].to_i, not_in_photo: counts['skipped'].to_i,
                       failed: counts['failed'].to_i, waiting: open, cancelled: counts['cancelled'].to_i },
           mode: run.mode, scheduled_at: run.scheduled_at, batches: Array(run.progress['batches']).size,
-          checks: run.progress['checks'] || 'api', awaiting_checks: awaiting,
+          checks: run.progress['checks'] || 'api', awaiting_checks: awaiting, awaiting_outlines: outlines, held_by_outlines: held,
           patterns: Array(run.progress['patterns']).map { |p| p.slice('surface', 'held', 'of', 'cause', 'summary', 'action') },
           created_at: run.created_at, stopped_at: run.stopped_at }
       end

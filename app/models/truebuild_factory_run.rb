@@ -48,7 +48,9 @@ class TruebuildFactoryRun < ApplicationRecord
     return 0.0 if photos.empty?
 
     TruebuildSurfaceMask.where(source_url: photos, created_at: created_at..(stopped_at || Time.current))
-                        .sum(Arel.sql("COALESCE((usage->>'cost_usd')::numeric, 0)")).to_f
+                        .sum(Arel.sql("COALESCE((usage->>'cost_usd')::numeric, 0)")).to_f +
+      # Painted and waiting for its check, so not on a mask yet (OutlineChecks).
+      TruebuildOutlineCheck.where(truebuild_factory_run_id: id).sum(:cost_usd).to_f
   end
   def models_queued = progress['models_queued'].to_i
   def committed_usd = progress['committed_usd'].to_f
