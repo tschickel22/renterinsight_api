@@ -424,6 +424,12 @@ RSpec.describe Truebuild::Trueview::Surfaces do
     end
 
 
+    it "Clayton's Epic DeSoto bath: a vanity top with no lip stops where it meets the dark wall behind the faucets" do
+      words = described_class.describe('Bath Vanity Countertop')
+      expect(words).to include('Where the top meets the wall with no lip, stop at that line')
+      expect(words).to include('wall paneling, paint or tile behind the faucets is not countertop')
+    end
+
     it "Clayton's Epic Voyage and DeSoto kitchens: two tone lowers, posts, shelves and mirror frames stay out of the cabinets" do
       words = described_class.describe('Kitchen Cabinets')
       expect(words).to include('take only the cabinets in the main finish', 'lower cabinets or an island painted another color')

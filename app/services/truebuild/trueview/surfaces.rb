@@ -91,9 +91,14 @@ module Truebuild
         ['appliances', /appliance/i,
          'the kitchen appliances: refrigerator, range or cooktop, range hood or over the range microwave, and dishwasher. Not cabinets or countertops'],
         ['countertop', /counter/i,
+        # Clayton's Epic DeSoto bath (2026-12-17): with no lip on the vanity top,
+        # the outliner ran about 100 px up the dark wall paneling behind the left
+        # faucet and left a jagged front edge, so Calacatta was drawn twice as a
+        # marble backsplash with a chipped edge. Outlined by hand (mask 5383).
          'the countertops: the top surface and its front edge facing the camera (the band of the same material above the ' \
          'cabinet doors), an island top, and any short backsplash lip of the same material, right up to ' \
-         'the rim of each sink on all sides. Not the sink or the cabinets'],
+         'the rim of each sink on all sides. Where the top meets the wall with no lip, stop at that line: wall ' \
+         'paneling, paint or tile behind the faucets is not countertop, however dark. Not the sink or the cabinets'],
         ['backsplash', /backsplash/i,
          'the backsplash: the tile, brick or panel on the wall above the countertops, everywhere it runs (beside a window, ' \
          'behind the range up to the hood). Not the range, microwave, hood, outlets, window, cabinets or anything on the counter'],
