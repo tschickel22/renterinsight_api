@@ -157,6 +157,8 @@ module Truebuild
         return if redos_pending?(run)
         # The singles are drawn: now each cabinet color with each pull (Combos), in this run.
         return if Combos.queue_for_run!(run).positive?
+        # Then a metal roof's other colors, laid on the one drawn (MetalRoofs).
+        return if MetalRoofs.queue_for_run!(run).positive?
         # Then each paint color on each wall style, nothing to pay for (WallStyles).
         return if WallStyles.queue_for_run!(run).positive?
 
@@ -200,7 +202,8 @@ module Truebuild
                                          .pluck(:source_url, :surface)
 
         queued = 0
-        held = run.renders.where(status: 'rejected').to_a.select { |r| r.usage['mask_version'].to_i >= Layer::VERSION }
+        # A color laid on a metal roof is hidden when it fails, never drawn (MetalRoofs).
+        held = run.renders.where(status: 'rejected').where("NOT usage ? 'roof_from'").to_a.select { |r| r.usage['mask_version'].to_i >= Layer::VERSION }
         passed = run.renders.done.where(source_url: held.map(&:source_url)).pluck(:source_url, :selection_key, :prompt).to_set
         cost = rates[:layer] * 2 # on the larger model
         # What each model offers now. A finish renamed or retired since it was
@@ -412,6 +415,7 @@ module Truebuild
         # Plain colors laid on the photo (Tint): only their check is paid.
         unseen = fresh.reject { |p| seen.include?([p[:photo], p[:key], p[:prompt]]) }
         tinted = Tint.enabled? ? unseen.select { |p| Tint.hex_for(p[:selection], Array(p[:swatch_ids]).first) } : []
+        tinted += unseen.select { |p| MetalRoofs.laid?(p, plan) } # laid on the one metal roof drawn
         tints = tinted.size
         # The photo's own finish recolored (Recolor): only its check is paid.
         recolors = (unseen - tinted).count { |p| Recolor.likely?(p[:selection], Array(p[:swatch_ids]).first) }
