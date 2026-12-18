@@ -53,4 +53,24 @@ RSpec.describe 'GET /api/v1/websites/by_slug_public/:slug', type: :request do
 
     expect(json.dig('inventory_embed_config', 'token')).to eq(company.public_inventory_token)
   end
+
+  # Best Buy Homes (2026-12-18): "In stock first" was saved and the preview
+  # still opened newest first, because only the published site was sent it.
+  describe 'the order homes are listed in' do
+    before { Setting.set('Company', company.id, 'embed_inventory_config', { 'inStockFirst' => true, 'defaultSort' => 'sqft_high' }) }
+
+    it 'reaches the slug preview' do
+      get "/api/v1/websites/by_slug_public/#{website.slug}"
+
+      expect(json.dig('inventory_embed_config', 'card')).to include('inStockFirst' => true, 'defaultSort' => 'sqft_high')
+    end
+
+    it 'reaches the shared preview link' do
+      website.update!(preview_token: SecureRandom.hex(5))
+      get "/api/v1/websites/by_token/#{website.preview_token}"
+
+      expect(response).to have_http_status(:ok)
+      expect(json.dig('inventory_embed_config', 'card')).to include('inStockFirst' => true, 'defaultSort' => 'sqft_high')
+    end
+  end
 end

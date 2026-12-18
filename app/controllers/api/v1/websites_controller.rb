@@ -116,11 +116,7 @@ class Api::V1::WebsitesController < ApplicationController
     )
 
     # Include inventory embed config so website builder can auto-configure inventory blocks
-    website_json['inventory_embed_config'] = {
-      token: @company.public_inventory_token,
-      company_id: @company.id,
-      enabled: @company.public_inventory_enabled || false
-    }
+    website_json['inventory_embed_config'] = Websites::PublicPayload.inventory_embed_config(@company)
 
     # Include calculator settings from company loan_settings
     website_json['calculator_settings'] = build_calculator_settings(@company)
@@ -445,11 +441,7 @@ class Api::V1::WebsitesController < ApplicationController
     website_json['inventory_settings'] = Websites::InventorySettings.new(@website).public_h
 
     # Include inventory embed config for public preview
-    website_json['inventory_embed_config'] = {
-      token: @website.company.public_inventory_token,
-      company_id: @website.company.id,
-      enabled: @website.company.public_inventory_enabled || false
-    }
+    website_json['inventory_embed_config'] = Websites::PublicPayload.inventory_embed_config(@website.company)
 
     # Same omission this endpoint's sibling had: the published site learns
     # whether the dealer owns the assistant through Websites::PublicPayload, and
@@ -560,11 +552,7 @@ class Api::V1::WebsitesController < ApplicationController
     website_json['calculator_settings'] = build_calculator_settings(company)
     website_json['inventory_settings'] = Websites::InventorySettings.new(@website).public_h
 
-    website_json['inventory_embed_config'] = {
-      token: company.public_inventory_token,
-      company_id: company.id,
-      enabled: company.public_inventory_enabled || false
-    }
+    website_json['inventory_embed_config'] = Websites::PublicPayload.inventory_embed_config(company)
 
     # The published site sends this through Websites::PublicPayload and the
     # draft preview did not, so the assistant a dealer is paying for was
@@ -602,11 +590,7 @@ class Api::V1::WebsitesController < ApplicationController
     )
 
     # Include inventory embed config
-    website_json['inventory_embed_config'] = {
-      token: @company.public_inventory_token,
-      company_id: @company.id,
-      enabled: @company.public_inventory_enabled || false
-    }
+    website_json['inventory_embed_config'] = Websites::PublicPayload.inventory_embed_config(@company)
 
     # Include calculator settings from company loan_settings
     website_json['calculator_settings'] = build_calculator_settings(@company)
