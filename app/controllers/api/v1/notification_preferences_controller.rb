@@ -1,6 +1,7 @@
 # app/controllers/api/v1/notification_preferences_controller.rb
 class Api::V1::NotificationPreferencesController < ApplicationController
   before_action :set_company_scope
+  after_action :record_own_consent, only: %i[create update bulk_update update_category]
   
   def index
     # Get or create all preferences for user
@@ -140,6 +141,21 @@ class Api::V1::NotificationPreferencesController < ApplicationController
   end
   
   private
+
+  # Switching texts or emails on here is the person's own yes, so an earlier
+  # "no" recorded for them must not keep silently holding their alerts back.
+  def record_own_consent
+    return unless response.successful?
+
+    sent = [params[:notification_preference], *Array(params[:preferences])].compact
+    on = ->(key) { sent.any? { |p| p.respond_to?(:key?) && ActiveModel::Type::Boolean.new.cast(p[key]) } || nil }
+    current_user.record_contact_consent(
+      sms: (on.call(:sms_enabled) if current_user.sms_opt_in == false),
+      email: (on.call(:email_enabled) if current_user.email_opt_in == false),
+      by: current_user
+    )
+    current_user.save if current_user.changed?
+  end
   
   def preference_params
     params.require(:notification_preference).permit(

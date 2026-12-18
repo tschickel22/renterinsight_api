@@ -183,7 +183,8 @@ module Api
           recipient_data: {
             email_template_id: params[:emailTemplateId] || params[:email_template_id],
             sms_template_id: params[:smsTemplateId] || params[:sms_template_id]
-          }.compact.stringify_keys
+          }.compact.stringify_keys,
+          consent: { sms: cast_flag(params[:sms_consent]), email: cast_flag(params[:email_consent]) }
         )
         
         if result[:success]
@@ -247,6 +248,7 @@ module Api
         end
 
         saved = ::User.transaction do
+          @user.record_contact_consent(sms: cast_flag(params[:sms_consent]), email: cast_flag(params[:email_consent]), by: current_user)
           @user.update(user_params).tap do |ok|
             sync_locations(Array(params[:location_ids]), params[:location_role]) if ok && change_locations
             @user.set_lists_open_on!(@company.id, params[:lists_open_on].to_s) if ok && params.key?(:lists_open_on)
@@ -518,6 +520,11 @@ module Api
         end
       end
       
+      # nil when the key was not sent, so an answer already recorded is kept.
+      def cast_flag(value)
+        ActiveModel::Type::Boolean.new.cast(value)
+      end
+
       def user_params
         params.require(:user).permit(
           :email,
@@ -671,6 +678,9 @@ module Api
           listsOpenOn: user.lists_open_on(@company.id),
           title: user.title,
           department: user.department,
+          smsConsent: user.sms_opt_in,
+          emailConsent: user.email_opt_in,
+          consentRecordedAt: user.contact_consent_recorded_at&.iso8601,
           
           # MFA Status (camelCase for frontend, boolean conversion)
           mfaEnabled: mfa_status != 'none',

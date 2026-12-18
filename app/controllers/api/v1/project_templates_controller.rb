@@ -17,8 +17,9 @@ module Api
                      notify_client_on_start notify_client_on_complete estimated_days icon color
                      default_vendor_id default_assigned_to_id],
             include: {
-              project_template_phase_tasks: { only: PHASE_TASK_FIELDS }
-            }
+              project_template_phase_tasks: { only: PHASE_TASK_FIELDS, methods: [:default_vendor_ids] }
+            },
+            methods: [:default_vendor_ids]
           ).merge('default_tasks' => phase.default_tasks || [])
         end
       end
@@ -40,7 +41,7 @@ module Api
 
         payload = {
           items: templates.map do |t|
-            t.as_json(only: %i[id name description template_type is_default is_active phase_count default_vendor_id default_assigned_to_id location_id created_at updated_at])
+            t.as_json(only: %i[id name description template_type is_default is_active phase_count default_vendor_id default_assigned_to_id location_id created_at updated_at], methods: [:default_vendor_ids])
               .merge('project_template_phases' => phases_json(t.project_template_phases.ordered))
           end
         }
@@ -62,7 +63,7 @@ module Api
 
         render json: {
           template: @template.as_json(
-            only: %i[id name description template_type is_default is_active phase_count default_vendor_id default_assigned_to_id location_id created_at updated_at]
+            only: %i[id name description template_type is_default is_active phase_count default_vendor_id default_assigned_to_id location_id created_at updated_at], methods: [:default_vendor_ids]
           ).merge('project_template_phases' => phases_json(@template.project_template_phases.ordered))
         }
       end
@@ -83,7 +84,7 @@ module Api
         end
 
         render json: {
-          template: template.as_json(only: %i[id name description template_type is_default is_active phase_count default_vendor_id default_assigned_to_id created_at])
+          template: template.as_json(only: %i[id name description template_type is_default is_active phase_count default_vendor_id default_assigned_to_id created_at], methods: [:default_vendor_ids])
             .merge('project_template_phases' => phases_json(template.project_template_phases.ordered))
         }, status: :created
 
@@ -108,7 +109,7 @@ module Api
         end
 
         render json: {
-          template: @template.as_json(only: %i[id name description template_type is_default is_active phase_count default_vendor_id default_assigned_to_id updated_at])
+          template: @template.as_json(only: %i[id name description template_type is_default is_active phase_count default_vendor_id default_assigned_to_id updated_at], methods: [:default_vendor_ids])
             .merge('project_template_phases' => phases_json(@template.project_template_phases.ordered))
         }
 
@@ -132,7 +133,7 @@ module Api
         new_template.update!(created_by_id: current_user.id)
 
         render json: {
-          template: new_template.as_json(only: %i[id name description template_type is_default is_active phase_count default_vendor_id default_assigned_to_id created_at])
+          template: new_template.as_json(only: %i[id name description template_type is_default is_active phase_count default_vendor_id default_assigned_to_id created_at], methods: [:default_vendor_ids])
             .merge('project_template_phases' => phases_json(new_template.project_template_phases.ordered))
         }, status: :created
       end
@@ -148,7 +149,7 @@ module Api
       def template_params
         params.require(:project_template).permit(
           :name, :description, :template_type, :is_default, :is_active, :location_id,
-          :default_vendor_id, :default_assigned_to_id
+          :default_vendor_id, :default_assigned_to_id, default_vendor_ids: []
         )
       end
 
@@ -160,7 +161,7 @@ module Api
         user_ids = []
         collect = lambda do |h|
           next unless h.respond_to?(:[])
-          vendor_ids << h[:default_vendor_id] if h[:default_vendor_id].present?
+          vendor_ids.concat(listed_vendor_ids(h))
           user_ids << h[:default_assigned_to_id] if h[:default_assigned_to_id].present?
         end
         collect.call(params[:project_template]) if params[:project_template].present?
@@ -169,7 +170,7 @@ module Api
           Array(phase[:tasks]).each { |task| collect.call(task) }
         end
 
-        vendor_ids = vendor_ids.map(&:to_i).uniq
+        vendor_ids = vendor_ids.uniq
         user_ids = user_ids.map(&:to_i).uniq
         bad_vendors = vendor_ids - @company.vendors.not_deleted.where(id: vendor_ids).pluck(:id)
         bad_users = user_ids - @company.users.where(id: user_ids).pluck(:id)
@@ -180,6 +181,12 @@ module Api
         errors << 'Default employee must be one of your own users' if bad_users.any?
         render json: { errors: errors }, status: :unprocessable_entity
         false
+      end
+
+      # The contractors a template, phase or task names, lead first. A screen
+      # loaded before the list existed sends only the one.
+      def listed_vendor_ids(data)
+        VendorList.clean(data.key?(:default_vendor_ids) ? data[:default_vendor_ids] : data[:default_vendor_id])
       end
 
       # Build phases (and their tasks) from params array
@@ -203,7 +210,8 @@ module Api
                 'is_required' => ActiveModel::Type::Boolean.new.cast(task_data[:is_required]) || false,
                 'client_actionable' => ActiveModel::Type::Boolean.new.cast(task_data[:client_actionable]) || false,
                 'checklist_items' => task_data[:checklist_items] || [],
-                'default_vendor_id' => task_data[:default_vendor_id].presence&.to_i,
+                'default_vendor_id' => listed_vendor_ids(task_data).first,
+                'default_vendor_ids' => listed_vendor_ids(task_data),
                 'default_assigned_to_id' => task_data[:default_assigned_to_id].presence&.to_i
               }
             end
@@ -221,7 +229,7 @@ module Api
             icon:                      phase_data[:icon],
             color:                     phase_data[:color],
             default_tasks:             rich_tasks,
-            default_vendor_id:         phase_data[:default_vendor_id].presence,
+            default_vendor_ids:        listed_vendor_ids(phase_data),
             default_assigned_to_id:    phase_data[:default_assigned_to_id].presence
           )
 
@@ -236,7 +244,7 @@ module Api
               visible_to_client: task_data[:visible_to_client] || false,
               client_actionable: task_data[:client_actionable] || false,
               estimated_days:    task_data[:estimated_days],
-              default_vendor_id: task_data[:default_vendor_id].presence,
+              default_vendor_ids: listed_vendor_ids(task_data),
               default_assigned_to_id: task_data[:default_assigned_to_id].presence
             )
           end

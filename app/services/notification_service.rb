@@ -361,6 +361,7 @@ class NotificationService
   
   # Returns true only when the email actually went out.
   def self.send_email(notification, user)
+    return false if user.try(:email_alerts_allowed?) == false
     return false unless user.email.present?
 
     begin
@@ -411,6 +412,7 @@ class NotificationService
   
   def self.send_sms(notification, user)
     return unless user.phone.present?
+    return if user.try(:text_alerts_allowed?) == false
     
     begin
       # Use broadcasting company for SMS settings (for cross-company broadcasts)

@@ -21,19 +21,18 @@ class ProjectTemplateAssignmentResolver
 
   # level: :template, :phase (template_phase) or :task (template_phase, task)
   # task is a ProjectTemplatePhaseTask or a default_tasks hash.
-  def vendor_id(level, template_phase = nil, task = nil)
-    id, source = pick(level, template_phase, task, :default_vendor_id)
-    return nil unless id
-
-    vendor = usable_vendor(id)
-    return vendor.id if vendor
-
-    flag('contractor', id, source, template_phase, task)
-    nil
+  # A default can name several contractors, lead first. One who cannot be used is
+  # flagged and the others still get the work.
+  def vendor_ids(level, template_phase = nil, task = nil)
+    ids, source = pick(level, template_phase, task, :default_vendor_ids)
+    Array(ids).select do |id|
+      usable_vendor(id).present?.tap { |usable| flag('contractor', id, source, template_phase, task) unless usable }
+    end
   end
 
   def user_id(level, template_phase = nil, task = nil)
     id, source = pick(level, template_phase, task, :default_assigned_to_id)
+    id = id&.to_i
     return nil unless id
 
     user = usable_user(id)
@@ -43,16 +42,16 @@ class ProjectTemplateAssignmentResolver
     nil
   end
 
-  def assign_contractor!(phase_task, vendor_id, assigned_by:)
-    return unless vendor_id
-
-    phase_task.contractor_assignments.create!(
-      contractor: @vendors[vendor_id],
-      company: @company,
-      assigned_by: assigned_by,
-      status: 'assigned',
-      assigned_at: Time.current
-    )
+  def assign_contractors!(phase_task, vendor_ids, assigned_by:)
+    vendor_ids.each do |vendor_id|
+      phase_task.contractor_assignments.create!(
+        contractor: @vendors[vendor_id],
+        company: @company,
+        assigned_by: assigned_by,
+        status: 'assigned',
+        assigned_at: Time.current
+      )
+    end
   end
 
   private
@@ -62,14 +61,20 @@ class ProjectTemplateAssignmentResolver
     candidates << [task_value(task, field), :task] if level == :task
     candidates << [template_phase&.public_send(field), :phase] if level.in?(%i[task phase])
     candidates << [@template.public_send(field), :template]
-    candidates.find { |value, _| value.present? }&.then { |value, source| [value.to_i, source] }
+    candidates.find { |value, _| value.present? }
   end
 
   def task_value(task, field)
     return nil if task.nil?
     return task.public_send(field) if task.respond_to?(field)
 
-    task.with_indifferent_access[field] if task.respond_to?(:with_indifferent_access)
+    return unless task.respond_to?(:with_indifferent_access)
+
+    data = task.with_indifferent_access
+    # Task JSON saved before a task could name several contractors has only the one.
+    return VendorList.clean([data[:default_vendor_id], *Array(data[:default_vendor_ids])]) if field == :default_vendor_ids
+
+    data[field]
   end
 
   # A template may only name this company's own vendors (any type), so look up

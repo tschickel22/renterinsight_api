@@ -79,6 +79,7 @@ class ActivityNotificationService
 
   def should_send_sms?(settings)
     return false unless settings.dig(:sms, :isEnabled)
+    return false if @assigned_user.try(:sms_opt_in) == false
     # Check if user has phone number
     return false unless @assigned_user.respond_to?(:phone) && @assigned_user.phone.present? rescue false
     

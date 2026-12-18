@@ -34,10 +34,11 @@ class ContractorDates
     @task = assignment.assignable
   end
 
-  # The task's phase, when this contractor runs the whole phase.
+  # The task's phase, when this contractor runs the whole phase alone. Vendors
+  # sharing a phase each speak for their own tasks, not for its dates.
   def phase_owned
     phase = @task.try(:project_phase)
-    phase if phase && phase.assigned_vendor_id.present? && phase.assigned_vendor_id == @assignment.vendor_id
+    phase if phase && phase.assigned_vendor_ids == [@assignment.vendor_id]
   end
 
   # Records what the contractor proposed and applies it when nothing is
