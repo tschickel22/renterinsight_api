@@ -112,8 +112,8 @@ class PasswordResetService
     raise UserNotFoundError, 'User not found' unless user
 
     # Update password
-    if user.is_a?(BuyerPortalAccess)
-      user.update!(password: new_password)
+    if user.is_a?(Vendor)
+      user.set_portal_password!(new_password)
     else
       user.update!(password: new_password)
     end
@@ -123,6 +123,10 @@ class PasswordResetService
 
     # Log the reset
     log_password_reset(user, token_record.user_type)
+
+    # A vendor's session is its own kind, so they sign in with the new password
+    # instead of being handed a staff or buyer token.
+    return { success: true, message: 'Password has been reset successfully' } if user.is_a?(Vendor)
 
     # Generate JWT token for auto-login
     jwt_token = generate_auth_token(user)
@@ -150,6 +154,7 @@ class PasswordResetService
       if email
         user = User.sign_in_accounts.find_by(email: email.downcase)
         user ||= BuyerPortalAccess.find_by(email: email.downcase)
+        user ||= Vendor.portal_account_for(email)
       elsif phone
         # Try User model first (ALL company users: admin, staff, manager, etc.)
         user = find_user_by_phone(phone, nil)
@@ -178,6 +183,8 @@ class PasswordResetService
   def find_user_by_token(token_record)
     if token_record.user_type == 'admin'
       User.find_by(id: token_record.user_id)
+    elsif token_record.user_type == 'contractor'
+      Vendor.where(is_deleted: [false, nil], status: 'active').find_by(id: token_record.user_id)
     else
       BuyerPortalAccess.find_by(id: token_record.user_id)
     end
@@ -230,6 +237,8 @@ class PasswordResetService
     # BuyerPortalAccess model = client/portal users
     if user.is_a?(User)
       'admin'
+    elsif user.is_a?(Vendor)
+      'contractor'
     else
       'client'
     end

@@ -124,6 +124,41 @@ class Vendor < ApplicationRecord
     password_login_enabled? && password_digest.present?
   end
 
+  # The vendor record a portal sign-in email belongs to. Several dealers can each
+  # have a vendor row for the same person, so pick the oldest active one.
+  def self.portal_account_for(email)
+    email = email.to_s.downcase.strip
+    return if email.blank?
+
+    where(email: email, is_deleted: [false, nil], status: 'active').order(:created_at).first
+  end
+
+  # One password for the person, whichever dealer's row they came in through.
+  def set_portal_password!(new_password)
+    update!(password: new_password, password_login_enabled: true)
+    self.class.where(email: email.downcase.strip, is_deleted: [false, nil]).where.not(id: id)
+        .update_all(password_digest: password_digest, password_login_enabled: true, updated_at: Time.current)
+  end
+
+  # Emails a sign-in code, with a link that enters it for them. The code matters
+  # in the phone app: an emailed link opens the browser, not the app.
+  def send_portal_sign_in_email!
+    generate_portal_token!
+    login_url = "#{ENV['FRONTEND_URL'] || 'http://localhost:5173'}/contractor/login"
+
+    CommunicationService.send_email(
+      communicable: self,
+      to: email,
+      subject: 'Your Contractor Portal Login Code',
+      body: "Your 6-digit login code for the Contractor Portal:\n\n" \
+            "#{portal_access_token}\n\n" \
+            "Sign in with this link:\n#{login_url}?token=#{portal_access_token}\n\n" \
+            "Using the app? Tap Contractor Portal on the sign in page, enter your email, " \
+            "then tap \"Already have a code?\". The code and link expire in 30 minutes.",
+      category: 'transactional'
+    )
+  end
+
   # ----- Soft delete (was on Supplier) -----
   def soft_delete!
     update!(is_deleted: true, deleted_at: Time.current, active: false, status: 'inactive')

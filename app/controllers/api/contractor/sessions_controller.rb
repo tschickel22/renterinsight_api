@@ -11,24 +11,7 @@ module Api
 
       # POST /api/contractor/sessions/magic_link
       def magic_link
-        # Any vendor doing project work can sign in, so several vendor rows may
-        # share an email; pick an active one deterministically.
-        contractor = ::Vendor.where(email: params[:email]&.downcase&.strip, is_deleted: [false, nil], status: 'active')
-                             .order(:created_at).first
-
-        if contractor
-          contractor.generate_portal_token!
-
-          CommunicationService.send_email(
-            communicable: contractor,
-            to: contractor.email,
-            subject: 'Your Contractor Portal Login Code',
-            body: "Your 6-digit login code for the Contractor Portal:\n\n" \
-                  "#{contractor.portal_access_token}\n\n" \
-                  "Enter this code on the login page. It expires in 30 minutes.",
-            category: 'transactional'
-          )
-        end
+        ::Vendor.portal_account_for(params[:email])&.send_portal_sign_in_email!
 
         # Always return success to prevent email enumeration
         render json: { ok: true, message: 'If an account exists, a magic link has been sent' }, status: :ok
