@@ -2388,6 +2388,7 @@ Rails.application.routes.draw do
           get :download
           # A filled copy drawn as real PDF text, for printing on paper.
           get :print_copy
+          post :rebuild_from_deal_sheet
           get :share_options
           post :share
           post :locked_copy
