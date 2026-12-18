@@ -13,6 +13,18 @@ RSpec.describe ApplicationCable::Connection, type: :channel do
     expect(connection.current_user).to eq(user)
   end
 
+  it 'connects with the token in the subprotocol header, which is not logged' do
+    protocols = "actioncable-v1-json, actioncable-unsupported, dt-auth.#{JsonWebToken.encode(user_id: user.id)}"
+    connect '/cable', headers: { 'Sec-WebSocket-Protocol' => protocols }
+    expect(connection.current_user).to eq(user)
+  end
+
+  it 'refuses a bad or empty token in the header' do
+    ['actioncable-v1-json, dt-auth.nope', 'actioncable-v1-json, dt-auth.', 'actioncable-v1-json'].each do |protocols|
+      expect { connect '/cable', headers: { 'Sec-WebSocket-Protocol' => protocols } }.to have_rejected_connection
+    end
+  end
+
   it 'refuses no token, a bad token, or a bare user_id' do
     expect { connect '/cable' }.to have_rejected_connection
     expect { connect '/cable', params: { token: 'nope' } }.to have_rejected_connection
