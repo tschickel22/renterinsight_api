@@ -812,6 +812,14 @@ module Api
         
         if detailed
           base.merge!(
+            # The company's own contact details, editable in tenant settings.
+            phone: tenant.phone,
+            email: tenant.email,
+            address_line1: tenant.address_line1,
+            address_line2: tenant.address_line2,
+            city: tenant.city,
+            state: tenant.state,
+            zip_code: tenant.zip_code,
             email_domain: tenant.email_domain,
             email_domain_verified: tenant.email_domain_verified?,
             domain_verified_at: tenant.domain_verified_at,
