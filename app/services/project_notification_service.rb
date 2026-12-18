@@ -607,7 +607,8 @@ class ProjectNotificationService
         result[:email] = { attempted: true, ok: false, to: emails.join(', '), error: e.message }
       end
     else
-      result[:email] = { attempted: false, ok: false, reason: 'Contractor has no email address on file' }
+      result[:email] = { attempted: false, ok: false,
+                         reason: contractor.work_emails_held? ? 'Contractor said no to emails' : 'Contractor has no email address on file' }
     end
 
     # ── SMS. Gated on TCPA opt-in exactly like the automatic path, so a resend can

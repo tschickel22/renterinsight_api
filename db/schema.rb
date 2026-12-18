@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.0].define(version: 2026_12_18_223100) do
+ActiveRecord::Schema[8.0].define(version: 2026_12_18_233000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
   enable_extension "vector"
@@ -9177,6 +9177,9 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_18_223100) do
     t.datetime "sms_consent_recorded_at"
     t.bigint "sms_consent_recorded_by_id"
     t.text "sms_consent_note"
+    t.boolean "email_opt_in"
+    t.datetime "email_consent_recorded_at"
+    t.bigint "email_consent_recorded_by_id"
     t.string "portal_link_token"
     t.datetime "portal_link_expires_at"
     t.index ["company_id"], name: "index_vendors_on_company_id"

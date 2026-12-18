@@ -217,18 +217,38 @@ class Vendor < ApplicationRecord
     sms_opt_in? && phone.present?
   end
 
+  # Work emails: true, false, or nil when nobody has answered (they go out).
+  def record_email_consent!(opted_in:, user: nil)
+    update!(email_opt_in: opted_in, email_consent_recorded_at: Time.current, email_consent_recorded_by_id: user&.id)
+  end
+
+  def work_emails_held?
+    email_opt_in == false
+  end
+
   NoticeRecipient = Struct.new(:name, :email, :phone, :sms_ok, keyword_init: true)
 
   # Who project emails and texts go to: every contact ticked "Gets project
   # emails", or the vendor's own email and phone when nobody is ticked (which is
-  # every vendor that has no contacts, so they keep working as before).
+  # every vendor that has no contacts, so they keep working as before). The
+  # vendor's own email is left out once they said no to emails; sign-in codes
+  # they ask for do not come through here and still go out.
   def notice_recipients
     chosen = vendor_contacts.select(&:receives_project_notices)
     if chosen.any?
       chosen.map { |c| NoticeRecipient.new(name: c.name, email: c.email, phone: c.phone, sms_ok: c.can_receive_sms?) }
     else
-      [NoticeRecipient.new(name: contact_name.presence || name, email: email, phone: phone, sms_ok: can_receive_sms?)]
+      [NoticeRecipient.new(name: contact_name.presence || name, email: (email unless work_emails_held?), phone: phone, sms_ok: can_receive_sms?)]
     end
+  end
+
+  def email_consent_json
+    {
+      emailOptIn: email_opt_in,
+      recordedAt: email_consent_recorded_at,
+      recordedBy: email_consent_recorded_by_id &&
+        User.where(id: email_consent_recorded_by_id).pick(:first_name, :last_name)&.compact&.join(' ').presence
+    }
   end
 
   def sms_consent_json
