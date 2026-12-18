@@ -114,8 +114,7 @@ module Websites
       company = @website.company
       return [] if company.nil?
 
-      company.vehicles
-             .where(is_deleted: [false, nil], status: HomeUrl::SERVABLE_STATUSES)
+      HomeUrl.servable_homes(company)
              .order(updated_at: :desc)
              .limit(MAX_HOMES)
     rescue StandardError

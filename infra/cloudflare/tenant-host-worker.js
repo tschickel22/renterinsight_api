@@ -47,9 +47,11 @@ function ageOf(response) {
 // A snapshot younger than this is left alone. The free KV plan allows 1,000
 // writes a day, and writing on every cache miss (one per page per colo every
 // five minutes) used them all by midday once traffic grew on 2026-11-28. A
-// snapshot is an outage fallback, so half a day old is plenty fresh. Checking
-// its age is a read, and reads are allowed 100 times more.
-const SNAPSHOT_REFRESH_SECONDS = 43200
+// snapshot is an outage fallback, so a week old is fresh enough. It was half a
+// day until 2026-12-18, when GPTBot reading every home on three sites used the
+// whole allowance again. Checking its age is a read, and reads are allowed 100
+// times more.
+const SNAPSHOT_REFRESH_SECONDS = 604800
 
 // Snapshot key: the page, not the query string. A crawler varying the query
 // would otherwise mint a new key, and a write, on every request.
