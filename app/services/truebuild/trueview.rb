@@ -201,7 +201,7 @@ module Truebuild
         end
         break unless render.purpose == 'layer'
 
-        layer = Layer.build(source[:bytes], result[:bytes], mask: mask_image(mask), blocked: blocked_image(mask, source[:bytes]))
+        layer = cut(source[:bytes], result[:bytes], mask)
         verdict = LayerCheck.judge(source[:bytes], layer[:bytes], surface: render.selection.first&.dig('surface'),
                                                                    value: render.selection.first&.dig('value'),
                                                                    pulls: pulls_of(render.selection), **check_with)
@@ -339,7 +339,7 @@ module Truebuild
       end
       surface = render.selection.first&.dig('surface')
       value = render.selection.first&.dig('value')
-      layer = Layer.build(source[:bytes], drawn[:bytes], mask: mask_image(mask), blocked: blocked_image(mask, source[:bytes]))
+      layer = cut(source[:bytes], drawn[:bytes], mask)
       pulls = pulls_of(render.selection)
       # On a run whose checks a Claude Code session gives, a recut waits for
       # the session too. Clayton Epic's run 71 (2026-12-17) sent all 9 of its
@@ -368,6 +368,14 @@ module Truebuild
     def reframed_by(result, aspect)
       img = Vips::Image.new_from_buffer(result[:bytes], '')
       ((img.width.to_f / img.height) / aspect - 1).abs
+    end
+
+    # A model's drawing cut to its surface, the counter it drew too low under
+    # new cabinets covered first (CounterLip). Colors laid on the photo itself
+    # (Tint, Recolor, WallStyles) have nothing drawn low and go to Layer.
+    def cut(source_bytes, drawn_bytes, mask)
+      Layer.build(source_bytes, CounterLip.cover(drawn_bytes, source_bytes, mask), mask: mask_image(mask),
+                                                                                  blocked: blocked_image(mask, source_bytes))
     end
 
     def mask_image(mask)

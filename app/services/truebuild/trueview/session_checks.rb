@@ -66,8 +66,7 @@ module Truebuild
                                 error: "The model changed the photo's framing #{Trueview::DRAW_ATTEMPTS} times")
         end
 
-        layer = Layer.build(ctx[:source][:bytes], result[:bytes], mask: Trueview.mask_image(ctx[:mask]),
-                                                                  blocked: Trueview.blocked_image(ctx[:mask], ctx[:source][:bytes]))
+        layer = Trueview.cut(ctx[:source][:bytes], result[:bytes], ctx[:mask])
         render.update!(cost_usd: spent, model: result[:model] || render.model,
                        usage: render.usage.merge(result[:usage]).merge('batch_model' => key))
         await!(render, kind: 'drawing', layer: layer, image: result)

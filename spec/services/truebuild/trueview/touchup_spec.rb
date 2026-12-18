@@ -11,7 +11,7 @@ RSpec.describe Truebuild::Trueview::Touchup do
     left.join(right, :horizontal).copy(interpretation: :srgb)
   end
   let(:outline) { (Vips::Image.black(200, 100) + 0).draw_rect(255, 0, 0, 100, 100, fill: true).cast(:uchar) }
-  let(:mask) { instance_double(TruebuildSurfaceMask, present?: true, surface: 'cabinets', usage: {}, source_url: 'p') }
+  let(:mask) { instance_double(TruebuildSurfaceMask, key: 'flooring', present?: true, surface: 'cabinets', usage: {}, source_url: 'p') }
 
   def rgb(bytes) = Vips::Image.new_from_buffer(bytes, '')
   def means(img, x, w) = (0..2).map { |i| img.crop(x, 10, w, 80).extract_band(i).avg }
@@ -62,7 +62,7 @@ RSpec.describe Truebuild::Trueview::Touchup do
   end
 
   describe 'a floor set to its sample color' do
-    let(:mask) { instance_double(TruebuildSurfaceMask, present?: true, surface: 'flooring', usage: {}, source_url: 'p') }
+    let(:mask) { instance_double(TruebuildSurfaceMask, key: 'flooring', present?: true, surface: 'flooring', usage: {}, source_url: 'p') }
     let(:drawn) { (photo.cast(:float) * [1.1, 1.0, 0.8]).cast(:uchar) }
     let(:held) { { 'ok' => false, 'note' => 'Too warm and golden against the sample.' } }
 
@@ -104,7 +104,7 @@ RSpec.describe Truebuild::Trueview::Touchup do
     it 'is not done for other surfaces' do
       allow(Truebuild::Trueview::LayerCheck).to receive(:look_again)
       described_class.settle(photo.jpegsave_buffer, { bytes: drawn.pngsave_buffer }, { bytes: 'old' }, held,
-                             instance_double(TruebuildSurfaceMask, present?: true, surface: 'cabinets', usage: {}, source_url: 'p'),
+                             instance_double(TruebuildSurfaceMask, key: 'flooring', present?: true, surface: 'cabinets', usage: {}, source_url: 'p'),
                              { hex: '#B9B19F' }, surface: 'Cabinets', value: 'Putty Grey')
       expect(Truebuild::Trueview::LayerCheck).not_to have_received(:look_again)
     end

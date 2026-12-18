@@ -37,8 +37,7 @@ module Truebuild
 
         source = Trueview.fetch_source(render.source_url)
         drawn = Trueview.fetch_source(render.image_url)
-        layer = Layer.build(source[:bytes], drawn[:bytes], mask: Trueview.mask_image(mask),
-                                                           blocked: Trueview.blocked_image(mask, source[:bytes]))
+        layer = Trueview.cut(source[:bytes], drawn[:bytes], mask)
         render.update!(layer_url: Trueview.store(render, layer[:bytes], layer[:mime], suffix: "pulls-layer-v#{CUT}"),
                        mask_coverage: layer[:coverage], usage: render.usage.except('pull_patch').merge('pulls_cut' => CUT))
         'recut'

@@ -61,7 +61,7 @@ module Truebuild
         return as_was if how.empty?
 
         bytes = touched.pngsave_buffer
-        fixed = Layer.build(source_bytes, bytes, mask: outline, blocked: Trueview.blocked_image(mask, source_bytes))
+        fixed = Trueview.cut(source_bytes, bytes, mask)
         again = LayerCheck.judge(source_bytes, fixed[:bytes], surface: surface, value: value, **check_with)
         cost = again['cost_usd'].to_f
         if !again['ok'] && how.include?('color_matched') && SHADE_SET.include?(Surfaces.category(surface))
