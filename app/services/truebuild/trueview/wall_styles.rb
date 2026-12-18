@@ -18,7 +18,8 @@ module Truebuild
     # finish row [color, style] the buyer API sends as combos. 4 styles by 40
     # paints is 160 a photo, so the lightest and the darkest body color are
     # checked first, as any tint is; once both pass, the rest are laid from
-    # the same walls by the same arithmetic without a look of their own.
+    # the same walls by the same arithmetic without a look of their own. Where
+    # one fails, a color nearer the middle is checked in its place (ends).
     module WallStyles
       module_function
 
@@ -93,21 +94,44 @@ module Truebuild
         body = colors.select { |r| Surfaces.category(r.selection.first['surface']) == 'siding' }.sort_by { |r| lightness(hex_of(r)) }
         return 0 if body.empty?
 
-        probes = [body.first, body.last].uniq
         rows = TruebuildRender.where(purpose: 'layer', source_url: photo, status: HAVE)
                               .where("usage->>'style_from' = ?", style.id.to_s).to_a
-        made = rows.to_set(&:selection_key)
-        todo = probes.reject { |c| made.include?(pair_key(c, style)) }
-        if todo.empty?
-          passed = rows.select { |r| r.status == 'done' && r.usage['style_probe'] }.size
-          return 0 if passed < probes.size
+        made = rows.index_by(&:selection_key)
+        dark, light = ends(body, style, made)
+        return 0 if dark > light
 
-          todo = colors.reject { |c| made.include?(pair_key(c, style)) }
+        probes = [body[dark], body[light]].uniq
+        todo = probes.reject { |c| made.key?(pair_key(c, style)) }
+        if todo.empty?
+          return 0 unless probes.all? { |c| made[pair_key(c, style)].status == 'done' }
+
+          span = [(dark.zero? ? -1 : shade(body[dark])), (light == body.size - 1 ? 256 : shade(body[light]))]
+          todo = colors.select { |c| shade(c).between?(*span) && !made.key?(pair_key(c, style)) }
         end
         created = todo.map { |c| create_row(run, style, c, probe: probes.include?(c)) }
         TruebuildRenderJob.set(queue: :low).perform_later(created.first.id) if created.any? # lays its siblings too
         created.size
       end
+
+      # Where the checked colors stand, darkest first: the two ends, each moved
+      # in past the colors turned down there. What fails at an end is a ragged
+      # rim of the old wall, worst against the color furthest from it. On
+      # Phoenix (2026-12-18) Sealskin (#47423c) failed over a cream house on
+      # five photos, or White Picket Fence (#f0efeb) over a dark one, and all
+      # 18 colors between were left out with it on 16 wall styles.
+      STEPS = 5 # a fifth of the colors at a time: the very next one is as ragged
+
+      def ends(body, style, made)
+        step = (body.size / STEPS.to_f).ceil
+        turned_down = ->(i) { %w[rejected cancelled].include?(made[pair_key(body[i], style)]&.status) }
+        dark = 0
+        light = body.size - 1
+        dark += step while dark < body.size && turned_down.(dark)
+        light -= step while light >= 0 && turned_down.(light)
+        [dark, light]
+      end
+
+      def shade(color) = lightness(hex_of(color))
 
       def pair(color, style) = [color.selection.first, style.selection.first]
       def pair_key(color, style) = TruebuildRender.key_for(pair(color, style))
