@@ -204,20 +204,24 @@ module Truebuild
         queued = 0
         # A color laid on a metal roof is hidden when it fails, never drawn (MetalRoofs).
         held = run.renders.where(status: 'rejected').where("NOT usage ? 'roof_from'").to_a.select { |r| r.usage['mask_version'].to_i >= Layer::VERSION }
-        passed = run.renders.done.where(source_url: held.map(&:source_url)).pluck(:source_url, :selection_key, :prompt).to_set
+        passed = run.renders.done.where(source_url: held.map(&:source_url)).pluck(:source_url, :selection_key).to_set
         cost = rates[:layer] * 2 # on the larger model
         # What each model offers now. A finish renamed or retired since it was
         # drawn is not drawn again: on Lewistown run 46 (2026-12-13) the
         # "Board and Batten Siding" set was renamed "Gable Board and Batten"
         # mid-run, and repair round 1 redrew three of the old set's held
         # drawings at the larger model's price, to be thrown away.
-        offered = variants.to_h { |v| [v.id, Buyer.new(nil, v).plan.to_set { |p| p[:key] }] }
+        # Drawn by today's wording, not the one saved with the old drawing: on
+        # Cavco Phoenix run 79 (2026-12-18) the accent instructions were fixed
+        # mid-run and the redraws still said "ONE wall only".
+        offered = variants.to_h { |v| [v.id, Buyer.new(nil, v).plan.to_h { |p| [p[:key], p[:prompt]] }] }
         held.each do |old|
-          unless offered.fetch(old.catalog_plan_variant_id, Set.new).include?(old.selection_key)
+          wording = offered.fetch(old.catalog_plan_variant_id, {})[old.selection_key]
+          unless wording
             old.update!(status: 'cancelled', usage: old.usage.merge('cancelled_reason' => 'finish no longer offered'))
             next
           end
-          next if passed.include?([old.source_url, old.selection_key, old.prompt])
+          next if passed.include?([old.source_url, old.selection_key])
           next if HeldSummary.shown_anyway?(old, old.usage['check'])
           next if recutting.include?([old.source_url, Surfaces.category(old.selection.first&.dig('surface'))])
           break if spent + cost > run.budget_usd.to_f
@@ -225,8 +229,8 @@ module Truebuild
           old.update!(status: 'superseded')
           row = TruebuildRender.create!(
             old.attributes.slice('catalog_plan_variant_id', 'room', 'source_url', 'selection', 'selection_key', 'model_key',
-                                 'provider', 'model', 'purpose', 'prompt')
-               .merge('status' => 'queued',
+                                 'provider', 'model', 'purpose')
+               .merge('status' => 'queued', 'prompt' => wording,
                       'usage' => old.usage.slice('swatch_ids', 'predraw', 'factory_run_id')
                                    .merge('reviewer_note' => notes(old), 'repair_round' => round,
                                           'draw_with' => STRONGER).compact)

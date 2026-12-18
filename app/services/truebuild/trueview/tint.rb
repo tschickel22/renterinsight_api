@@ -60,7 +60,16 @@ module Truebuild
       # measured 3.05 (a long wall half under its eave) and 7.63 (Bryce's dark
       # green front); the 235 tints that passed on its other photos measured
       # 2.0 or less. Drawn by the image model, all 16 passed.
+      #
+      # Cavco Phoenix's Liberty 28604A (run 79, 2026-12-18): the accent lies
+      # on a shaded porch and a sunny end wall, 2.78. Left to the image model,
+      # 8 of its 20 colors were hidden (laps wiped flat or turned into vertical
+      # boards, Log Cabin as round logs). Laid with the sunny part at the
+      # sample's own brightness instead of the shaded part (sunny_exposure),
+      # every color keeps the laps and none runs out to white. Up to
+      # SUNLIT_LAID_MAX, under the 3.05 that is known to need drawing.
       SUNLIT_MAX = 2.5
+      SUNLIT_LAID_MAX = 3.0
       SUNLIT = ['siding', 'gable cladding'].freeze
 
       def enabled? = ActiveModel::Type::Boolean.new.cast(Setting.get('platform', nil, SETTING, false))
@@ -124,12 +133,16 @@ module Truebuild
         typical = median(inside, mask)
         return nil unless typical&.positive?
         return nil if grain_check && grained?(inside, mask)
-        return nil if sun_check && half_sunlit?(inside, mask, typical)
+        target = target_linear(hex)
+        if sun_check && (sun = sun_ratio(inside, mask, typical)) > SUNLIT_MAX
+          return nil if sun > SUNLIT_LAID_MAX
+
+          exposure = sunny_exposure(target, sun, exposure)
+        end
 
         shade = (light * exposure / typical).cast(:float)
         shade = (shade < SHADE.min).ifthenelse(SHADE.min, shade)
         shade = (shade > SHADE.max).ifthenelse(SHADE.max, shade)
-        target = target_linear(hex)
         painted = Vips::Image.bandjoin(target.map { |c| shade * c })
         painted = (painted > 1.0).ifthenelse(1.0, painted).copy(interpretation: :scrgb)
         out = mask.ifthenelse(painted, linear).colourspace(:srgb).cast(:uchar)
@@ -232,11 +245,15 @@ module Truebuild
         high / [low, 0.001].max > SPREAD_MAX
       end
 
-      # Part of the wall in sun far brighter than the rest (SUNLIT_MAX).
-      def half_sunlit?(inside, mask, typical)
+      # How much brighter the wall's sunny part is than most of it (SUNLIT_MAX).
+      def sun_ratio(inside, mask, typical)
         high = percentile(inside, mask, 0.9)
-        !high.nil? && high / typical > SUNLIT_MAX
+        high ? high / typical : 1.0
       end
+
+      # Low enough that the sunny part comes out as the sample, not past
+      # white; the shaded part then falls below it as far as it does in the photo.
+      def sunny_exposure(target, sun, exposure) = [exposure, 1.0 / (sun * [target.max, 0.001].max)].min
 
       # The brightness below which q of the surface lies, from its histogram.
       def percentile(inside, mask, q)

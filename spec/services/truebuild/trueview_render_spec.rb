@@ -329,6 +329,13 @@ RSpec.describe 'TrueView rendering' do
         .to include('never add hardware')
     end
 
+    it "keeps plain drawer fronts plain, and a two tone wall's colors where they are (Cavco Phoenix run 79)" do
+      cabinets = Truebuild::Trueview.prompt(room: 'bath', selection: [{ 'surface' => 'Cabinets', 'value' => 'Cimarron' }])
+      expect(cabinets).to include('with no pull in the photo stays plain', 'open a closed door into a shelf')
+      style = Truebuild::Trueview.prompt(room: 'exterior', selection: [{ 'surface' => 'Wall Style', 'value' => 'Full Lap' }])
+      expect(style).to include('the line where the two colors meet stays at the same height')
+    end
+
     it "keeps an open shelf open and a flat island back flat (Lewistown Gem's shelf above the refrigerator drawn with doors)" do
       prompt = Truebuild::Trueview.prompt(room: 'kitchen', selection: [{ 'surface' => 'Kitchen Cabinets', 'value' => 'Onyx Black' }])
       expect(prompt).to include('An open shelf with no doors (often above the refrigerator) stays open')
