@@ -151,7 +151,7 @@ articles:
 
       ## A contact with no account
 
-      **Add Account** on the contact's page makes an account from the contact and links them to it:
+      **Add Account** on the contact's page puts them on an account you already have (**Existing Account**, found by search), or makes a new one from the contact and links them to it:
 
       - The account takes the contact's owner and location. The contact becomes its primary contact.
       - A contact that already has an account is never moved to another one from here.

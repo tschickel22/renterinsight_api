@@ -33,7 +33,7 @@ articles:
 
       ## Converting a lead fills it in
 
-      When you convert a lead and create a deal, the lead's person becomes the **Buyer** and the lead's second person (if there is one) becomes the **Co-Buyer**. Both are added to the account as contacts. The convert window shows who they will be and lets you fix their names first.
+      When you convert a lead and create a deal, the lead's person becomes the **Buyer** and the lead's second person (if there is one) becomes the **Co-Buyer**. Both are added to the account as contacts. The convert window shows who they will be and lets you fix their names first. You can add more Co-Buyers there too, including a spouse who has their own lead. See [Converting a Lead to a Customer](lead-conversion).
 
       ## Adding or changing people
 

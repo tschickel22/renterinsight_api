@@ -46,12 +46,12 @@ articles:
       2. **Bids**: bid requests sent to contractors for a phase.
       3. **Costs & Budget**: the budget per phase and how much is left to assign, committed costs (awarded bids, installer jobs) and actual costs from bills, expenses and bank feed lines. **Add Cost** asks how a cost was paid. See [Track job costs on a project](project-job-costs).
       4. **Materials**: materials for the job.
-      5. **Documents**: files and photos, by phase.
+      5. **Documents**: files, photos and videos, by phase. Videos can be up to 250 MB and other files up to 25 MB.
 
       ## Who does the work
 
       - An **employee** is one of your users.
-      - A **contractor** is one of your vendors. They work from the Contractor Portal, where they see their tasks, bid on work and send invoices.
+      - A **contractor** is one of your vendors. They work from the Contractor Portal, where they see their tasks, bid on work and send invoices. A project or a phase can have several. Each gets the tasks that have not started, and the first one you pick is the lead.
       - A **linked installer** is an install company with its own {{brand}} company. You send it a whole job and it runs the job in its own books.
 
   - slug: project-templates-setup
@@ -79,10 +79,10 @@ articles:
 
       A template can say who does the work, so a new project starts assigned:
 
-      - **Default contractor** and **Default employee** on the template cover the whole project.
+      - **Default contractors** and **Default employee** on the template cover the whole project. Pick as many contractors as work on it; the first one is the lead.
       - The same two fields on a phase, or on a task, override the template for that phase or task.
 
-      When a project is built, each task uses its own setting first, then its phase's, then the template's. If a default contractor or employee is no longer active, that item is left unassigned and the project shows a banner listing what still needs an owner.
+      When a project is built, each task uses its own setting first, then its phase's, then the template's. With several contractors, each of them gets the task. If a default contractor or employee is no longer active, the item is not given to them and the project shows a banner listing it. Any other contractors on it still get the work.
 
       Everyone given work this way is told: contractors by email (and text, if they agreed to texts), employees by a bell notice, an email and a text.
 
@@ -624,9 +624,9 @@ articles:
 
       ## Tasks and work reviews
 
-      Assigned tasks are listed with the job. On a new task they click **Accept Task** and give a start date, how many work days it takes (Monday to Friday) and notes, and see the finish date. The dates go on your project at once, or, if you already set dates, wait for you to **Use their dates** or **Keep mine**; the task tells them which, and they are emailed.
+      Assigned tasks are listed with the job. On a new task they click **Accept Task** and give a start date, how many work days it takes (Monday to Friday, 3 unless your dates say otherwise) and notes, and see the finish date. The dates go on your project at once, or, if you already set dates, wait for you to **Use their dates** or **Keep mine**; the task tells them which, and they are emailed.
 
-      They then update the status, add notes and photos, and click **Submit for Review** when the work is done. It waits in your **Review Updates**, **Contractor work** tab, for you to approve or ask for changes.
+      They then update the status, add notes, photos and videos (videos up to 250 MB), and click **Submit for Review** when the work is done. It waits in your **Review Updates**, **Contractor work** tab, for you to approve or ask for changes.
 
       ## Invoices
 
