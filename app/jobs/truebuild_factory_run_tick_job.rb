@@ -22,6 +22,7 @@ class TruebuildFactoryRunTickJob < ApplicationJob
       Truebuild::Trueview::FactoryRun.resume_lost(run)
       # Checks a Claude Code session has left too long go to the API.
       Truebuild::Trueview::SessionChecks.fallback!(run) if run.progress['checks'] == 'session'
+      Truebuild::Trueview::OutlineChecks.fallback!(run) if run.progress['checks'] == 'session'
     rescue StandardError => e
       Rails.logger.warn("TruebuildFactoryRunTickJob resume run #{run.id}: #{e.message}")
     end
@@ -33,6 +34,8 @@ class TruebuildFactoryRunTickJob < ApplicationJob
     # queued drawings unsent.
     TruebuildFactoryRun.where(status: %w[running stopped budget_reached], mode: 'batch').find_each do |run|
       batch = Truebuild::Trueview::Batch
+      # Drawings a run left waiting on an outline when it stopped queuing at its budget.
+      Truebuild::Trueview::OutlineChecks.fallback!(run) if run.status == 'budget_reached' && run.progress['checks'] == 'session'
       # Running batch drawings are at Google, or were cut off before they
       # were sent (recover! puts those back): either way, still looked after.
       next unless sends?(run) || run.renders.where(status: 'running').where("usage->>'batch' = 'true'").exists?

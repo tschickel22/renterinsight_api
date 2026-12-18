@@ -22,6 +22,7 @@ module Truebuild
 
       def waiting(run)
         run.renders.where(status: 'queued').where("usage->>'batch' = 'true'")
+           .where.not("usage ? 'waiting_outline'") # its outline is being checked (OutlineChecks)
       end
 
       STUCK_AFTER = 30.minutes

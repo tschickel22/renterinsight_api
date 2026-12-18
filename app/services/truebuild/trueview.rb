@@ -241,7 +241,13 @@ module Truebuild
       source = fetch_source(render.source_url)
       mask = nil
       if render.purpose == 'layer'
-        mask = Surfaces.mask_for(render.source_url, source[:bytes], render.selection.first&.dig('surface'))
+        # In a run a Claude Code session is watching, a new outline waits for
+        # its check there, and this drawing with it (OutlineChecks).
+        begin
+          mask = OutlineChecks.for_render(render) { Surfaces.mask_for(render.source_url, source[:bytes], render.selection.first&.dig('surface')) }
+        rescue OutlineChecks::Waiting => e
+          return OutlineChecks.hold!(render, e)
+        end
         # An outline Claude turned down waits for a person (OutlineReview).
         # The surface is there, so its drawings wait too, as failed: a later
         # run or the review draws them. Marked "Not in this photo" they were

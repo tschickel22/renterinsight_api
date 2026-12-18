@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.0].define(version: 2026_12_15_101500) do
+ActiveRecord::Schema[8.0].define(version: 2026_12_18_173000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
   enable_extension "vector"
@@ -8499,6 +8499,27 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_15_101500) do
     t.datetime "scheduled_at"
     t.index ["manufacturer_id"], name: "index_truebuild_factory_runs_on_manufacturer_id"
     t.index ["status", "scheduled_at"], name: "index_truebuild_factory_runs_on_status_and_scheduled_at"
+  end
+
+  create_table "truebuild_outline_checks", force: :cascade do |t|
+    t.bigint "truebuild_factory_run_id", null: false
+    t.string "source_url", null: false
+    t.string "surface", null: false
+    t.integer "step", null: false
+    t.string "stage", default: "first", null: false
+    t.string "status", default: "traced", null: false
+    t.string "mask_url"
+    t.string "sheet_url"
+    t.string "model"
+    t.decimal "cost_usd", precision: 8, scale: 4, default: "0.0", null: false
+    t.jsonb "attempt"
+    t.text "question"
+    t.jsonb "verdict"
+    t.datetime "asked_at"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["source_url", "surface", "step", "stage"], name: "idx_truebuild_outline_checks_unique", unique: true
+    t.index ["truebuild_factory_run_id", "status"], name: "idx_truebuild_outline_checks_run"
   end
 
   create_table "truebuild_renders", force: :cascade do |t|
