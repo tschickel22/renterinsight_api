@@ -15,10 +15,12 @@ module Concierge
     # dealer_name: a shared demo's prospect ("TI Assets"). The demo answers
     # from a lot company's stock, so without it the chat introduced itself as
     # the lot ("Northern Mobile Homes DEMO") on another dealer's demo.
-    def initialize(website:, company: nil, dealer_name: nil)
+    # location: the lot this conversation belongs to, when the caller knows it.
+    def initialize(website:, company: nil, dealer_name: nil, location: nil)
       @website = website
       @company = website&.company || company
       @dealer_name = dealer_name.presence
+      @location = location if location.is_a?(Location)
     end
 
     def to_h
@@ -78,7 +80,7 @@ module Concierge
     def contact
       footer = @website&.site_footer.to_h
       {
-        phone: (footer['phone'].presence || @company&.phone).to_s.presence,
+        phone: (footer['phone'].presence || @company&.phone.presence || lot&.phone).to_s.presence,
         email: (footer['email'].presence || @company&.email).to_s.presence,
         address: address_line
       }
@@ -91,10 +93,28 @@ module Concierge
     end
 
     def address_line
-      place = @website&.location&.address_line1.present? ? @website.location : @company
+      place = [@website&.location, @company, lot].find { |p| p&.address_line1.present? }
       return nil if place.nil? || place.try(:address_line1).blank?
 
       [place.try(:address_line1), place.try(:city), place.try(:state)].compact_blank.join(', ')
+    end
+
+    # Most dealers type their phone and address on a location and leave the
+    # company record blank, so Quinn told Best Buy Homes' buyers neither (15
+    # production companies had both blank, 2026-12-18). The conversation's own
+    # lot first, else the only lot with an address. With several lots and none
+    # named we stay quiet: a wrong address sends a buyer to the wrong town. A
+    # shared demo answers as the prospect, so the lot company's is not theirs.
+    def lot
+      return nil if @dealer_name || @company.nil?
+      return @lot if defined?(@lot)
+
+      @lot = if @location&.company_id == @company.id && @location.address_line1.present?
+               @location
+             else
+               addressed = @company.locations.active.where.not(address_line1: [nil, '']).order(:id).limit(2).to_a
+               addressed.first if addressed.one?
+             end
     end
 
     # Read from the dealer's own operating settings rather than invented. A

@@ -610,7 +610,8 @@ module Assistant
     # and footer ("Coastal Breeze Homes" answered for Summit Park on staging).
     # Texts go out under the company's name, so the facts must match it.
     def knowledge
-      @knowledge ||= Concierge::Knowledge.new(website: nil, company: @company)
+      @knowledge ||= Concierge::Knowledge.new(website: nil, company: @company,
+                                                  location: @conversation.location || @lead.try(:location))
     end
 
     # Web addresses Quinn may text in this conversation (the listed homes'
