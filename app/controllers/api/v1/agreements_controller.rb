@@ -8,7 +8,7 @@ module Api
         :add_signer, :update_signer, :remove_signer, :add_attachment, :remove_attachment,
         :calculate, :vision_scan, :upload_signed_document,
         :list_custom_fields, :add_custom_field, :update_custom_field, :remove_custom_field,
-        :validate_formula_field, :share_options, :locked_copy, :renew_sharing, :send_password, :share
+        :rebuild_from_deal_sheet, :validate_formula_field, :share_options, :locked_copy, :renew_sharing, :send_password, :share
       ]
       # A credit application's PDF and answers: company and platform admins, and
       # roles granted Credit Applications: Read (CreditApplications::Access).
@@ -629,6 +629,21 @@ module Api
             }
           }
         }
+      end
+
+      # POST /api/v1/agreements/:id/rebuild_from_deal_sheet
+      # A draft made from the Deal Sheet, drawn again from the LIVE one. Its numbers
+      # are part of the PDF, so editing the deal cannot reach them any other way.
+      def rebuild_from_deal_sheet
+        return unless authorize_action!('agreements', 'update')
+        return render json: { error: 'This agreement is not linked to a deal' }, status: :unprocessable_entity unless @agreement.deal
+
+        build = @agreement.deal.home_build
+        Truebuild::DealBuild.new(build).reprice! if build && !build.locked? && Truebuild::DealBuild.stale?(build)
+        Agreements::FromDealSheet.new(@agreement.deal, user: current_user).rebuild!(@agreement, edited_by: last_edited_by_stamp)
+        render json: agreement_json(@agreement.reload, detailed: true)
+      rescue Agreements::FromDealSheet::NotReady => e
+        render json: { error: e.message }, status: :unprocessable_entity
       end
 
       # GET /api/v1/agreements/:id/download

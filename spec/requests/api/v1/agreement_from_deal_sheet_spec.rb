@@ -104,6 +104,64 @@ RSpec.describe 'Agreement from the Deal Sheet', type: :request do
     expect(agreement.reload.agreement_signers.count).to eq(count)
   end
 
+  describe 'rebuilding a draft after the Deal Sheet changed' do
+    let(:agreement) do
+      post path, headers: headers, params: { manager_id: manager.id }.to_json
+      company.agreements.find(body['agreement']['id'])
+    end
+    let(:rebuild) { "/api/v1/agreements/#{agreement.id}/rebuild_from_deal_sheet" }
+
+    it 'draws the document again, keeps the signers and what was filled in, and can be sent' do
+      agreement.update!(custom_field_values: { 'page1_f40' => 'typed by the rep' })
+      old_document = agreement.read_attribute(:document_url)
+      signer_ids = agreement.agreement_signers.order(:id).ids
+      deal.home_build.lines.detect(&:priced?).update!(retail: 99_999)
+      expect(agreement.reload.deal_sheet_status[:changed]).to be(true)
+
+      post rebuild, headers: headers
+      expect(response).to have_http_status(:ok)
+      agreement.reload
+      expect(agreement.read_attribute(:document_url)).not_to eq(old_document)
+      expect(agreement.deal_sheet_status).to include(live: true, changed: false)
+      expect(agreement.custom_field_values).to include('page1_f40' => 'typed by the rep')
+      expect(agreement.agreement_signers.order(:id).ids).to eq(signer_ids)
+      expect(Agreements::DealSheetLock.send_problem(agreement)).to be_nil
+    end
+
+    it 'a buyer added to the deal signs too, in the order the fields expect' do
+      agreement
+      second = company.contacts.create!(first_name: 'Sam', last_name: 'Smith', email: 'sam@example.com')
+      allow_any_instance_of(Deal).to receive(:agreement_buyers).and_return([buyer, second])
+      post rebuild, headers: headers
+      expect(response).to have_http_status(:ok)
+      labels = agreement.reload.metadata.dig('packet', 'signers')
+      expect(labels).to include('buyer_2')
+      names = agreement.agreement_signers.order(:signing_order, :id).map(&:name)
+      expect(labels.zip(names).to_h).to include('buyer_1' => 'Pat Smith', 'buyer_2' => 'Sam Smith', 'manager' => 'Max Manager')
+    end
+
+    it 'refuses one that is out with the buyers, and one not made from the sheet' do
+      agreement.update!(status: 'sent')
+      document = agreement.read_attribute(:document_url)
+      post rebuild, headers: headers
+      expect(response).to have_http_status(:unprocessable_entity)
+      expect(agreement.reload.read_attribute(:document_url)).to eq(document)
+
+      plain = company.agreements.create!(title: 'Plain', status: 'draft', deal: deal, prepared_by: rep)
+      post "/api/v1/agreements/#{plain.id}/rebuild_from_deal_sheet", headers: headers
+      expect(body['error']).to include('not made from the Deal Sheet')
+    end
+  end
+
+  it 'a save keeps what the deal said beside the stamp the server wrote' do
+    post path, headers: headers, params: { manager_id: manager.id }.to_json
+    agreement = company.agreements.find(body['agreement']['id'])
+    snapshot = { 'values' => { 'deal.selling_price' => '82000.0' }, 'custom' => {} }
+    patch "/api/v1/agreements/#{agreement.id}", headers: headers, params: { agreement: { metadata: { deal_snapshot: snapshot } } }.to_json
+    expect(response).to have_http_status(:ok)
+    expect(body['metadata']).to include('deal_snapshot' => snapshot, 'deal_sheet' => agreement.metadata['deal_sheet'])
+  end
+
   it 'installs a package for a company from the platform admin, only when the name matches' do
     admin = User.create!(email: "pa-#{SecureRandom.hex(4)}@example.com", first_name: 'P', last_name: 'A', password: 'Pass1234!',
                          company_id: company.id, role: 'platform_admin')

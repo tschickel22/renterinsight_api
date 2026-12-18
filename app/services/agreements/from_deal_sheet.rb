@@ -88,7 +88,68 @@ module Agreements
       end
     end
 
+    # A draft made by create!, drawn again from the deal as it is now. What the rep
+    # filled in is kept, and so are the signers unless who signs has changed.
+    def rebuild!(agreement, edited_by: {})
+      agreement.with_lock do
+        raise NotReady, 'Only a draft can be rebuilt. Void this one and make a new agreement.' unless agreement.status == Agreement::STATUS_DRAFT
+        raise NotReady, 'This agreement was not made from the Deal Sheet' unless agreement.metadata.to_h['packet'].present?
+
+        template = agreement.agreement_template
+        raise NotReady, 'Its agreement package is gone. Make a new agreement from the Deal Sheet.' unless template&.packet?
+
+        current = agreement.agreement_signers.where(role: 'signer').order(:signing_order, :id).to_a
+        raise NotReady, 'Someone has already signed. Void this one and make a new agreement.' if current.any? { |s| s.status == AgreementSigner::STATUS_SIGNED }
+
+        keys = Array(agreement.metadata.dig('packet', 'signers'))
+        manager = manager_on(agreement, current, keys)
+        problems = check(manager: manager)[:blocking]
+        raise NotReady, problems.join('. ') if problems.any?
+
+        result = PacketRenderer.new(@deal, template, agreement_number: agreement.agreement_number).call
+        key = "agreements/#{@company.id}/documents/#{agreement.agreement_number}-#{SecureRandom.hex(4)}.pdf"
+        document = PrivateFiles.put(result.pdf, key: key, content_type: 'application/pdf')
+        agreement.assign_attributes(document_url: document, document_urls: [document], contact: @deal.contact,
+                                    field_placements: result.placements, merge_field_placements: [],
+                                    custom_field_definitions: result.definitions)
+        agreement.metadata = agreement.metadata.to_h.merge(
+          'packet' => { 'page_count' => result.page_count, 'signers' => result.signers },
+          # A builder window still holding the old document is told to reload.
+          'edit_version' => agreement.edit_version + 1, 'last_edited_by' => edited_by
+        )
+        agreement.stamp_deal_sheet!
+        agreement.save!
+        replace_signers(agreement, current, keys, result.signers, manager)
+      end
+      agreement
+    end
+
     private
+
+    # Fields point at signers by position, so a change in who signs replaces the list.
+    def replace_signers(agreement, current, old_keys, new_keys, manager)
+      people = new_keys.map { |key| [key, person_for(key, manager)] }
+      missing = people.select { |_, who| who.nil? }.map { |key, _| PacketRenderer::SIGNER_LABELS[key] || key }
+      raise NotReady, "No one to sign as #{missing.join(', ')}" if missing.any?
+      return if old_keys == new_keys && current.size == people.size &&
+                current.zip(people).all? { |signer, (_, who)| signs_as?(signer, who) }
+
+      current.each(&:destroy!)
+      people.each { |_, who| add_signer(agreement, who) }
+    end
+
+    # A signer retyped in the editor can lose their link to the person.
+    def signs_as?(signer, who)
+      return signer.signable == who if signer.signable
+
+      (signer.email.present? && signer.email.casecmp?(who.email.to_s)) || signer.name.to_s.casecmp?(who.try(:full_name).to_s)
+    end
+
+    def manager_on(agreement, current, keys)
+      index = keys.index('manager')
+      signer = index && current[index]
+      signer&.signable.is_a?(User) ? signer.signable : signer && @company.users.find_by(email: signer.email)
+    end
 
     def manager_required? = templates.any? { |t| (Array(t.packet.to_h['signers']).presence || PacketRenderer::DEFAULT_SIGNERS).include?('manager') }
 
