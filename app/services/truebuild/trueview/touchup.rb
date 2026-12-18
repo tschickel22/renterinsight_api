@@ -40,6 +40,8 @@ module Truebuild
         # Nor a wall style or a metal roof: painted in, the old pattern would stay under the new color.
         return as_was if WallStyles.style?(surface) || Surfaces.metal_roof?(surface)
 
+        # The photo's own pixels are mixed into it below, so it has to lie on the photo.
+        result = result.merge(bytes: LineUp.fix(result[:bytes], source_bytes))
         outline = Trueview.mask_image(mask)
         original = Surfaces.rgb(Vips::Image.new_from_buffer(source_bytes, ''))
         drawn = Layer.fit(Surfaces.rgb(Vips::Image.new_from_buffer(result[:bytes], '')), original.width, original.height)

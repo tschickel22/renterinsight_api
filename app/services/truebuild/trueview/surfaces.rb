@@ -534,7 +534,10 @@ module Truebuild
           raise Trueview::Error, 'The model changed the framing while outlining' if Trueview.reframed_by(result, aspect) > Trueview::FRAMING_TOLERANCE
 
           model = result[:model]
-          mask = without_others(magenta(Vips::Image.new_from_buffer(result[:bytes], ''), image.width, image.height), source_url, key)
+          # Painted by the same models as the drawings, so as far off the photo (LineUp): production's
+          # outlines on 26 photos (2026-12-18) lay 2 to 7 rows high, Lite's 5 to 7 low in the bottom half.
+          painted = LineUp.fix(result[:bytes], source_bytes)
+          mask = without_others(magenta(Vips::Image.new_from_buffer(painted, ''), image.width, image.height), source_url, key)
         end
         mask = onto_edges(mask, image) if ONTO_EDGES.include?(key)
         mask = main_parts(mask, image) if MAIN_PARTS_ONLY.include?(key)
