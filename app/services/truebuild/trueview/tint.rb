@@ -66,10 +66,11 @@ module Truebuild
       # 8 of its 20 colors were hidden (laps wiped flat or turned into vertical
       # boards, Log Cabin as round logs). Laid with the sunny part at the
       # sample's own brightness instead of the shaded part (sunny_exposure),
-      # every color keeps the laps and none runs out to white. Up to
-      # SUNLIT_LAID_MAX, under the 3.05 that is known to need drawing.
+      # every color keeps the laps and none runs out to white. Westin Porch
+      # 28603B's bottom band (4.59) came out as well, from white to near
+      # black. Not past SUNLIT_LAID_MAX: Bryce's front (7.63) is still drawn.
       SUNLIT_MAX = 2.5
-      SUNLIT_LAID_MAX = 3.0
+      SUNLIT_LAID_MAX = 5.0
       SUNLIT = ['siding', 'gable cladding'].freeze
 
       def enabled? = ActiveModel::Type::Boolean.new.cast(Setting.get('platform', nil, SETTING, false))
