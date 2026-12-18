@@ -10,6 +10,13 @@ RSpec.describe Truebuild::Trueview::Surfaces do
       expect(described_class.category('Accent wall')).to eq('accent wall')
     end
 
+    it "Clayton's Epic: a bath vanity countertop is a countertop, not the vanity cabinets" do
+      expect(described_class.category('Bath Vanity Countertop')).to eq('countertop')
+      expect(described_class.category('Bath Vanity Cabinets')).to eq('cabinets')
+      expect(described_class.category('Vanity')).to eq('cabinets')
+      expect(described_class.category('080- 67" furniture style lav')).to eq('cabinets')
+    end
+
     it 'outlines cabinet pulls with the cabinets' do
       expect(described_class.category('Cabinet pulls')).to eq('cabinets')
     end

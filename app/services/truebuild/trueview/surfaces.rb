@@ -60,7 +60,11 @@ module Truebuild
       # a bump outlines every photo's cabinets again, paid; outlines made
       # since take the new wording, and so do the checks.
       CATEGORIES = [
-        ['cabinets', /cabinet|vanit|lav|hw /i,
+        # Not a countertop: Clayton's "Bath Vanity Countertop" matched "vanit"
+        # and was outlined, drawn and checked as the vanity cabinets (Epic,
+        # 2026-12-17: every countertop came back unchanged and one painted
+        # the cabinets instead). 111 drawings on production carried it.
+        ['cabinets', /\A(?!.*counter).*(?:cabinet|vanit|lav|hw )/i,
          'the cabinet doors, drawer fronts and cabinet boxes: every upper and lower cabinet, including the one above the ' \
          'range hood or microwave and any that rise to the ceiling, the crown molding and trim fitted on top of the ' \
          'cabinets (finished to match them), an island base (unless it is a different finish from the other cabinets, ' \
