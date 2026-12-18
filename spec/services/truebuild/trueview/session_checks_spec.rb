@@ -62,4 +62,22 @@ RSpec.describe Truebuild::Trueview::SessionChecks do
     expect(r.reload).to have_attributes(status: 'queued', image_url: nil)
     expect(r.usage).to include('tint_failed' => true, 'tint_note' => 'Too blue.')
   end
+
+  # 2026-12-17: Cavco's session and Clayton Buckeye's read one shared list, and
+  # Cavco's passed two Buckeye drawings that Buckeye's had failed.
+  it "Cavco and Clayton Buckeye: a session judges only its own run's drawings, and none twice" do
+    mine = row.tap { |r| described_class.await!(r, kind: 'batch', layer: layer) }
+    other = row('Sage', 'factory_run_id' => run.id + 1).tap { |r| described_class.await!(r, kind: 'batch', layer: layer) }
+    expect(described_class.pending(run).map { |i| i.values_at(:id, :run_id) }).to eq([[mine.id, run.id]])
+
+    verdicts = { 'run' => run.id, mine.id.to_s => { 'score' => 5 }, other.id.to_s => { 'score' => 5 } }
+    expect(described_class.apply_all!(verdicts)).to eq('done' => 1, 'other_run' => 1)
+    expect(other.reload).to have_attributes(status: 'running')
+    expect(described_class.apply_all!('run' => run.id, mine.id.to_s => { 'score' => 1 })).to eq('already_judged' => 1)
+    expect(mine.reload).to have_attributes(status: 'done')
+  end
+
+  it 'takes no verdicts that do not say which run they are for' do
+    expect { described_class.apply_all!('1' => { 'score' => 5 }) }.to raise_error(ArgumentError, /which run/)
+  end
 end

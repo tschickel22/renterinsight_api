@@ -22,6 +22,85 @@ RSpec.describe Truebuild::Trueview::Surfaces do
     end
   end
 
+  describe '.settle_spill' do
+    let(:photo) { Vips::Image.black(200, 100).new_from_image([150, 150, 150]).cast(:uchar).copy(interpretation: :srgb) }
+    let(:floor_and_island) do
+      Vips::Image.black(200, 100).draw_rect(255, 0, 60, 200, 40, fill: true).draw_rect(255, 80, 20, 60, 40, fill: true)
+    end
+    let(:floor) { Vips::Image.black(200, 100).draw_rect(255, 0, 60, 200, 40, fill: true) }
+    # What the check said of mask 5020, which passed at 4.
+    let(:said) do
+      { 'present' => true, 'fit' => 4, 'spills_onto' => 'countertop', 'spill_size' => 'clear',
+        'note' => 'The magenta covers the island countertop and the island itself instead of the floor' }
+    end
+
+    before { allow(described_class).to receive(:mask_for) }
+
+    def settle(mask, verdict, key = 'flooring')
+      described_class.settle_spill(mask, photo, 'https://p/kitchen.jpg', 'jpg', key, 'the floor', verdict)
+    end
+
+    it "Clayton Buckeye's green kitchen (5020): outlines the island's counter and cabinets, cuts them out and looks again" do
+      allow(described_class).to receive_messages(without_others: floor, check: { 'present' => true, 'fit' => 5, 'spills_onto' => 'none',
+                                                                                 'spill_size' => 'none', 'cost_usd' => 0.01 })
+      cut, verdict, cost = settle(floor_and_island, said)
+      expect(described_class).to have_received(:mask_for).with(anything, anything, 'countertop')
+      expect(described_class).to have_received(:mask_for).with(anything, anything, 'cabinets')
+      expect(cut.extract_area(80, 20, 60, 39).max).to eq(0)
+      expect(verdict).to include('fit' => 5, 'cut_from' => 'countertop')
+      expect(cost).to eq(0.01)
+    end
+
+    it 'turns the floor down when the island is still in it after the cut' do
+      counter_only = floor_and_island.draw_rect(0, 80, 20, 60, 10, fill: true)
+      allow(described_class).to receive_messages(without_others: counter_only, check: said.merge('spills_onto' => 'cabinets', 'cost_usd' => 0.01))
+      expect(settle(floor_and_island, said)[1]['fit']).to eq(described_class::MIN_FIT - 1)
+    end
+
+    it 'turns the floor down, with no second look, when there is nothing to cut the island out with' do
+      allow(described_class).to receive(:without_others) { |mask, *| mask }
+      expect(described_class).not_to receive(:check)
+      expect(settle(floor_and_island, said)[1]).to include('fit' => 3, 'note' => said['note'])
+    end
+
+    it 'leaves a floor with a slight spill, or none, as it was' do
+      expect(described_class).not_to receive(:check)
+      slight = said.merge('spill_size' => 'slight')
+      expect(settle(floor, slight)).to eq([floor, slight, 0.0])
+      none = said.merge('spills_onto' => 'none', 'spill_size' => 'none')
+      expect(settle(floor, none)).to eq([floor, none, 0.0])
+    end
+  end
+
+  describe '.onto_edges' do
+    # A dark roof over a light wall, on a 1400 pixel photo as 5062's was.
+    let(:photo) do
+      Vips::Image.black(1400, 600).new_from_image([120, 150, 190]).cast(:uchar).copy(interpretation: :srgb)
+                 .draw_rect([45, 45, 48], 200, 200, 1000, 60, fill: true).draw_rect([215, 212, 205], 200, 260, 1000, 200, fill: true)
+    end
+
+    def outline(top, left = 200)
+      Vips::Image.black(1400, 600).draw_rect(255, left, top, 1000, 60, fill: true)
+    end
+
+    it "Clayton Buckeye's 5062: moves a roof outline that sits 8 pixels up in the trees down onto the roof" do
+      moved = described_class.onto_edges(outline(192, 203), photo)
+      off = (moved.cast(:int) - outline(200).cast(:int)).abs.avg / 255.0 * 1400 * 600
+      before = (outline(192, 203).cast(:int) - outline(200).cast(:int)).abs.avg / 255.0 * 1400 * 600
+      expect(off).to be < before * 0.25
+    end
+
+    it 'leaves an outline already on the roof alone' do
+      on_roof = outline(200)
+      expect(described_class.onto_edges(on_roof, photo)).to equal(on_roof)
+    end
+
+    it 'leaves an outline alone when no nearby place fits it much better' do
+      nowhere = outline(400)
+      expect(described_class.onto_edges(nowhere, photo)).to equal(nowhere)
+    end
+  end
+
   describe '.fill_same_holes' do
     # Lewistown's rendered single-wide (/ext/31d07f82, run 46): the outline
     # left window-shaped slots on a blank wall, and every siding color drew
