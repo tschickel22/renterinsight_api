@@ -119,7 +119,11 @@ module Truebuild
           # What was actually spent, when retries made it more than the
           # estimate: Aspire's first run spent $5.75 of a $5 budget.
           committed = [run.committed_usd, run.spent_usd].max
-          if variant && Array(variant.shown_media['photos']).any?
+          # Photos it borrows count (PhotoChoice.samples), as the estimate
+          # counts them: skipped for having none of its own, Cavco Phoenix's 68
+          # floor plan only models (2026-12-18) would never have had the
+          # sample houses drawn.
+          if variant && PhotoChoice.photos(variant).any?
             PhotoChoice.pick!(variant) if PhotoChoice.needs_pick?(variant)
             variant.reload
             cost = model_cost(variant, rates, seen, outlined)

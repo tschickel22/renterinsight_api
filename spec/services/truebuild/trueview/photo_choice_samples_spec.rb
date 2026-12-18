@@ -70,6 +70,20 @@ RSpec.describe Truebuild::Trueview::PhotoChoice do
     expect(described_class.samples(lone)).to eq({})
   end
 
+  # Tom, 2026-12-18: like interiors only within the same series, our sample house outside.
+  it "Cavco Phoenix: lends rooms only within a series, and the sample house, never a sister's, for an exterior" do
+    Setting.set('platform', nil, described_class::SAME_SERIES_FACTORIES_SETTING, [leola.id])
+    Setting.set('platform', nil, described_class::SAMPLE_EXTERIOR_FACTORIES_SETTING, [leola.id])
+    model('Liberty 28604A', '2860H42L01', width: 28, series: 'Liberty',
+          rooms: { 'kitchen' => 'https://x/lib-kit.jpg', 'bath' => 'https://x/lib-bath.jpg', 'exterior' => 'https://x/lib-ext.jpg' })
+    samples = described_class.samples(model('Liberty 28704A', '2870H42L02', width: 28, series: 'Liberty'))
+    expect(samples['kitchen'][:url]).to eq('https://x/lib-kit.jpg')
+    expect(samples['bath'][:url]).to eq('https://x/lib-bath.jpg')
+    expect(samples['exterior']).to include(generic: true)
+    # No photographed Sierra Value home: outside only.
+    expect(described_class.samples(model('Sierra Value 24402A', '2440H22S01', width: 24, series: 'Sierra Value')).keys).to eq(%w[exterior])
+  end
+
   it 'tells the buyer designer which photo is a sample and whose it is' do
     huron = model('Huron', '2868H42P01', width: 28, length: 68)
     buyer = Truebuild::Trueview::Buyer.new(nil, huron)
