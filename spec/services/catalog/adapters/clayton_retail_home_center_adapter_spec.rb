@@ -124,6 +124,19 @@ RSpec.describe Catalog::Adapters::ClaytonRetailHomeCenterAdapter do
   end
 
   describe '#discover' do
+    # Best Buy Homes sells Clayton Buckeye homes (51...); their home center also
+    # lists Perris and others, and a new one came in on 2026-12-18.
+    it 'reads only the plant the source names' do
+      source.config['model_number_prefixes'] = ['35']
+      expect(adapter.discover).to eq(['35MYO18803FH'])
+    end
+
+    it 'leaves a line the source skips, inside a plant it reads' do
+      source.config['model_number_prefixes'] = %w[35 38]
+      source.config['skip_model_number_prefixes'] = ['38slt']
+      expect(adapter.discover).to eq(['35MYO18803FH'])
+    end
+
     it 'returns every orderable SKU from the flight payload, not just rendered cards' do
       expect(adapter.discover).to contain_exactly('35MYO18803FH', '38SLT28563DH')
     end

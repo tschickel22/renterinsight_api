@@ -50,7 +50,7 @@ module Catalog
       # Returns this home center's orderable model numbers (SKUs).
       def discover(limit: nil)
         load_home_center!
-        keys = @cards.keys
+        keys = @cards.keys.select { |key| from_wanted_plant?(key) }
         limit ? keys.first(limit) : keys
       rescue StandardError => e
         Rails.logger.warn "[#{self.class.name}] discovery failed: #{e.class}: #{e.message}"
@@ -151,6 +151,24 @@ module Catalog
       end
 
       private
+
+      # A home center owned by Clayton lists homes from every Clayton plant it
+      # can order from, while a dealer may sell only one plant's. A model number
+      # opens with its plant (51TPO16602AH is Buckeye's), so config
+      # model_number_prefixes names the ones to read, and
+      # skip_model_number_prefixes a line inside them to leave (51TMR, sold
+      # only through Clayton's own stores). Best Buy Homes, 2026-12-18: leaving
+      # homes out one at a time let the next new Perris home back in.
+      def from_wanted_plant?(key)
+        wanted = model_number_prefixes('model_number_prefixes')
+        return false if wanted.any? && !key.upcase.start_with?(*wanted)
+
+        key.upcase.start_with?(*model_number_prefixes('skip_model_number_prefixes')) == false
+      end
+
+      def model_number_prefixes(name)
+        Array(source.config[name]).map { |prefix| prefix.to_s.strip.upcase }.reject(&:blank?)
+      end
 
       # One fetch of the home center page populates cards, in-stock SKUs and
       # dealer identity; the geo price map is derived from the dealer's own
