@@ -299,9 +299,31 @@ RSpec.describe Truebuild::Trueview::Surfaces do
       expect(TruebuildSurfaceMask.where(source_url: url).count).to eq(1)
       expect(drawn.reload.status).to eq('done')
     end
+
+    it "Clayton Buckeye's Bryce: a dropped connection puts the old outline back" do
+      allow(Truebuild::Trueview).to receive(:fetch_source).and_return(bytes: 'x')
+      allow(described_class).to receive(:find!).and_raise(Errno::ECONNRESET)
+
+      expect { described_class.redo!(mask, 'the lighter gray walls') }.to raise_error(Errno::ECONNRESET)
+      expect(TruebuildSurfaceMask.find_by(source_url: url, surface: 'siding')).to have_attributes(coverage: 0.3, mask_url: 'https://b/old.png')
+    end
   end
 
   describe '.find!' do
+    it "Clayton Buckeye's Sequence: two jobs outlining one photo never write the same file" do
+      photo = Vips::Image.black(40, 30, bands: 3).copy(interpretation: :srgb).jpegsave_buffer
+      magenta = (Vips::Image.black(40, 30, bands: 3) + [255, 0, 255]).cast(:uchar).copy(interpretation: :srgb).pngsave_buffer
+      allow(Truebuild::Trueview::Providers::Gemini).to receive(:edit) { |spec, *| { bytes: magenta, usage: {}, model: spec[:model] } }
+      allow(described_class).to receive(:check).and_return('present' => true, 'fit' => 5)
+      files = []
+      allow(Truebuild::Trueview).to receive(:store_bytes) { |_, _, key| files << key; "https://b/#{key}" }
+
+      described_class.find!('https://x/front.jpg', photo, 'shingles')
+      expect { described_class.find!('https://x/front.jpg', photo, 'shingles') }.to raise_error(ActiveRecord::RecordNotUnique)
+      expect(files.uniq.size).to eq(2)
+      expect(TruebuildSurfaceMask.find_by(source_url: 'https://x/front.jpg').mask_url).to eq("https://b/#{files.first}")
+    end
+
     it 'paints a floor with Lite, once' do
       photo = Vips::Image.black(40, 30, bands: 3).copy(interpretation: :srgb).jpegsave_buffer
       magenta = (Vips::Image.black(40, 30, bands: 3) + [255, 0, 255]).cast(:uchar).copy(interpretation: :srgb).pngsave_buffer
@@ -328,6 +350,12 @@ RSpec.describe Truebuild::Trueview::Surfaces do
       expect(words).to include('take only the cabinets in the main finish', 'lower cabinets or an island painted another color')
       expect(words).to include('Not open shelves, mirror frames, wood posts', 'not a tub front that is white or fiberglass')
       expect(words).to include('two tone kitchen, where it keeps its own finish')
+    end
+
+    it "Clayton Buckeye's Bryce and Sequence: a gable accent is the contrasting sections, never the whole front" do
+      words = described_class.describe('Gable Accent')
+      expect(words).to include('only the sections in the contrasting color', 'from the roof down to the skirting')
+      expect(words).to include('the color on most of the walls is the main siding and stays out', 'Never every wall of the front')
     end
 
     it 'checks pulls as hardware, with the doors keeping their finish' do
