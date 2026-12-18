@@ -33,7 +33,6 @@ RSpec.describe Truebuild::Trueview::OutlineChecks do
     Setting.set('platform', nil, described_class::MODE, 'session')
     allow(Truebuild::Trueview).to receive(:store_bytes) { |b, _, key| "https://b/#{key}".tap { |url| stored[url] = b } }
     allow(Truebuild::Trueview).to receive(:fetch_source) { |url| { bytes: stored.fetch(url, bytes), mime: 'image/jpeg' } }
-    allow(Truebuild::Trueview::Segment).to receive(:enabled?).and_return(false)
     allow(Truebuild::Trueview).to receive_messages(reframed_by: 0.0, cost: 0.1)
     allow(Truebuild::Trueview::Screening).to receive(:skip_reason)
     allow(Truebuild::Trueview::Providers::Gemini).to receive(:edit).and_return({ bytes: painted, mime: 'image/png', model: 'painter', usage: {} })
