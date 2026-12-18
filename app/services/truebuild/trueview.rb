@@ -48,7 +48,21 @@ module Truebuild
     # Then nine drawings on three kitchens left an island in the cabinets' own
     # dark wood untouched (its ends, or its whole flat back): read as the two
     # tone island. A matching island now changes with the cabinets by name.
+    #
+    # Best Buy's Cavco Phoenix homes (run 79, 2026-12-18): an outside gable
+    # accent was told it is ONE wall only, the rule for an accent wall in a
+    # room. Greener Pastures painted the end wall, turned the porch bump out
+    # white and left the lower band blue; fifteen more came back unchanged or
+    # in part. An outside accent is every section in the second cladding.
+    # And a paint named for a material was drawn as it: Reclaimed Wood as
+    # weathered planks on five photos, Log Cabin as round logs, Stone Cottage
+    # as stone, Foil as sheet metal, each from a flat color chip (PLAIN_PAINT).
+    PLAIN_PAINT = 'Where the sample is one flat color with no pattern, it is plain paint: keep the same boards, laps and ' \
+                  'grooves the wall has in the photo, the same width and direction, and change only their color. The ' \
+                  "finish's name is only the name of a color, never a material: do not draw wood grain, planks, logs, " \
+                  'stone or metal because of it.'
     SURFACE_SCOPE = [
+      [/gable/i, "Gable accent means every section of the main house's outside walls that now has the second cladding or color: gables, porch bump outs, bays, end walls and the band along the bottom of the walls. All of them take the new finish, and every wall in the main siding keeps its current color. Trim, shutters, doors, windows, skirting and roof stay exactly as they are. #{PLAIN_PAINT}"],
       [/accent/i, 'An accent wall is ONE wall only: the single largest wall section facing the camera. Every other wall keeps its current color.'],
       [/cabinet|vanit|hw /i, 'Cabinets means every cabinet door, drawer front and cabinet box in the photo, including the island base, upper and lower cabinets, and the crown molding fitted on top of the cabinets, which matches them (not the crown molding where the walls meet the ceiling elsewhere); in a bath, the panel along the front of the tub where it matches the vanity. An island base in the same finish as the other cabinets (the same dark wood, say) changes with them: its front, its ends and its flat back all take the new finish. Only in a two tone kitchen, where the island base is clearly a different color from the other cabinets, keep the island exactly as it is. An open shelf with no doors (often above the refrigerator) stays open, and a flat panel (the back of an island or peninsula) stays flat: give them the new finish but never add doors, drawers or a cabinet box. Countertops, walls and appliances stay exactly as they are. Keep every knob, pull, handle and hinge exactly as it is, the same number in the same places: never add hardware (a bath door drawn with a pull on each side).'],
       # These homes use a matching 4 inch laminate lip along the wall; left
@@ -57,7 +71,7 @@ module Truebuild
       [/counter/i, 'Countertops means every countertop surface, including the island top and the short matching backsplash lip of the same material along the wall. Cabinets, tile backsplash and walls stay exactly as they are.'],
       [/backsplash/i, 'Backsplash means only the wall surface between the countertop and the upper cabinets.'],
       [/floor|carpet/i, 'Flooring means only the visible floor, never the floor of a shower (its pan or base) or a tub. Draw nothing new on it: no toilet, fixture or object that is not in the photo.'],
-      [/siding/i, 'Siding means only the exterior wall cladding. Trim, shutters, doors, windows, skirting and roof stay exactly as they are.'],
+      [/siding/i, 'Siding means only the exterior wall cladding. Trim, shutters, doors, windows, skirting and roof stay exactly as they are. ' + PLAIN_PAINT],
       [/shutter/i, 'Shutters means only the shutters beside the windows.'],
       [/metal roof/i, 'Metal roof means the whole sloped roof of the main house: replace every shingle with metal panels in the sample\'s color, following each roof plane\'s slope. The roof keeps its shape, edges and vents. Walls, gables, trim, fascia and gutters stay exactly as they are.'],
       [/wall style/i, 'Wall style means the pattern of the exterior walls only, on every wall section of the main house. Every wall section keeps the exact color it has now: a section in an accent color stays in that color, and no section is repainted. Trim, shutters, doors, windows, skirting, porch and roof stay exactly as they are.'],
