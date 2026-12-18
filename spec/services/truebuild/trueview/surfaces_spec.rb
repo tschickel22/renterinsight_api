@@ -204,6 +204,24 @@ RSpec.describe Truebuild::Trueview::Surfaces do
       expect(described_class.min_present('flooring')).to eq(0.02)
     end
 
+    describe "Here Comes The Sun's bath (Best Buy home 3156): the floor over the toilet's base" do
+      it 'turns a floor outline down for taking in the toilet, and asks the check about it' do
+        expect(described_class.strict_fit('flooring', slight_miss.merge('fit' => 4, 'spills_onto' => 'toilet', 'spill_size' => 'clear'))).to eq(3)
+        expect(described_class::SPILL_TARGETS).to include('toilet')
+        expect(described_class.bath_fixtures('flooring')).to match(/base down to the floor.*curb/)
+        expect(described_class.bath_fixtures('cabinets')).to eq('')
+      end
+
+      it 'keeps a floor outlined by hand however little shows, so the cut never goes without it' do
+        mask = TruebuildSurfaceMask.new(surface: 'flooring', status: 'done', mask_url: 'https://x/m.png', coverage: 0.0014, usage: {})
+        expect(mask).not_to be_present
+        mask.usage = { 'hand_made' => '2026-12-18' }
+        expect(mask).to be_present
+        mask.coverage = 0
+        expect(mask).not_to be_present
+      end
+    end
+
     it 'lets a slight miss through on every surface, and turns a clear one down' do
       expect(described_class.strict_fit('cabinets', slight_miss.merge('fit' => 4))).to eq(4)
       # Murphy's counters: a slight spill on the sink and the island's front lip slightly short.

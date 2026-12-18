@@ -593,8 +593,8 @@ module Truebuild
       # surface that outranks this one is harmless (the cut leaves it to
       # that surface); spill onto anything else turns the outline down.
       SPILL_TARGETS = ['none', 'countertop', 'backsplash', 'refrigerator', 'appliances', 'cabinets', 'flooring', 'accent wall',
-                       'tub or shower surround', 'another wall', 'ceiling', 'trim, door or window frame', 'sink or faucet',
-                       'furniture or decor', 'siding', 'shutters', 'shingles', 'other'].freeze
+                       'tub or shower surround', 'toilet', 'another wall', 'ceiling', 'trim, door or window frame',
+                       'sink or faucet', 'furniture or decor', 'siding', 'shutters', 'shingles', 'other'].freeze
 
       CHECK_TOOL = {
         name: 'judge_outline',
@@ -727,7 +727,7 @@ module Truebuild
                                           'closely where light colors meet (white doors under a white counter edge, a pale wall ' \
                                           'beside a white tub surround) and at the top of the cabinets (one above the microwave ' \
                                           'or hood, ones reaching the ceiling, crown molding fitted on top of them): that is ' \
-                                          "where outlines go wrong.#{fine_overlap(key)}#{slight_miss(key)}#{ACCENT_SHOWN if accent}#{ACCENT_UNSHOWN if accent_unshown && accent.nil?}" },
+                                          "where outlines go wrong.#{fine_overlap(key)}#{slight_miss(key)}#{bath_fixtures(key)}#{ACCENT_SHOWN if accent}#{ACCENT_UNSHOWN if accent_unshown && accent.nil?}" },
                     { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: look(tinted) } }]
         )
         cost = Catalog::PriceBooks::ClaudeClient.cost_usd(result[:input_tokens], result[:output_tokens])
@@ -744,6 +744,20 @@ module Truebuild
 
         ' Floor left out only far in the background (a strip behind an island or table, a corner by the far wall) is ' \
         'a slight miss; a part in the foreground or middle of the room is a clear one.'
+      end
+
+      # Here Comes The Sun's bath (Best Buy home 3156, 2026-12-18): the floor
+      # outline took the toilet's base and the white shower curb, 1.9% of the
+      # photo where 0.14% was floor. The check scored it 4, spill "none", and
+      # complained only of floor left out, which is not used for floors
+      # (MISSES_UNTRUSTED). New floors were then laid over the toilet's base.
+      # So name the two things to look for, and give the toilet its own answer.
+      def bath_fixtures(key)
+        return '' unless key == 'flooring'
+
+        ' In a bathroom, look first at the toilet and at the tub or shower: is any of the toilet (its bowl, or the ' \
+        'base down to the floor, often white or in shadow) or the front, curb or pan of the tub or shower under the ' \
+        'magenta? That is a clear spill, whatever else is right. Magenta beside or behind them, on the floor, is not.'
       end
 
       # Surfaces this one may overlap without harm: each keeps its own pixels
