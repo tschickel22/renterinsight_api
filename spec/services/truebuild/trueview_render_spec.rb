@@ -530,4 +530,22 @@ RSpec.describe 'TrueView rendering' do
     RSpec::Mocks.space.proxy_for(Truebuild::Trueview).reset
     expect(Truebuild::Trueview.fetch_source(url)[:bytes]).to eq('x')
   end
+
+  # Run 79 (2026-12-18), the Cavco Phoenix accents for Best Buy.
+  describe "Best Buy's Cavco Phoenix gable accents" do
+    def prompt_for(surface, value) = Truebuild::Trueview.prompt(room: 'exterior', selection: [{ 'surface' => surface, 'value' => value }])
+
+    it 'covers every accent section outside, and stays one wall in a room' do
+      expect(prompt_for('Gable Accent', 'Greener Pastures')).to include('every section of the main house', 'porch bump outs')
+      expect(prompt_for('Gable Accent', 'Greener Pastures')).not_to include('ONE wall only')
+      expect(prompt_for('Accent wall', 'Jurupa')).to include('ONE wall only')
+    end
+
+    it 'paints a color named for a material instead of drawing the material' do
+      ['Gable Accent', 'Siding'].each do |surface|
+        expect(prompt_for(surface, 'Reclaimed Wood')).to include('only the name of a color, never a material')
+      end
+      expect(prompt_for('Flooring', 'Westwood')).not_to include('never a material')
+    end
+  end
 end
