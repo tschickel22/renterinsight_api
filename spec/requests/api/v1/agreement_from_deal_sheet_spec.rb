@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'rails_helper'
+require 'pdf/reader'
 
 # Create agreement, from the Deal Sheet: the dealer's package rendered for
 # the deal, stored as the agreement's document with its signing fields and
@@ -111,17 +112,27 @@ RSpec.describe 'Agreement from the Deal Sheet', type: :request do
     end
     let(:rebuild) { "/api/v1/agreements/#{agreement.id}/rebuild_from_deal_sheet" }
 
+    before do
+      allow(PrivateFiles).to receive(:put) { |pdf, **_| "data:application/pdf;base64,#{Base64.strict_encode64(pdf)}" }
+    end
+
+    def printed(agreement)
+      pdf = Base64.decode64(agreement.read_attribute(:document_url).split(',').last)
+      PDF::Reader.new(StringIO.new(pdf)).pages.map(&:text).join("\n")
+    end
+
     it 'draws the document again, keeps the signers and what was filled in, and can be sent' do
       agreement.update!(custom_field_values: { 'page1_f40' => 'typed by the rep' })
-      old_document = agreement.read_attribute(:document_url)
+      expect(printed(agreement)).not_to include('99,999.00')
       signer_ids = agreement.agreement_signers.order(:id).ids
-      deal.home_build.lines.detect(&:priced?).update!(retail: 99_999)
+      build = deal.home_build
+      Truebuild::DealBuild.new(build).update_line(build.lines.detect(&:priced?), { unit_retail: 99_999 })
       expect(agreement.reload.deal_sheet_status[:changed]).to be(true)
 
       post rebuild, headers: headers
       expect(response).to have_http_status(:ok)
       agreement.reload
-      expect(agreement.read_attribute(:document_url)).not_to eq(old_document)
+      expect(printed(agreement)).to include('99,999.00')
       expect(agreement.deal_sheet_status).to include(live: true, changed: false)
       expect(agreement.custom_field_values).to include('page1_f40' => 'typed by the rep')
       expect(agreement.agreement_signers.order(:id).ids).to eq(signer_ids)

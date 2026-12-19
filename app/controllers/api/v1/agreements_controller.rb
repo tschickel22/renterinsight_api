@@ -154,7 +154,11 @@ module Api
         if params.dig(:agreement, :agreement_template_id).present?
           template = AgreementTemplate.available_for_company(@company)
                       .find_by(id: params[:agreement][:agreement_template_id])
-          if template
+          if template && combined_forms?
+            # Several forms: the document and boxes sent here are the forms put together,
+            # and this one template's own would print over them.
+            agreement.agreement_template = template
+          elsif template
             agreement.agreement_template = template
             agreement.content = template.content if agreement.content.blank?
             agreement.document_url = template.document_url if agreement.document_url.blank?
@@ -236,6 +240,8 @@ module Api
           end
 
           attach_template(@agreement, params.dig(:agreement, :agreement_template_id))
+          # Boxes copied from the template it started with, before more forms were added.
+          @agreement.field_placements = [] if combined_forms?
           saved = @agreement.update(agreement_params)
           next unless saved
 
@@ -968,17 +974,21 @@ module Api
         return unless authorize_action!('agreements', 'read')
 
         template = AgreementTemplate.available_for_company(@company).find_by(id: params[:template_id])
-        unless template&.custom_field_definitions.present?
+        definitions = template&.custom_field_definitions
+        if Array(params[:template_ids]).length > 1
+          definitions = Agreements::CombineForms.new(@company, params[:template_ids]).definitions
+        end
+        unless definitions.present?
           return render json: { error: 'Template not found or has no field definitions' }, status: :unprocessable_entity
         end
 
         input_values = (params[:custom_field_values] || {}).to_unsafe_h
 
         engine = FormulaEngine.new
-        calculated = engine.evaluate(template.custom_field_definitions, input_values, formula_merge_values)
+        calculated = engine.evaluate(definitions, input_values, formula_merge_values)
 
         render json: { calculated_values: calculated }
-      rescue FormulaEngine::CircularDependencyError, FormulaEngine::InvalidFormulaError => e
+      rescue Agreements::CombineForms::NotPossible, FormulaEngine::CircularDependencyError, FormulaEngine::InvalidFormulaError => e
         render json: { error: e.message }, status: :unprocessable_entity
       end
 
@@ -1468,6 +1478,11 @@ module Api
           resets_at: month_end.strftime('%B %d, %Y'),
           month: Time.current.strftime('%B %Y'),
         }
+      end
+
+      # Made from forms picked together (Agreements::CombineForms).
+      def combined_forms?
+        Array(params.dig(:agreement, :metadata, :template_ids)).any?
       end
 
       def attach_template(agreement, template_id)

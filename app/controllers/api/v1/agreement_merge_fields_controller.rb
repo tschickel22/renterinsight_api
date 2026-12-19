@@ -512,31 +512,66 @@ module Api
       # so nothing the dealer typed is lost. Boxes that fill from the deal or are
       # calculated are left out; the deal is their source.
       def carry_forward_values
-        return {} unless @deal && params[:template_id].present?
+        return {} unless @deal
 
-        template = AgreementTemplate.available_for_company(@company).find_by(id: params[:template_id])
-        return {} unless template
-
-        keys = Array(template.custom_field_definitions)
-               .reject { |d| d['merge_from'].present? || d['formula'].present? || d['filled_by'].to_s == 'signer' }
-               .map { |d| d['key'].to_s }
-        return {} if keys.empty?
-
-        last = @company.agreements.active.where(deal_id: @deal.id, agreement_template_id: template.id)
-        last = last.where.not(id: params[:exclude_agreement_id]) if params[:exclude_agreement_id].present?
-        values = last.order(created_at: :desc).pick(:custom_field_values)
-        return {} unless values.is_a?(Hash)
-
-        values.slice(*keys).reject { |_, v| v.to_s.strip.empty? }
+        if form_templates.length > 1
+          # The same forms before: every box, by the names they had together.
+          same = @company.agreements.active.where(deal_id: @deal.id).where("agreements.metadata->'template_ids' = ?::jsonb", combined_ids.to_json)
+          return last_answers(same, combined_forms.definitions) if same.where.not(id: params[:exclude_agreement_id]).exists?
+        end
+        # The main form last, so its answer wins a box two forms share.
+        form_templates.reverse.map { |t| carry_forward_from(t) }.reduce({}, :merge)
       rescue StandardError => e
         Rails.logger.error("[AgreementMergeFields] carry_forward failed: #{e.message}")
         {}
       end
 
-      def history_option_lists
-        template = params[:template_id].present? && AgreementTemplate.available_for_company(@company).find_by(id: params[:template_id])
-        return {} unless template
+      # The template, then any others picked with it for one agreement.
+      def form_templates
+        @form_templates ||= begin
+          ids = ([params[:template_id].to_i] + combined_ids).reject(&:zero?).uniq
+          ids.empty? ? [] : AgreementTemplate.available_for_company(@company).where(id: ids).sort_by { |t| ids.index(t.id) }
+        end
+      end
 
+      def combined_ids = params[:template_ids].to_s.split(',').map(&:to_i).reject(&:zero?)
+
+      def combined_forms
+        @combined_forms ||= ::Agreements::CombineForms.new(@company, combined_ids)
+      end
+
+      # What a box of this form is called on this agreement: two forms can use one name
+      # for different things ("fee"), and then the second one's is changed.
+      def box_name(template, key)
+        return key if form_templates.length < 2
+
+        combined_forms.renames_for(template.id)[key] || key
+      end
+
+      # Agreements this form was the main one of: there its boxes kept their own names.
+      def carry_forward_from(template)
+        agreements = @company.agreements.active.where(deal_id: @deal.id, agreement_template_id: template.id)
+        last_answers(agreements, Array(template.custom_field_definitions)).transform_keys { |k| box_name(template, k) }
+      end
+
+      def last_answers(agreements, definitions)
+        keys = definitions
+               .reject { |d| d['merge_from'].present? || d['formula'].present? || d['filled_by'].to_s == 'signer' }
+               .map { |d| d['key'].to_s }
+        return {} if keys.empty?
+
+        agreements = agreements.where.not(id: params[:exclude_agreement_id]) if params[:exclude_agreement_id].present?
+        values = agreements.order(created_at: :desc).pick(:custom_field_values)
+        return {} unless values.is_a?(Hash)
+
+        values.slice(*keys).reject { |_, v| v.to_s.strip.empty? }
+      end
+
+      def history_option_lists
+        form_templates.reverse.map { |t| history_options_from(t) }.reduce({}, :merge)
+      end
+
+      def history_options_from(template)
         keys = Array(template.custom_field_definitions)
                .select { |d| d['options_from'].to_s == 'history' }.map { |d| d['key'].to_s }
         return {} if keys.empty?
@@ -551,7 +586,7 @@ module Api
             counts[k][v] += 1 if v.present?
           end
         end
-        counts.to_h { |k, c| ["history.#{k}", c.sort_by { |v, n| [-n, v] }.first(HISTORY_LIMIT).map(&:first)] }
+        counts.to_h { |k, c| ["history.#{box_name(template, k)}", c.sort_by { |v, n| [-n, v] }.first(HISTORY_LIMIT).map(&:first)] }
       end
 
       # Everyone buying on the deal; with no deal, the linked contact.
