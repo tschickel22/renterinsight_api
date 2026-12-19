@@ -179,6 +179,8 @@ class AgreementPdfService
 
     values_map = build_values_map
     signatures_map = build_signatures_map
+    # On paper the printed name goes beside the line before anyone has signed it.
+    @print_names = @agreement.agreement_signers.order(:signing_order, :id).pluck(:name)
     placements_by_page = combined_field_placements.group_by { |p| (p.stringify_keys['page'] || p.stringify_keys['pageIndex'] || 0).to_i }
     return source_data if placements_by_page.empty?
 
@@ -507,9 +509,9 @@ class AgreementPdfService
   end
 
   def stamp_signer_name(pdf, x, y, w, h, signer_idx, signatures_map)
-    signer = signatures_map[signer_idx]
-    return false unless signer
-    stamp_text(pdf, x, y, w, h, signer[:name].to_s)
+    name = signatures_map[signer_idx]&.dig(:name) || (signer_idx && @print_names&.at(signer_idx))
+    return false if name.blank?
+    stamp_text(pdf, x, y, w, h, name.to_s)
   end
 
   def stamp_signer_email(pdf, x, y, w, h, signer_idx, signatures_map)

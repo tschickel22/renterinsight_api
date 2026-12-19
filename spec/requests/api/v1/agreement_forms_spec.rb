@@ -147,6 +147,16 @@ RSpec.describe 'Forms picked together', type: :request do
     expect(body['carry_forward']).to eq('fee' => '100', 'fee_form2' => '800')
   end
 
+  it 'lists who can sign for the dealership: this company, still working there' do
+    gm = User.create!(email: "gm-#{SecureRandom.hex(4)}@example.com", first_name: 'Gail', last_name: 'Manager', title: 'GM', password: 'Pass1234!', company_id: company.id, role: 'company_admin', status: 'active')
+    User.create!(email: "old-#{SecureRandom.hex(4)}@example.com", first_name: 'Old', last_name: 'Rep', password: 'Pass1234!', company_id: company.id, role: 'company_admin', status: 'inactive')
+    User.create!(email: "them-#{SecureRandom.hex(4)}@example.com", first_name: 'Other', last_name: 'Dealer', password: 'Pass1234!', company_id: Company.create!(name: 'Elsewhere').id, role: 'company_admin', status: 'active')
+    user.update!(status: 'active')
+    get '/api/v1/agreement_forms/dealer_signers', headers: headers
+    expect(body['items'].map { |u| u['name'] }).to eq(['Gail Manager', 'Rita Rep'])
+    expect(body['items'].first).to eq('id' => gm.id, 'name' => 'Gail Manager', 'email' => gm.email, 'title' => 'GM')
+  end
+
   it 'offers only blank forms, and says why others cannot be combined' do
     credit = template('Credit Application', sensitive: true, document_url: pdf('CREDIT'))
     text = template('Text addendum', template_type: 'editor', content: '<p>Hi</p>')

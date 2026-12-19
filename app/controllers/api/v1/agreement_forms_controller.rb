@@ -24,6 +24,16 @@ module Api
         }
       end
 
+      # GET /api/v1/agreement_forms/dealer_signers
+      # Who can sign for the dealership: the rep making it is often not the one who
+      # signs (a GM does). Names and emails only, so it does not need user access.
+      def dealer_signers
+        return unless authorize_action!('agreements', 'read')
+
+        people = @company.users.active.where(deleted_at: nil).where.not(email: [nil, '']).order(:first_name, :last_name)
+        render json: { items: people.map { |u| { id: u.id, name: u.full_name, email: u.email, title: u.title.presence } } }
+      end
+
       # POST /api/v1/agreement_forms/combine { template_ids: [] }
       def combine
         return unless authorize_action!('agreements', 'create')

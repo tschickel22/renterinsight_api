@@ -2374,6 +2374,7 @@ Rails.application.routes.draw do
       # Forms picked together for one agreement (Quick Print, or several templates).
       resources :agreement_forms, only: [:index] do
         post :combine, on: :collection
+        get :dealer_signers, on: :collection
       end
 
       resources :agreements do
