@@ -2371,6 +2371,11 @@ Rails.application.routes.draw do
         end
       end
 
+      # Forms picked together for one agreement (Quick Print, or several templates).
+      resources :agreement_forms, only: [:index] do
+        post :combine, on: :collection
+      end
+
       resources :agreements do
         collection do
           get :ai_scan_usage, to: 'agreements#ai_scan_usage_info'

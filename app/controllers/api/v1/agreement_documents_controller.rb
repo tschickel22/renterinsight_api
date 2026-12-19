@@ -110,18 +110,10 @@ module Api
         end
 
         begin
-          require 'combine_pdf'
-
-          combined = CombinePDF.new
-
-          pdf_urls.each_with_index do |url, idx|
-            Rails.logger.info "[AgreementDocuments] Merging PDF #{idx + 1}/#{pdf_urls.length}"
-            pdf_data = PrivateFiles.read(url, company_id: @company.id)
-            combined << CombinePDF.parse(pdf_data)
-          end
+          joined = Agreements::PdfJoiner.call(pdf_urls.map { |url| PrivateFiles.read(url, company_id: @company.id) })
 
           key = "agreements/#{@company.id}/documents/#{Time.now.to_i}_merged_#{SecureRandom.hex(6)}.pdf"
-          ref = PrivateFiles.put(combined.to_pdf, key: key, content_type: 'application/pdf')
+          ref = PrivateFiles.put(joined.data, key: key, content_type: 'application/pdf')
 
           # Update agreement with merged PDF and store the individual files
           agreement.update!(
@@ -135,11 +127,11 @@ module Api
           render json: {
             document_url: agreement.document_url_link,
             s3_key: key,
-            page_count: combined.pages.length,
+            page_count: joined.page_counts.sum,
             source_count: pdf_urls.length
           }, status: :ok
 
-        rescue CombinePDF::ParsingError => e
+        rescue Agreements::PdfJoiner::Error => e
           Rails.logger.error "[AgreementDocuments] PDF parse error: #{e.message}"
           render json: { error: "One or more files could not be parsed as PDF: #{e.message}" }, status: :unprocessable_entity
         rescue => e

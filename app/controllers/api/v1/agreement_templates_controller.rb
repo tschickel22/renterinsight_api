@@ -922,6 +922,8 @@ module Api
           form_number: template.form_number,
           is_platform_template: template.is_platform_template,
           sensitive: template.sensitive,
+          # Can go in one agreement with other forms.
+          combinable: Agreements::CombineForms.combinable?(template),
           is_master: template.is_master?,
           template_group_id: template.template_group_id,
           page_count: template.page_count,
