@@ -41,6 +41,16 @@ RSpec.describe 'Agreement print copy', type: :request do
     expect(agreement.agreement_audit_logs.where(action: 'downloaded').last.metadata).to include('via' => 'print')
   end
 
+  it 'prints the name of whoever is to sign beside the unsigned line' do
+    agreement.agreement_signers.create!(name: 'Gail Manager', email: 'gm@example.com', role: 'signer', signing_order: 2)
+    agreement.update!(merge_field_placements: agreement.merge_field_placements + [
+      { 'id' => 'n2', 'page' => 0, 'x' => 10, 'y' => 85, 'width' => 40, 'height' => 4, 'fieldKey' => 'signer.name',
+        'fieldType' => 'signer_name', 'signerIndex' => 1, 'isSignerField' => true }
+    ])
+    get "/api/v1/agreements/#{agreement.id}/print_copy", headers: headers
+    expect(PDF::Reader.new(StringIO.new(response.body)).pages.map(&:text).join).to include('Gail Manager')
+  end
+
   it 'says so when there is no PDF' do
     agreement.update_columns(document_url: nil)
     get "/api/v1/agreements/#{agreement.id}/print_copy", headers: headers
