@@ -4,9 +4,12 @@ require 'vips'
 
 module Truebuild
   module Trueview
-    # A model's drawing laid back on its photo. Fitted to the photo's size it
-    # looks right and lies a few rows off, by the same amount every time
-    # (90 drawings on 26 photos measured 2026-12-18, rows on a 1000x665 photo):
+    # A model's drawing laid back on its photo. On a photo a little wider than
+    # 3:2 (1000x665, 1279x850, 1280x850), the drawing fitted to the photo's size
+    # looks right and lies a few rows off, by the same amount every time. Photos
+    # of other shapes come back in place: of 252 Live Oak photos, the 60 at
+    # 1000x665 were off and the other 192 were not (2,863 drawings measured
+    # 2026-12-18). Rows on a 1000x665 photo:
     #
     #   the larger model   3 rows high at the top to 9 at the bottom
     #   Lite, top half     3 high at the top to 6 at the middle
@@ -17,7 +20,8 @@ module Truebuild
     # cabinets (CounterLip), stopped new counters short of their front edge and
     # doubled sink rims: Live Oak's Tremor bath, photo 12.
     #
-    # The outlines those models paint (Surfaces.trace_once) are off the same way.
+    # The outlines those models paint (Surfaces.trace_once) are off the same way,
+    # on the same photos.
     #
     # Each half is scaled and moved up or down a little until its edges lie on
     # the photo's. Edges, not colors: the finish is meant to differ.
